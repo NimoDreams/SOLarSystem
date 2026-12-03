@@ -164,7 +164,7 @@ export function buildJobs(
       run: async (now, signal) => {
         const lastFull = getMeta(db, LAST_FULL_REFRESH_KEY);
         const full = lastFull === undefined || now - lastFull > FULL_REFRESH_AFTER_SEC;
-        await refreshCompanies(cg, db, { now, full, sleep, ...(signal ? { signal } : {}) });
+        await refreshCompanies(cg, db, { now, full, sleep, log, ...(signal ? { signal } : {}) });
         if (full) setMeta(db, LAST_FULL_REFRESH_KEY, now);
       },
     },

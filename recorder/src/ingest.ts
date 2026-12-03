@@ -86,6 +86,10 @@ function prepareAll(db: Db) {
       'INSERT INTO events (at, kind, mint, company_id, rule_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)',
     ),
     launchExists: db.prepare("SELECT 1 FROM events WHERE kind = 'launch' AND mint = ? AND company_id = ?"),
+    // keeps a company's single star_to_planet at its earliest launch (the relink rule): only ever moves it earlier
+    starToEarlier: db.prepare(
+      "UPDATE events SET at = ?, mint = ? WHERE kind = 'star_to_planet' AND company_id = ? AND at > ?",
+    ),
     activePools: db.prepare(
       `SELECT address, base_mint, quote_mint FROM pools WHERE volume_24h_usd >= ? AND updated_at < ?`,
     ),
@@ -211,7 +215,9 @@ function recompute(
     );
     if (!s.launchExists.get(mint, companyId)) {
       write(firstCreated, 'launch', null, { dex: originDex, liquidityUsd: liquidity });
+      // the first full sweep reads newest first: an older launch seen later takes over the star (an update, not a new event)
       if (first) write(firstCreated, 'star_to_planet', null, {});
+      else s.starToEarlier.run(firstCreated, mint, companyId, firstCreated);
     }
   } else {
     const changed = result.tier !== stored.tier;

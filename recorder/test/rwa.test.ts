@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { AbortedError } from '../src/aborted.js';
 import { AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
+import { finishSweep, ingestPools } from '../src/ingest.js';
+import type { PoolRow } from '../src/megafilter.js';
 import { refreshCompanies, refreshMarkets } from '../src/rwa.js';
 
 const T = Date.parse('2026-12-04T10:00:00Z') / 1000;
@@ -167,6 +169,119 @@ describe('refreshCompanies', () => {
     await refreshCompanies(fake().cg, db, { now: T, full: false, sleep: async (ms) => void waits.push(ms) });
     expect(waits.length).toBe(6);
     expect(waits.every((w) => w === 130)).toBe(true);
+  });
+});
+
+describe('refreshCompanies never detaches a mint that has pools', () => {
+  const MX = 'StockMintX' + 'A'.repeat(34);
+  const MZ = 'StockMintZ' + 'A'.repeat(34);
+  const MEME = 'MemeMint' + 'B'.repeat(35);
+  const WEEK = 7 * 86400;
+
+  /** Two companies, x and y; `detail` holds each one's Solana mints and is changed between refreshes. */
+  function setup(initial: Record<string, string[]>) {
+    const db = openDb(':memory:');
+    let detail = initial;
+    const cg: CgClient = {
+      async get(path) {
+        if (path === '/rwas/list') return [{ id: 'x', symbol: 'x', name: 'x' }, { id: 'y', symbol: 'y', name: 'y' }];
+        const id = path.slice('/rwas/'.length);
+        return { id, tokens: (detail[id] ?? []).map((mint) => ({ id: `${id}-tok`, platforms: { solana: mint } })) };
+      },
+    };
+    const lines: string[] = [];
+    const refresh = (next: Record<string, string[]>, now: number) => {
+      detail = next;
+      return refreshCompanies(cg, db, { now, full: true, delayMs: 0, log: (l) => void lines.push(l) });
+    };
+    return { db, lines, refresh };
+  }
+  const row = (liquidityUsd: number, quoteMint = MX): PoolRow => ({
+    address: 'PoolC', createdAt: T - 3600, dex: 'raydium', baseMint: MEME, baseSymbol: 'MEME', baseName: 'Meme',
+    quoteMint, quoteSymbol: 'xX', liquidityUsd, volume24hUsd: 500, priceUsd: 1,
+  });
+  const owner = (db: Db, mint: string) =>
+    (db.prepare('select company_id from company_tokens where mint = ?').get(mint) as { company_id: string } | undefined)?.company_id;
+  const kinds = (db: Db, kind: string) => db.prepare('select * from events where kind = ?').all(kind) as Array<Record<string, any>>;
+
+  it('keeps a mint with pools when its company returns an empty list; the original memecoin keeps updating', async () => {
+    const { db, lines, refresh } = setup({});
+    await refresh({ x: [MX, MZ] }, T);
+    ingestPools(db, [row(30000)], { now: T, sweep: 'active', sweepStartedAt: T });
+    await refresh({ x: [] }, T + WEEK);
+    expect(owner(db, MX)).toBe('x');
+    expect(owner(db, MZ)).toBeUndefined(); // no pools: removed
+    expect(company(db, 'x').has_solana).toBe(1);
+    expect(lines).toEqual([`company x: keeping mint ${MX} (has pools) although the latest list omits it`]);
+    ingestPools(db, [row(31000)], { now: T + WEEK + 60, sweep: 'partial' });
+    expect(db.prepare('select company_id, liquidity_usd from memecoins').all()).toEqual([{ company_id: 'x', liquidity_usd: 31000 }]);
+    expect(db.prepare("select count(*) n from companies where id like 'unlisted:%'").get()).toEqual({ n: 0 });
+    expect(kinds(db, 'launch')).toHaveLength(1);
+    expect(kinds(db, 'star_to_planet')).toHaveLength(1);
+  });
+
+  it('a moon at 30,000 whose company then lists no tokens is still demoted when its liquidity falls to 1,000', async () => {
+    const { db, refresh } = setup({});
+    await refresh({ x: [MX] }, T);
+    ingestPools(db, [row(30000)], { now: T, sweep: 'active', sweepStartedAt: T });
+    expect(db.prepare('select tier from memecoins').get()).toEqual({ tier: 'moon' });
+    await refresh({ x: [] }, T + WEEK);
+    for (let i = 1; i <= 3; i++) {
+      const t = T + WEEK + i * 1800;
+      ingestPools(db, [row(1000)], { now: t, sweep: 'active', sweepStartedAt: t });
+      finishSweep(db, { now: t, sweep: 'active', seen: new Set(['PoolC']), sweepStartedAt: t, complete: true });
+    }
+    const coins = db.prepare('select company_id, tier from memecoins').all() as Array<{ company_id: string; tier: string }>;
+    expect(coins).toHaveLength(1);
+    expect(coins[0]!.company_id).toBe('x');
+    expect(coins[0]!.tier).not.toBe('moon');
+    expect(kinds(db, 'demoted')).toHaveLength(1);
+    expect(kinds(db, 'launch')).toHaveLength(1);
+    expect(kinds(db, 'star_to_planet')).toHaveLength(1);
+  });
+
+  it('does not move a mint with pools to another company that lists it', async () => {
+    const { db, lines, refresh } = setup({});
+    await refresh({ x: [MX] }, T);
+    ingestPools(db, [row(3000)], { now: T, sweep: 'partial' });
+    await refresh({ x: [MX], y: [MX] }, T + WEEK);
+    expect(owner(db, MX)).toBe('x');
+    expect(tokens(db, 'y')).toEqual([]);
+    expect(company(db, 'y').has_solana).toBe(0);
+    expect(company(db, 'x').has_solana).toBe(1);
+    expect(lines).toEqual([`company y: mint ${MX} already belongs to x and has pools; not moved`]);
+  });
+
+  it('logs both lines when the mint with pools leaves its company for another', async () => {
+    const { db, lines, refresh } = setup({});
+    await refresh({ x: [MX] }, T);
+    ingestPools(db, [row(3000)], { now: T, sweep: 'partial' });
+    await refresh({ x: [], y: [MX] }, T + WEEK);
+    expect(owner(db, MX)).toBe('x');
+    expect(lines).toEqual([
+      `company x: keeping mint ${MX} (has pools) although the latest list omits it`,
+      `company y: mint ${MX} already belongs to x and has pools; not moved`,
+    ]);
+  });
+
+  it('still moves a mint without pools to the company that lists it', async () => {
+    const { db, lines, refresh } = setup({});
+    await refresh({ x: [MX] }, T);
+    ingestPools(db, [row(3000, MZ)], { now: T, sweep: 'partial' }); // a pool on another mint does not count
+    await refresh({ x: [MX], y: [MX] }, T + WEEK);
+    expect(owner(db, MX)).toBe('y');
+    expect(company(db, 'y').has_solana).toBe(1);
+    expect(lines).toEqual([]);
+  });
+
+  it('removes a mint without pools that drops out of the list, and has_solana follows', async () => {
+    const { db, lines, refresh } = setup({});
+    await refresh({ x: [MX] }, T);
+    expect(company(db, 'x').has_solana).toBe(1);
+    await refresh({ x: [] }, T + WEEK);
+    expect(owner(db, MX)).toBeUndefined();
+    expect(company(db, 'x').has_solana).toBe(0);
+    expect(lines).toEqual([]);
   });
 });
 

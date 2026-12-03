@@ -76,7 +76,11 @@ function prepareAll(db: Db) {
        WHERE companies.unlisted = 0`,
     ),
     needsTokens: db.prepare('SELECT 1 FROM companies WHERE id = ? AND unlisted = 0 AND tokens_fetched_at IS NULL'),
-    deleteTokens: db.prepare('DELETE FROM company_tokens WHERE company_id = ?'),
+    mintsOf: db.prepare('SELECT mint FROM company_tokens WHERE company_id = ?'),
+    ownerOf: db.prepare('SELECT company_id FROM company_tokens WHERE mint = ?'),
+    hasPools: db.prepare('SELECT 1 FROM pools WHERE quote_mint = ? LIMIT 1'),
+    hasTokens: db.prepare('SELECT 1 FROM company_tokens WHERE company_id = ? LIMIT 1'),
+    deleteToken: db.prepare('DELETE FROM company_tokens WHERE mint = ?'),
     insertToken: db.prepare(
       `INSERT OR REPLACE INTO company_tokens (mint, company_id, token_id, symbol, issuer_id, issuer_name)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -93,9 +97,17 @@ function prepareAll(db: Db) {
 export async function refreshCompanies(
   cg: CgClient,
   db: Db,
-  o: { now: number; full: boolean; delayMs?: number; sleep?: (ms: number) => Promise<void>; signal?: AbortSignal },
+  o: {
+    now: number;
+    full: boolean;
+    delayMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+    signal?: AbortSignal;
+    log?: (line: string) => void;
+  },
 ): Promise<{ companies: number; solanaTokens: number }> {
   const s = prepareAll(db);
+  const log = o.log ?? ((): void => {});
   const delay = o.delayMs ?? DEFAULT_DELAY_MS;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
@@ -111,10 +123,23 @@ export async function refreshCompanies(
     try {
       const tokens = parseTokens(await cg.get(`/rwas/${encodeURIComponent(e.id)}`, { tokens: 'true' }));
       if (tokens) {
+        // A mint that already has pools is never removed or moved by a refresh: its memecoins would stop updating.
         db.transaction(() => {
-          s.deleteTokens.run(e.id);
-          for (const t of tokens) s.insertToken.run(t.mint, e.id, t.tokenId, t.symbol, t.issuerId, t.issuerName);
-          s.markFetched.run(tokens.length > 0 ? 1 : 0, o.now, e.id);
+          const incoming = new Set(tokens.map((t) => t.mint));
+          for (const { mint } of s.mintsOf.all(e.id) as Array<{ mint: string }>) {
+            if (incoming.has(mint)) continue;
+            if (s.hasPools.get(mint)) log(`company ${e.id}: keeping mint ${mint} (has pools) although the latest list omits it`);
+            else s.deleteToken.run(mint);
+          }
+          for (const t of tokens) {
+            const owner = (s.ownerOf.get(t.mint) as { company_id: string } | undefined)?.company_id;
+            if (owner !== undefined && owner !== e.id && s.hasPools.get(t.mint)) {
+              log(`company ${e.id}: mint ${t.mint} already belongs to ${owner} and has pools; not moved`);
+              continue;
+            }
+            s.insertToken.run(t.mint, e.id, t.tokenId, t.symbol, t.issuerId, t.issuerName);
+          }
+          s.markFetched.run(s.hasTokens.get(e.id) ? 1 : 0, o.now, e.id);
         })();
       }
     } catch (err) {

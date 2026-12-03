@@ -12,7 +12,6 @@ const ALLOW_FILE = 'scripts/check-sensitive.allow.json';
 const PATTERNS = [
   { kind: 'email', re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g },
   { kind: 'user-path', re: /\/Users\/[A-Za-z0-9_][A-Za-z0-9._-]*/g },
-  // Round numbers (ending 000) are amounts, not account ids.
   // Standalone 12-digit number; a trailing "." only exempts it when a digit follows (decimals).
   { kind: 'aws-account-id', re: /(?<![\d.$])\d{12}(?!\d)(?!\.\d)/g },
   {

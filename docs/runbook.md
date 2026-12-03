@@ -362,7 +362,7 @@ If not:
 
 ### Check 3. First boot reached the end
 
-First boot installs packages, downloads Node, prepares the data disk, then downloads and builds the recorder. Expect it to take 5 to 15 minutes. **On the server**, to watch it live:
+First boot installs packages, downloads Node, prepares the data disk, then downloads and builds the recorder. Expect it to take 5 to 30 minutes (a new `t4g` server starts without CPU credits, so the build can be slow). **On the server**, to watch it live:
 
 ```
 sudo tail -f /var/log/cloud-init-output.log
@@ -464,6 +464,8 @@ sudo solarsystem-status
 
 Expect the same kind of report as on the Mac (section 2), growing over the first 20 minutes to similar figures.
 
+If sudo says `command not found`, use the full path: `sudo /usr/local/bin/solarsystem-status`.
+
 ### Check 8. A backup works
 
 ```
@@ -494,6 +496,8 @@ sudo solarsystem-update <tag>
 ```
 
 Expect `release <tag>-<sha> is already built`, `stopping the recorder ...`, `active release: /opt/solarsystem/releases/<tag>-<sha>`. It restarts the recorder; nothing else changes.
+
+If sudo says `command not found`, use the full path: `sudo /usr/local/sbin/solarsystem-update <tag>` (the same for every `solarsystem-update` command below). If it prints `another solarsystem-update is running`, wait a few minutes and run it again; right after first boot this is normal.
 
 Now build the same commit under another name. `<sha>` is the 12 characters at the end of the release name from `readlink /opt/solarsystem/current`:
 
@@ -562,13 +566,13 @@ The first shows the last 200 lines. The second shows only the lines worth readin
 
 When a sweep's interval grows, the log says `activeSweep interval lengthened to <n>s (<pages> pages)`. That is expected.
 
-**Healthy after an hour:** `Last success newLaunches` and `mostActive` within the last two minutes; `stockMarkets` within 15 minutes; `activeSweep` within its interval (30 minutes at first); `fullSweep` and `companyList` once, near the start; no `failures`; `Incomplete sweeps in a row: activeSweep 0, fullSweep 0`; API calls well under 22,000.
+**Healthy after an hour:** `Last success newLaunches` and `mostActive` within the last two minutes, except while a sweep runs: the jobs run one at a time, so the one-minute jobs pause during a sweep (about 1.5 minutes for the active sweep and about 6 for the full sweep today, longer as the universe grows); `stockMarkets` within 15 minutes; `activeSweep` within its interval (30 minutes at first); `fullSweep` and `companyList` once, near the start; no `failures`; `Incomplete sweeps in a row: activeSweep 0, fullSweep 0`; API calls well under 22,000.
 
 **Healthy after a day:** the same, plus `fullSweep` within the last 12 hours and `companyList` within 24 hours. Pools and memecoins grow by several hundred a day. API calls stay under 22,000; the budget pauses the less urgent jobs before the cap (the log says `job <name> skipped: daily budget` once a day if it happens). Seeing that regularly means the universe has outgrown the budget: tell the agents.
 
 **"(n failures, next retry <time>)" after a job.** That job failed n times in a row and will try again at that time (after 5 minutes, then 10, 20, and so on, never later than its normal interval). One or two now and then are normal (a network hiccup or a busy API). A number that keeps rising over hours means it keeps failing: look at the log lines with `failed` and tell the agents.
 
-**"Incomplete sweeps in a row" above 0.** A sweep ended early: a page failed, it was stopped by a restart, or a page came back unreadable. One is normal after an update. If it keeps growing over several sweeps, tell the agents. Until then, nothing is lost: pools are only marked inactive after two complete sweeps missed them.
+**"Incomplete sweeps in a row" above 0.** A sweep ended without reaching its end: a page came back unreadable, it hit its page cap, or it failed. A sweep stopped by a restart or an update does not count. If it keeps growing over several sweeps, tell the agents. Until then, nothing is lost: pools are only marked inactive after two complete sweeps missed them.
 
 **"ACCESS REFUSED SINCE <time>" (probing).** CoinGecko refused the key (HTTP 401 or 403). The recorder stops all jobs and makes one test call every 10 minutes. If access comes back it resumes by itself and logs `access restored`.
 
@@ -619,11 +623,11 @@ Possible messages and what they mean:
 |---|---|
 | `unknown ref` | the tag does not exist on GitHub; check the spelling |
 | `invalid ref` | the name has characters that are not allowed |
-| `another solarsystem-update is running` | wait for the other one to finish |
+| `another solarsystem-update is running` | another update is still running; wait a few minutes and run the command again (right after first boot this is normal) |
 | `the build changed ...`, `the build added or removed files ...`, `the build left links ...` | the build touched the server scripts, which it must never do; nothing was switched; tell the agents |
 | `/var/lib/solarsystem is not mounted ...` | the data disk is missing; nothing was changed; section 11 |
 | `release ... is missing <file>; the recorder was not touched` | that version is incomplete; tell the agents |
-| `npm ERR!` lines, then the command ends | the build failed; the old version is still running; tell the agents |
+| `npm error` lines, then the command ends | the build failed; the old version is still running; tell the agents |
 
 **Roll back** to the version you had before:
 
@@ -695,11 +699,11 @@ The server is not allowed to read the bucket, so you create a short-lived downlo
 
    The stop can take up to 5 minutes. The second command must print `inactive` (or `failed`, which also means stopped) on both lines.
 
-3. Download and unpack it onto the data disk. The first command waits for you to paste the link and press Enter; this keeps the link off the command line and out of the shell history:
+3. Download and unpack it onto the data disk. The first command waits for you to paste the link and press Enter; this keeps the link out of the shell history, and the second hands it to `curl` on its input (`--config -`), so it does not appear in the server's process list either:
 
    ```
    read -r URL
-   sudo -u solarsystem curl -fsS --proto '=https' -o /var/lib/solarsystem/restore.db.gz "$URL"
+   printf 'url = "%s"\n' "$URL" | sudo -u solarsystem curl -fsS --proto '=https' -o /var/lib/solarsystem/restore.db.gz --config -
    unset URL
    sudo -u solarsystem gunzip /var/lib/solarsystem/restore.db.gz
    sudo -u solarsystem sqlite3 /var/lib/solarsystem/restore.db 'PRAGMA integrity_check;'
@@ -725,7 +729,7 @@ The server is not allowed to read the bucket, so you create a short-lived downlo
    sudo systemctl start solarsystem-recorder solarsystem-backup.timer
    ```
 
-   The status should show the figures as of the backup date. Then run Check 7. A line `job <name> was interrupted: backing off` right after a restore is normal (the backup was taken while that job ran).
+   The status should show the figures as of the backup date. Then run Check 7. A line `job <name> was interrupted: backing off` right after a restore is normal (the backup was taken while that job ran). The count of API calls used today also comes from the backup (lower, or none if the backup is from an earlier day), so on the day of a restore the recorder may make somewhat more calls than the 22,000 cap; the reserve in the plan's total call allowance covers that.
 
 6. After a few days of normal running, delete the old copy to free space. This is permanent: `sudo rm -rf /var/lib/solarsystem/pre-restore`.
 
@@ -778,7 +782,7 @@ From now on use the new image id on every deploy. If the new server's first boot
 |---|---|---|
 | `cdk deploy` ends with `ROLLBACK_COMPLETE` or `UPDATE_ROLLBACK_COMPLETE` | The message names the resource and reason. Usual ones: wrong region (`Unable to get mapping` for the image map), a mistyped or wrong-region image id (`image id ... does not exist`), bootstrap missing (`Has the environment been bootstrapped?`). | Read the first red line, or the CloudFormation console, stack SolarSystemStack, Events tab. Fix the cause. A failed **first** deploy leaves the stack in `ROLLBACK_COMPLETE`: delete it from `infra/` with `npx cdk destroy -c recorderRef=<tag> -c amiId=<ami-id>`, then delete the empty bucket and volume it left behind (section 12), then deploy again. A failed **later** routine deploy (`UPDATE_ROLLBACK_COMPLETE`) has put the stack back as it was; fix and deploy again. **Exception:** after an image change you had detached the disk by hand, and the rollback does not reattach it: follow "If this deploy rolls back" in section 10. |
 | Server never appears in Session Manager (Check 2) | The server has not finished starting; or the agent cannot reach AWS; or the permissions miss something the account needs. | Wait 10 minutes. In the EC2 console check the instance is "Running" with "2/2 checks passed". Look at its boot log without a session: `aws ec2 get-console-output --region us-east-1 --instance-id <instance-id> --latest --output text`. Check Session Manager Preferences (Check 2). If still nothing, tell the agents: the role's agent permissions are hand-written and may miss an action. |
-| `cloud-init-output.log` stops before the update step, or `cloud-init status` says `error` | First-boot setup failed: the data disk did not appear within 10 minutes, a package install or the Node download failed, or the build failed. | Read the last 30 lines: `sudo tail -n 30 /var/log/cloud-init-output.log`. First-boot setup is written to be safe to run again. Find the saved copy with `sudo ls /var/lib/cloud/instance/scripts/` (expect one file, usually `part-001`), fix the cause (for a disk that was late, check `lsblk` shows it now), then re-run it: `sudo bash /var/lib/cloud/instance/scripts/part-001`. If that folder is empty, the same script is in `/var/lib/cloud/instance/user-data.txt`. It ends with `active release: ...` when it works. Re-running also puts back the `solarsystem-update` command from the deploy-time version; if the server had been updated since, run `sudo solarsystem-update <running-tag>` afterwards. If the server is ever rebuilt by a deploy, use the running tag as `recorderRef` (section 10). If it keeps failing on a **first** deploy (nothing recorded yet), the clean way is to start over: from `infra/`, `npx cdk destroy -c recorderRef=<tag> -c amiId=<ami-id>`, delete the leftover empty bucket and volume (section 12), and deploy again. If the disk holds recorded data, do not destroy anything; tell the agents. |
+| `cloud-init-output.log` stops before the update step, or `cloud-init status` says `error` | First-boot setup failed: the data disk did not appear within 10 minutes, a package install or the Node download failed, or the build failed. | Read the last 80 lines: `sudo tail -n 80 /var/log/cloud-init-output.log` (a failed build shows its `npm error` lines there). `sudo journalctl -u solarsystem-build --no-pager` shows when the build ran and how it ended. First-boot setup is written to be safe to run again, but re-run it **only on a server that has never been updated** with `solarsystem-update` since first boot: it puts back the deploy-time code first, which would switch an updated server to older code. If the server has been updated, stop and tell the agents. Otherwise find the saved copy with `sudo ls /var/lib/cloud/instance/scripts/` (expect one file, usually `part-001`), fix the cause (for a disk that was late, check `lsblk` shows it now), then re-run it: `sudo bash /var/lib/cloud/instance/scripts/part-001`. If that folder is empty, the same script is in `/var/lib/cloud/instance/user-data.txt`. It ends with `active release: ...` when it works. If the server is ever rebuilt by a deploy, use the running tag as `recorderRef` (section 10). If it keeps failing on a **first** deploy (nothing recorded yet), the clean way is to start over: from `infra/`, `npx cdk destroy -c recorderRef=<tag> -c amiId=<ami-id>`, delete the leftover empty bucket and volume (section 12), and deploy again. If the disk holds recorded data, do not destroy anything; tell the agents. |
 | Recorder restarts every 30 seconds (`activating (auto-restart)`) | Usually the key parameter is missing, misnamed or empty. | `sudo journalctl -u solarsystem-recorder -n 30 --no-pager`. `ParameterNotFound`: create it (section 3); the recorder starts by itself within 30 seconds. (A misnamed parameter also shows as `ParameterNotFound`.) `AccessDeniedException`: more likely the parameter was created with your own KMS key instead of the default one, or the stack was deployed with a different `keyParamName`; recreate it with the exact section 3 command. `the key parameter is empty`: store it again with `--overwrite`. `is not mounted` or `EACCES`: see Checks 4 and 5. |
 | Status shows `ACCESS REFUSED SINCE` or `RECORDING ENDED AT` | CoinGecko refuses the key. | Section 7. |
 | Disk filling (`df -h` over 70%) | The database grows with the universe; on `/`, old releases or logs. | Tell the agents with the `df -h` output and the database size from the status. Do not delete files under `/var/lib/solarsystem` by hand. |
