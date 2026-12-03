@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "rootDir": ".", "types": ["node"], "allowImportingTsExtensions": true, "exactOptionalPropertyTypes": false },
+  "include": ["bin", "lib"]
+}
