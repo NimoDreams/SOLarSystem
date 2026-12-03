@@ -85,9 +85,21 @@ describe('cg client', () => {
     const { cg } = setup([new Error('down'), new Error('down'), res(200)]);
     await expect(cg.get('/x')).resolves.toEqual({ ok: true });
   });
-  it('rejects a non-JSON 200 naming the path', async () => {
-    const { cg } = setup([res(200, '<html>')]);
-    await expect(cg.get('/html')).rejects.toThrow('/html');
+  it('retries when the body read fails mid-stream', async () => {
+    const broken = new Response(
+      new ReadableStream({ start: (c) => c.error(new DOMException('timed out', 'TimeoutError')) }),
+      { status: 200 },
+    );
+    const { cg, sleeps, governor } = setup([broken, res(200)]);
+    await expect(cg.get('/x')).resolves.toEqual({ ok: true });
+    expect(sleeps).toEqual([2000]);
+    expect(governor.usedToday()).toBe(2);
+  });
+  it('rejects a non-JSON 200 naming the path, without retry', async () => {
+    const { cg, sleeps, governor } = setup([res(200, 'not json')]);
+    await expect(cg.get('/html')).rejects.toThrow(/\/html.*non-JSON/);
+    expect(sleeps).toEqual([]);
+    expect(governor.usedToday()).toBe(1);
   });
   it('never leaks the key in logs or errors', async () => {
     const leaky = new Error(`fetch failed: GET https://x/?k=${KEY} headers {"x-cg-pro-api-key":"${KEY}"}`);

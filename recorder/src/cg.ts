@@ -64,8 +64,15 @@ export function createCgClient(o: {
           continue;
         }
         if (res.status !== 200) throw new Error(`GET ${path} failed: HTTP ${res.status}`);
+        let text: string;
         try {
-          return JSON.parse(await res.text()) as unknown;
+          text = await res.text();
+        } catch (e) {
+          lastFailure = `network error: ${redact(e instanceof Error ? e.message : String(e))}`;
+          continue;
+        }
+        try {
+          return JSON.parse(text) as unknown;
         } catch {
           throw new Error(`GET ${path} returned a non-JSON body`);
         }
