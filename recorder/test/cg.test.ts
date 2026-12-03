@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { openDb } from '../src/db.js';
+import { AccessEndedError, createCgClient } from '../src/cg.js';
+import { createGovernor } from '../src/governor.js';
+
+const KEY = 'SECRET-KEY-VALUE';
+
+function res(status: number, body: string = '{"ok":true}'): Response {
+  return new Response(body, { status });
+}
+
+function setup(responses: Array<Response | Error>) {
+  const db = openDb(':memory:');
+  const governor = createGovernor({ db, dailyCap: 1000, now: () => 1_800_000_000 });
+  const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+  const sleeps: number[] = [];
+  const logs: string[] = [];
+  let i = 0;
+  const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    const r = responses[Math.min(i++, responses.length - 1)]!;
+    if (r instanceof Error) throw r;
+    return r;
+  }) as typeof fetch;
+  const cg = createCgClient({
+    apiKey: KEY,
+    governor,
+    fetch: fetchFn,
+    sleep: async (ms) => void sleeps.push(ms),
+    log: (l) => void logs.push(l),
+  });
+  return { cg, governor, calls, sleeps, logs };
+}
+
+describe('cg client', () => {
+  it('builds the URL, sends the key header and counts the call', async () => {
+    const { cg, calls, governor } = setup([res(200, '{"a":1}')]);
+    await expect(cg.get('/onchain/pools/megafilter', { page: 2, q: 'a b' })).resolves.toEqual({ a: 1 });
+    expect(calls[0]!.url).toBe('https://pro-api.coingecko.com/api/v3/onchain/pools/megafilter?page=2&q=a%20b');
+    const h = calls[0]!.init!.headers as Record<string, string>;
+    expect(h['x-cg-pro-api-key']).toBe(KEY);
+    expect(h['accept']).toBe('application/json');
+    expect(governor.usedToday()).toBe(1);
+  });
+  it('retries 429 with 2s then 4s waits', async () => {
+    const { cg, sleeps, governor } = setup([res(429), res(429), res(200)]);
+    await expect(cg.get('/x')).resolves.toEqual({ ok: true });
+    expect(sleeps).toEqual([2000, 4000]);
+    expect(governor.usedToday()).toBe(3);
+  });
+  it('gives up on persistent 500 after 4 retries', async () => {
+    const { cg, sleeps, calls } = setup([res(500)]);
+    await expect(cg.get('/boom')).rejects.toThrow(/\/boom.*HTTP 500/);
+    expect(sleeps).toEqual([2000, 4000, 8000, 16000]);
+    expect(calls).toHaveLength(5);
+  });
+  it('401 and 403 throw AccessEndedError without retry', async () => {
+    for (const s of [401, 403]) {
+      const { cg, calls } = setup([res(s)]);
+      await expect(cg.get('/x')).rejects.toBeInstanceOf(AccessEndedError);
+      expect(calls).toHaveLength(1);
+    }
+  });
+  it('retries network errors', async () => {
+    const { cg } = setup([new Error('down'), new Error('down'), res(200)]);
+    await expect(cg.get('/x')).resolves.toEqual({ ok: true });
+  });
+  it('rejects a non-JSON 200 naming the path', async () => {
+    const { cg } = setup([res(200, '<html>')]);
+    await expect(cg.get('/html')).rejects.toThrow('/html');
+  });
+  it('never leaks the key in logs or errors', async () => {
+    const leaky = new Error(`fetch failed: GET https://x/?k=${KEY} headers {"x-cg-pro-api-key":"${KEY}"}`);
+    const msgs: string[] = [];
+    const a = setup([leaky, leaky, res(200)]);
+    await a.cg.get('/x');
+    msgs.push(...a.logs);
+    expect(a.logs.length).toBeGreaterThan(0);
+    const b = setup([leaky]);
+    const e1 = await b.cg.get('/x').catch((e: Error) => e);
+    msgs.push(...b.logs, (e1 as Error).message);
+    const c = setup([res(500)]);
+    const e2 = await c.cg.get('/x').catch((e: Error) => e);
+    msgs.push(...c.logs, (e2 as Error).message);
+    const d = setup([res(401)]);
+    const e3 = await d.cg.get('/x').catch((e: Error) => e);
+    expect(e3).toBeInstanceOf(AccessEndedError);
+    msgs.push((e3 as Error).message);
+    expect(msgs.length).toBeGreaterThan(4);
+    for (const m of msgs) expect(m).not.toContain(KEY);
+    expect(String((e1 as Error).message)).toContain('[redacted]');
+  });
+  it('tolerates an empty key without mangling messages', async () => {
+    const db = openDb(':memory:');
+    const governor = createGovernor({ db, dailyCap: 10, now: () => 0 });
+    const cg = createCgClient({
+      apiKey: '',
+      governor,
+      fetch: (async () => { throw new Error('plain message'); }) as typeof fetch,
+      sleep: async () => {},
+      log: () => {},
+    });
+    await expect(cg.get('/x')).rejects.toThrow(/plain message/);
+  });
+});
