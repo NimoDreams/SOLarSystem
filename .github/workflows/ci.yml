@@ -21,9 +21,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Build first: workspaces consume @solarsystem/shared from its built output.
+      - run: npm run build
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
       - run: npm run check:sensitive
       - uses: gitleaks/gitleaks-action@v2
         env:
