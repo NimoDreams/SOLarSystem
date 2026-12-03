@@ -53,13 +53,13 @@ async function main(): Promise<number> {
       if (resumeRecording(db)) log('SOLARSYSTEM_RESUME=1: cleared the access-refused state, resuming');
     }
     const governor = createGovernor({ db, dailyCap: cap, now });
-    const cg = createCgClient({ apiKey, governor, log });
     const ac = new AbortController();
     const sleep = (ms: number): Promise<void> =>
       new Promise((r) => {
         const t = setTimeout(r, ms);
         ac.signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
       });
+    const cg = createCgClient({ apiKey, governor, sleep, log });
     const jobs = buildJobs(cg, db, { sleep, now, dailyCap: cap, log });
     const scheduler = createScheduler({ jobs, governor, db, now, log, signal: ac.signal });
     const stop = (): void => {

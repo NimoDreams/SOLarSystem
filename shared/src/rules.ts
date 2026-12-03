@@ -72,7 +72,7 @@ export const RULES: Record<RuleId, Rule> = {
     value: V.moonDemoteMinGapSec,
     unit: 'seconds',
     statement: `A moon's two low-liquidity checks must be at least ${V.moonDemoteMinGapSec / 60} minutes apart.`,
-    reason: "A moon's two low-liquidity checks must be at least 20 minutes apart, so a brief dip does not demote it.",
+    reason: `A brief dip in liquidity should not demote a moon, and two readings less than ${V.moonDemoteMinGapSec / 60} minutes apart are effectively one reading.`,
   },
   activeVolumeUsd: {
     id: 'activeVolumeUsd',

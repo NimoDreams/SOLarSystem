@@ -131,8 +131,8 @@ interface Hint {
 
 /**
  * Recomputes one memecoin from its pools, decides its tier and writes the events and observation.
- * `sweepId` (the sweep's start time) is null outside a counted sweep; a memecoin is checked for demotion
- * at most once per moonDemoteMinGapSec.
+ * `sweepId` is null outside a sweep (partial calls never count a check); a memecoin is checked for demotion
+ * at most once per moonDemoteMinGapSec of reading time.
  */
 function recompute(
   s: Stmts,
@@ -169,10 +169,11 @@ function recompute(
   const name = hint?.name ?? stored?.name ?? '';
   const symbol = hint?.symbol ?? stored?.symbol ?? '';
 
-  // a check counts only when the last one was long enough ago, so two sweeps run back to back count once
+  // `last_check_sweep` holds the time of the last counted reading. A check counts only when that reading was long
+  // enough ago, so two readings close together (even from different sweeps) count once.
   const lastCheck = stored?.last_check_sweep ?? null;
-  const countsAsCheck = sweepId !== null && (lastCheck === null || sweepId - lastCheck >= RULES.moonDemoteMinGapSec.value);
-  const checkSweep = countsAsCheck ? sweepId : (stored?.last_check_sweep ?? null);
+  const countsAsCheck = sweepId !== null && (lastCheck === null || now - lastCheck >= RULES.moonDemoteMinGapSec.value);
+  const checkSweep = countsAsCheck ? now : lastCheck;
   const active = volume >= RULES.activeVolumeUsd.value;
   const lastActive = active ? now : (stored?.last_active_at ?? firstCreated);
   const result = decideTier({

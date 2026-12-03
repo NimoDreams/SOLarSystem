@@ -23,7 +23,7 @@ describe('collectStatus', () => {
     const ev = db.prepare("insert into events (at, kind, mint, company_id) values (1, ?, 'm1', 'a')");
     ev.run('launch'); ev.run('launch'); ev.run('fade');
     db.prepare("insert into api_calls (day, calls) values ('2026-12-04', 123), ('2026-12-03', 999)").run();
-    db.prepare("insert into meta (key, value) values ('job:newLaunches:last', ?), ('recording_ended_at', '77'), ('access_refused_since', '70'), ('job:activeSweep:incomplete', '3')").run(String(T));
+    db.prepare("insert into meta (key, value) values ('job:newLaunches:last', ?), ('recording_ended_at', '77'), ('access_refused_since', '70'), ('job:activeSweep:incomplete', '3'), ('job:mostActive:failures', '2'), ('job:mostActive:retry_at', '900')").run(String(T));
     const s = collectStatus(db, { now: T, dailyCap: 1000 });
     expect(s.pools).toBe(2);
     expect(s.memecoinsByTier).toEqual({ dust: 2, moon: 1 });
@@ -35,6 +35,9 @@ describe('collectStatus', () => {
     expect(s.jobLastRun['newLaunches']).toBe(T);
     expect(s.recordingEndedAt).toBe(77);
     expect(s.accessRefusedSince).toBe(70);
+    expect(s.jobFailures['mostActive']).toBe(2);
+    expect(s.jobNextRetry['mostActive']).toBe(900);
+    expect(formatStatus(s)).toMatch(/Last success mostActive:.*2 failures, next retry/);
     expect(s.incompleteInARow).toEqual({ activeSweep: 3, fullSweep: 0 });
     expect(formatStatus(s)).toContain('RECORDING ENDED AT');
     expect(formatStatus(s)).toContain('ACCESS REFUSED SINCE');

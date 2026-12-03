@@ -265,6 +265,11 @@ describe('buildJobs', () => {
     const g = fake((_s, page) => (page <= 300 ? rows(`m${page}-`, 1, 400) : rows('end', 1, 0.5)));
     await job(buildJobs(g.cg, db, { ...o, log: (l) => logs.push(l) }), 'activeSweep').run(T + 5);
     expect(logs).toEqual([`activeSweep interval lengthened to ${sweepInterval('activeSweep', 301, 22000)}s (301 pages)`]);
+    // an unchanged value is not logged again
+    const jobs = buildJobs(g.cg, db, { ...o, log: (l) => logs.push(l) });
+    await job(jobs, 'activeSweep').run(T + 10);
+    await job(jobs, 'activeSweep').run(T + 20);
+    expect(logs).toHaveLength(2);
   });
 
   it('pauses 150 ms between sweep pages through the injected sleep', async () => {

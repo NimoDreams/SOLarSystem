@@ -8,10 +8,13 @@ const ORDER: JobName[] = ['newLaunches', 'mostActive', 'stockMarkets', 'activeSw
 const ENDED_KEY = 'recording_ended_at';
 const REFUSED_KEY = 'access_refused_since';
 const PROBE_KEY = 'access_probe_last';
+/** Start time of the last successful run; failures never touch it. */
 const lastKey = (name: string): string => `job:${name}:last`;
+const failuresKey = (name: string): string => `job:${name}:failures`;
+const retryKey = (name: string): string => `job:${name}:retry_at`;
 
-/** A failed job is tried again after at most this long. */
-const RETRY_AFTER_SEC = 300;
+/** First retry delay after a failure; it doubles with each consecutive failure, up to the job's own interval. */
+const RETRY_BASE_SEC = 300;
 const PROBE_EVERY_SEC = 600;
 const ENDED_PROBE_EVERY_SEC = 3600;
 /** Refusal this long without a break means CoinGecko access has ended. */
@@ -54,14 +57,16 @@ export function createScheduler(o: {
     return state();
   }
 
+  function markSuccess(name: string, at: number): void {
+    setMeta(o.db, lastKey(name), at);
+    deleteMeta(o.db, retryKey(name));
+    deleteMeta(o.db, failuresKey(name));
+  }
+
   /** While access is refused the only call is a probe with newLaunches, every 10 minutes (hourly once ended). */
   async function probe(): Promise<TickResult> {
     const at = o.now();
     const since = refusedSince()!;
-    if (getMeta(o.db, ENDED_KEY) === undefined && at - since >= ENDED_AFTER_SEC) {
-      setMeta(o.db, ENDED_KEY, since);
-      o.log('recording ended: CoinGecko access refused');
-    }
     const ended = getMeta(o.db, ENDED_KEY) !== undefined;
     const last = getMeta(o.db, PROBE_KEY);
     const job = byName.get('newLaunches');
@@ -70,14 +75,21 @@ export function createScheduler(o: {
     try {
       await job.run(at, o.signal);
     } catch (e) {
-      if (e instanceof AccessEndedError) return state();
-      if (!(e instanceof AbortedError)) o.log(`probe failed: ${e instanceof Error ? e.message : String(e)}`);
+      if (e instanceof AccessEndedError) {
+        // only a refusal that has lasted this long ends the recording
+        if (!ended && at - since >= ENDED_AFTER_SEC) {
+          setMeta(o.db, ENDED_KEY, since);
+          o.log('recording ended: CoinGecko access refused');
+        }
+      } else if (!(e instanceof AbortedError)) {
+        o.log(`probe failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
       return state();
     }
     deleteMeta(o.db, REFUSED_KEY);
     deleteMeta(o.db, ENDED_KEY);
     deleteMeta(o.db, PROBE_KEY);
-    setMeta(o.db, lastKey('newLaunches'), at);
+    markSuccess('newLaunches', at);
     o.log('access restored');
     return 'ok';
   }
@@ -88,9 +100,11 @@ export function createScheduler(o: {
       for (const job of sequence()) {
         if (o.signal?.aborted) break;
         const last = getMeta(o.db, lastKey(job.name));
+        const retryAt = getMeta(o.db, retryKey(job.name));
         const at = o.now();
         const every = everySec(job);
-        if (last !== undefined && at - last < every) continue;
+        const due = retryAt !== undefined ? at >= retryAt : last === undefined || at - last >= every;
+        if (!due) continue;
         if (!o.governor.allows(job.name)) {
           const day = new Date(at * 1000).toISOString().slice(0, 10);
           if (skippedOn.get(job.name) !== day) {
@@ -102,7 +116,7 @@ export function createScheduler(o: {
         const t0 = Date.now();
         try {
           await job.run(at, o.signal);
-          setMeta(o.db, lastKey(job.name), at);
+          markSuccess(job.name, at);
           o.log(`job ${job.name} ok in ${Date.now() - t0}ms`);
         } catch (e) {
           if (e instanceof AbortedError) {
@@ -110,8 +124,10 @@ export function createScheduler(o: {
             break;
           }
           if (e instanceof AccessEndedError) return refused(o.now());
-          // due again after min(everySec, 300) s
-          setMeta(o.db, lastKey(job.name), at + Math.min(every, RETRY_AFTER_SEC) - every);
+          // retry after 5, 10, 20 ... minutes, never later than the job's own interval
+          const failures = (getMeta(o.db, failuresKey(job.name)) ?? 0) + 1;
+          setMeta(o.db, failuresKey(job.name), failures);
+          setMeta(o.db, retryKey(job.name), o.now() + Math.min(every, RETRY_BASE_SEC * 2 ** Math.min(failures - 1, 20)));
           o.log(`job ${job.name} failed: ${e instanceof Error ? e.message : String(e)}`);
         }
       }

@@ -101,12 +101,14 @@ describe('scheduler', () => {
     expect(s.logs.filter((l) => /^job newLaunches ok in \d+ms$/.test(l))).toHaveLength(1);
   });
 
-  it('logs a failing job by name and message, keeps going, and still advances its last run', async () => {
+  it('logs a failing job by name and message and keeps going; its last success time is untouched', async () => {
     const s = setup({ throws: { mostActive: new Error('boom') } });
     await s.scheduler.tick();
     expect(s.logs).toContain('job mostActive failed: boom');
     expect(s.take()).toEqual(['companyList', 'newLaunches', 'mostActive', 'stockMarkets', 'activeSweep', 'fullSweep']);
-    expect(meta(s.db, 'job:mostActive:last')).toBe(String(T));
+    expect(meta(s.db, 'job:mostActive:last')).toBeUndefined();
+    expect(meta(s.db, 'job:mostActive:failures')).toBe('1');
+    expect(meta(s.db, 'job:mostActive:retry_at')).toBe(String(T + 60));
   });
 
   it('a failing job is due again after 300 s, or after its own interval when that is shorter', async () => {
@@ -125,6 +127,103 @@ describe('scheduler', () => {
     s.clock.advance(1);
     await s.scheduler.tick();
     expect(s.take()).toContain('activeSweep');
+  });
+
+  describe('retry backoff', () => {
+    /** Runs a job that always fails, ticking every 10 s, and returns the offsets (seconds) of its attempts. */
+    async function attemptsOf(name: JobName, attempts: number, db?: Db) {
+      const s = setup({ throws: { [name]: new Error('x') }, ...(db ? { db } : {}) });
+      const times: number[] = [];
+      let guard = 0;
+      while (times.length < attempts && guard++ < 100000) {
+        s.take();
+        await s.scheduler.tick();
+        if (s.take().includes(name)) times.push(s.clock.now() - T);
+        s.clock.advance(10);
+      }
+      return { s, times };
+    }
+    const gaps = (t: number[]) => t.slice(1).map((x, i) => x - t[i]!);
+
+    it('retries after 300, 600, 1200, 2400 s and never sooner; last stays the last success', async () => {
+      const { s, times } = await attemptsOf('companyList', 5);
+      expect(gaps(times)).toEqual([300, 600, 1200, 2400]);
+      expect(meta(s.db, 'job:companyList:last')).toBeUndefined();
+      expect(meta(s.db, 'job:companyList:failures')).toBe('5');
+    });
+
+    it('caps the delay at the job interval', async () => {
+      const { times } = await attemptsOf('activeSweep', 6);
+      expect(gaps(times)).toEqual([300, 600, 1200, 1800, 1800]);
+    });
+
+    it('a job with a 60 s interval retries after 60 s', async () => {
+      const { times } = await attemptsOf('newLaunches', 3);
+      expect(gaps(times)).toEqual([60, 60]);
+    });
+
+    it('success resets the counter and clears retry_at; last is the success start', async () => {
+      const s = setup({ throws: { mostActive: new Error('x') } });
+      await s.scheduler.tick();
+      expect(meta(s.db, 'job:mostActive:retry_at')).toBe(String(T + 60));
+      delete s.throws.mostActive;
+      s.clock.advance(60);
+      await s.scheduler.tick();
+      expect(meta(s.db, 'job:mostActive:failures')).toBeUndefined();
+      expect(meta(s.db, 'job:mostActive:retry_at')).toBeUndefined();
+      expect(meta(s.db, 'job:mostActive:last')).toBe(String(T + 60));
+    });
+
+    it('preserves the backoff across a restart', async () => {
+      const db = openDb(':memory:');
+      const a = setup({ db, throws: { activeSweep: new Error('x') } });
+      await a.scheduler.tick();
+      expect(meta(db, 'job:activeSweep:retry_at')).toBe(String(T + 300));
+      const b = setup({ db, start: T + 299, throws: { activeSweep: new Error('x') } });
+      await b.scheduler.tick();
+      expect(b.take()).not.toContain('activeSweep');
+      b.clock.advance(1);
+      await b.scheduler.tick();
+      expect(b.take()).toContain('activeSweep');
+      expect(meta(db, 'job:activeSweep:failures')).toBe('2');
+      expect(meta(db, 'job:activeSweep:retry_at')).toBe(String(T + 300 + 600));
+    });
+
+    it('an abort changes neither failures nor retry_at', async () => {
+      const s = setup({ throws: { mostActive: new Error('x') } });
+      await s.scheduler.tick();
+      s.throws.mostActive = new AbortedError();
+      s.clock.advance(60);
+      await s.scheduler.tick();
+      expect(meta(s.db, 'job:mostActive:failures')).toBe('1');
+      expect(meta(s.db, 'job:mostActive:retry_at')).toBe(String(T + 60));
+    });
+
+    it('a fullSweep whose page 70 always throws costs at most 12 attempts in 24 hours', async () => {
+      const db = openDb(':memory:');
+      let t = T;
+      let pageCalls = 0;
+      const cg = {
+        async get(_p: string, params?: Record<string, string | number>) {
+          pageCalls++;
+          const page = Number(params?.page);
+          if (page === 70) throw new Error('bad page');
+          return { data: [{
+            attributes: { address: `A${page}`, pool_created_at: new Date(T * 1000).toISOString(), reserve_in_usd: '10', volume_usd: { h24: '5' }, base_token_price_usd: '1' },
+            relationships: { base_token: { data: { id: 'b', type: 'token' } }, quote_token: { data: { id: 'q', type: 'token' } }, dex: { data: { id: 'd', type: 'dex' } } },
+          }], included: [
+            { id: 'b', type: 'token', attributes: { address: `M${page}`, symbol: 'M', name: 'M' } },
+            { id: 'q', type: 'token', attributes: { address: 'QQ', symbol: 'T', name: 'T' } },
+          ] };
+        },
+      };
+      const governor = createGovernor({ db, dailyCap: 22000, now: () => t });
+      const full = buildJobs(cg, db, { sleep: async () => {}, now: () => t }).filter((j) => j.name === 'fullSweep');
+      const s = createScheduler({ jobs: full, governor, db, now: () => t, log: () => {} });
+      for (; t < T + 86400; t += 60) await s.tick();
+      expect(pageCalls).toBeLessThanOrEqual(12 * 70);
+      expect(Number(meta(db, 'job:fullSweep:failures'))).toBeLessThanOrEqual(12);
+    });
   });
 
   it('an aborted job leaves its last-run time alone', async () => {
@@ -182,7 +281,7 @@ describe('scheduler', () => {
       expect(meta(s.db, 'recording_ended_at')).toBe(String(T));
       expect(s.logs.filter((l) => l === 'recording ended: CoinGecko access refused')).toHaveLength(1);
       s.take();
-      s.clock.advance(2999); // the last probe was at +3,000
+      s.clock.advance(3599); // the last probe was at +3,600
       expect(await s.scheduler.tick()).toBe('ended');
       expect(s.take()).toEqual([]);
       s.clock.advance(1);
@@ -204,6 +303,30 @@ describe('scheduler', () => {
       expect(b.logs.some((l) => l.includes('starting in state probing'))).toBe(true);
       expect(await b.scheduler.tick()).toBe('probing');
       expect(b.take()).toEqual([]);
+    });
+
+    describe('restart after a long refusal', () => {
+      const restart = (throws: Partial<Record<JobName, unknown>>) => {
+        const db = openDb(':memory:');
+        db.prepare("insert into meta (key, value) values ('access_refused_since', ?)").run(String(T - 7200));
+        return setup({ db, throws });
+      };
+      it('does not end recording on a failure that is not a refusal', async () => {
+        const s = restart({ newLaunches: new Error('network down') });
+        expect(await s.scheduler.tick()).toBe('probing');
+        expect(meta(s.db, 'recording_ended_at')).toBeUndefined();
+        expect(s.logs).toContain('probe failed: network down');
+      });
+      it('ends recording, dated at the first refusal, when the probe is refused', async () => {
+        const s = restart({ newLaunches: refuse() });
+        expect(await s.scheduler.tick()).toBe('ended');
+        expect(meta(s.db, 'recording_ended_at')).toBe(String(T - 7200));
+      });
+      it('returns to normal when the probe succeeds', async () => {
+        const s = restart({});
+        expect(await s.scheduler.tick()).toBe('ok');
+        expect(meta(s.db, 'access_refused_since')).toBeUndefined();
+      });
     });
 
     it('starts ended when recording_ended_at is already stored, and logs it', async () => {

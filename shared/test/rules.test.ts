@@ -26,6 +26,10 @@ describe('RULES', () => {
     expect(RULES.surgeActivityUsd.value).toBe(25000);
     expect(RULES.normDays.value).toBe(7);
   });
+  it('the demotion gap rule derives its minutes from the value', () => {
+    expect(RULES.moonDemoteMinGapSec.statement).toContain('20 minutes');
+    expect(RULES.moonDemoteMinGapSec.reason).toContain('20 minutes');
+  });
   it('statements quote the current value', () => {
     expect(RULES.moonLiquidityUsd.statement).toContain('$25,000');
     expect(RULES.fadeAfterDays.statement).toContain('30 days');

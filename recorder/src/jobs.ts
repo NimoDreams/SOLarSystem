@@ -51,6 +51,7 @@ export function buildJobs(
   const clock = o.now ?? ((): number => Math.floor(Date.now() / 1000));
   const dailyCap = o.dailyCap ?? 22000;
   const log = o.log ?? ((): void => {});
+  const lastLoggedInterval = new Map<string, number>();
   const knownPool = db.prepare('SELECT 1 FROM pools WHERE address = ?');
 
   /** Pages 1..lastPage; with onlyWhileAllNew, continues only past a page made entirely of unknown pools. */
@@ -115,7 +116,10 @@ export function buildJobs(
       setMeta(db, incompleteKey(name), 0);
       if (kind === 'active') setMeta(db, PREV_COMPLETE_ACTIVE_KEY, sweepStartedAt);
       const every = sweepInterval(name, pages, dailyCap);
-      if (every > MIN_EVERY[name]) log(`${name} interval lengthened to ${every}s (${pages} pages)`);
+      if (every > MIN_EVERY[name] && lastLoggedInterval.get(name) !== every) {
+        lastLoggedInterval.set(name, every);
+        log(`${name} interval lengthened to ${every}s (${pages} pages)`);
+      }
       return;
     }
     setMeta(db, incompleteKey(name), (getMeta(db, incompleteKey(name)) ?? 0) + 1);

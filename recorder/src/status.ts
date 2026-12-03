@@ -17,7 +17,10 @@ export interface Status {
   eventsByKind: Record<string, number>;
   callsToday: number;
   dailyCap: number;
+  /** Start time of each job's last successful run. */
   jobLastRun: Record<string, number | null>;
+  jobFailures: Record<string, number>;
+  jobNextRetry: Record<string, number | null>;
   dbBytes: number | null;
   recordingEndedAt: number | null;
   accessRefusedSince: number | null;
@@ -57,6 +60,8 @@ export function collectStatus(db: Db, o: { now: number; dailyCap: number; dbPath
     callsToday: calls?.calls ?? 0,
     dailyCap: o.dailyCap,
     jobLastRun: Object.fromEntries(JOBS.map((j) => [j, metaNum(`job:${j}:last`)])),
+    jobFailures: Object.fromEntries(JOBS.map((j) => [j, metaNum(`job:${j}:failures`) ?? 0])),
+    jobNextRetry: Object.fromEntries(JOBS.map((j) => [j, metaNum(`job:${j}:retry_at`)])),
     dbBytes,
     recordingEndedAt: metaNum('recording_ended_at'),
     accessRefusedSince: metaNum('access_refused_since'),
@@ -82,7 +87,12 @@ export function formatStatus(s: Status): string {
     kv('Events by kind', breakdown(s.eventsByKind)),
     kv('API calls today', `${s.callsToday} of ${s.dailyCap}`),
     kv('Database size', s.dbBytes === null ? 'unknown' : `${(s.dbBytes / 1048576).toFixed(1)} MB`),
-    ...Object.entries(s.jobLastRun).map(([j, t]) => kv(`Last run ${j}`, iso(t))),
+    ...Object.entries(s.jobLastRun).map(([j, t]) => {
+      const f = s.jobFailures[j] ?? 0;
+      const retry = s.jobNextRetry[j] ?? null;
+      const extra = [f > 0 ? `${f} failures` : '', retry !== null ? `next retry ${iso(retry)}` : ''].filter(Boolean).join(', ');
+      return kv(`Last success ${j}`, extra ? `${iso(t)} (${extra})` : iso(t));
+    }),
   ];
   lines.push(kv('Incomplete sweeps in a row', `activeSweep ${s.incompleteInARow.activeSweep}, fullSweep ${s.incompleteInARow.fullSweep}`));
   if (s.accessRefusedSince !== null) lines.push(kv('ACCESS REFUSED SINCE', iso(s.accessRefusedSince)));
