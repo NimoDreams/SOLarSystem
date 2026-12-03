@@ -27,6 +27,8 @@ interface MemecoinStored {
   tier: Tier;
   tier_since: number;
   low_liquidity_streak: number;
+  last_check_sweep: number | null;
+  first_pool_created_at: number | null;
   name: string | null;
   symbol: string | null;
 }
@@ -56,17 +58,17 @@ function prepareAll(db: Db) {
        WHERE base_mint = ? AND COALESCE((SELECT company_id FROM company_tokens WHERE mint = p.quote_mint), ? || p.quote_mint) = ?`,
     ),
     memecoin: db.prepare(
-      'SELECT last_active_at, tier, tier_since, low_liquidity_streak, name, symbol FROM memecoins WHERE mint = ? AND company_id = ?',
+      'SELECT last_active_at, tier, tier_since, low_liquidity_streak, last_check_sweep, first_pool_created_at, name, symbol FROM memecoins WHERE mint = ? AND company_id = ?',
     ),
     companyMemecoinCount: db.prepare('SELECT COUNT(*) AS n FROM memecoins WHERE company_id = ?'),
     insertMemecoin: db.prepare(
       `INSERT INTO memecoins (mint, company_id, name, symbol, origin_dex, first_pool_created_at, last_active_at,
-         liquidity_usd, volume_24h_usd, price_usd, tier, tier_since, low_liquidity_streak)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         liquidity_usd, volume_24h_usd, price_usd, tier, tier_since, low_liquidity_streak, last_check_sweep)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     updateMemecoin: db.prepare(
       `UPDATE memecoins SET name = ?, symbol = ?, origin_dex = ?, first_pool_created_at = ?, last_active_at = ?,
-         liquidity_usd = ?, volume_24h_usd = ?, price_usd = ?, tier = ?, tier_since = ?, low_liquidity_streak = ?
+         liquidity_usd = ?, volume_24h_usd = ?, price_usd = ?, tier = ?, tier_since = ?, low_liquidity_streak = ?, last_check_sweep = ?
        WHERE mint = ? AND company_id = ?`,
     ),
     lastObservation: db.prepare(
@@ -82,25 +84,35 @@ function prepareAll(db: Db) {
     ),
     launchExists: db.prepare("SELECT 1 FROM events WHERE kind = 'launch' AND mint = ? AND company_id = ?"),
     activePools: db.prepare(
-      `SELECT address, base_mint, quote_mint FROM pools WHERE volume_24h_usd >= ?`,
+      `SELECT address, base_mint, quote_mint FROM pools WHERE volume_24h_usd >= ? AND updated_at < ?`,
     ),
     zeroVolume: db.prepare('UPDATE pools SET volume_24h_usd = 0, updated_at = ? WHERE address = ?'),
     idleDust: db.prepare("SELECT mint, company_id FROM memecoins WHERE tier = 'dust' AND last_active_at < ?"),
-    unlistedMemecoins: db.prepare(
-      `SELECT m.mint AS mint, m.company_id AS unlisted_id, ct.company_id AS real_id
-       FROM memecoins m JOIN company_tokens ct ON ct.mint = substr(m.company_id, ?)
-       WHERE substr(m.company_id, 1, ?) = ?`,
+    unlistedCompanies: db.prepare(
+      `SELECT c.id AS unlisted_id, ct.company_id AS real_id FROM companies c
+       JOIN company_tokens ct ON ct.mint = substr(c.id, ?) WHERE substr(c.id, 1, ?) = ?`,
     ),
-    memecoinExists: db.prepare('SELECT 1 FROM memecoins WHERE mint = ? AND company_id = ?'),
+    unlistedCompany: db.prepare('SELECT 1 FROM companies WHERE id = ?'),
+    memecoinsOf: db.prepare('SELECT mint FROM memecoins WHERE company_id = ?'),
+    mergeMemecoin: db.prepare(
+      `UPDATE memecoins SET
+         first_pool_created_at = CASE WHEN ? < COALESCE(first_pool_created_at, ?) THEN ? ELSE first_pool_created_at END,
+         last_active_at = CASE WHEN ? > COALESCE(last_active_at, ?) THEN ? ELSE last_active_at END
+       WHERE mint = ? AND company_id = ?`,
+    ),
     moveMemecoin: db.prepare('UPDATE memecoins SET company_id = ? WHERE mint = ? AND company_id = ?'),
     moveObservations: db.prepare('UPDATE observations SET company_id = ? WHERE mint = ? AND company_id = ?'),
     moveEvents: db.prepare('UPDATE events SET company_id = ? WHERE mint = ? AND company_id = ?'),
     dropMemecoin: db.prepare('DELETE FROM memecoins WHERE mint = ? AND company_id = ?'),
-    dropObservations: db.prepare('DELETE FROM observations WHERE mint = ? AND company_id = ?'),
-    dropEvents: db.prepare('DELETE FROM events WHERE mint = ? AND company_id = ?'),
-    dropUnlistedCompany: db.prepare(
-      'DELETE FROM companies WHERE id = ? AND NOT EXISTS (SELECT 1 FROM memecoins WHERE company_id = ?)',
+    dropLaunchDuplicates: db.prepare(
+      `DELETE FROM events WHERE kind = 'launch' AND mint = ? AND company_id = ? AND id NOT IN
+         (SELECT id FROM events WHERE kind = 'launch' AND mint = ? AND company_id = ? ORDER BY at, id LIMIT 1)`,
     ),
+    dropStarDuplicates: db.prepare(
+      `DELETE FROM events WHERE kind = 'star_to_planet' AND company_id = ? AND id NOT IN
+         (SELECT id FROM events WHERE kind = 'star_to_planet' AND company_id = ? ORDER BY at, id LIMIT 1)`,
+    ),
+    dropCompany: db.prepare('DELETE FROM companies WHERE id = ?'),
   };
 }
 type Stmts = ReturnType<typeof prepareAll>;
@@ -112,9 +124,14 @@ function stmts(db: Db): Stmts {
   return s;
 }
 
-function companyIdFor(s: Stmts, row: PoolRow): string {
+function companyIdFor(s: Stmts, row: PoolRow, now: number): string {
   const found = s.companyOf.get(row.quoteMint) as { company_id: string } | undefined;
-  if (found) return found.company_id;
+  if (found) {
+    // The token is known now: fold any unlisted stand-in into the real company before anything resolves to it.
+    const unlistedId = UNLISTED + row.quoteMint;
+    if (s.unlistedCompany.get(unlistedId)) relinkCompany(s, unlistedId, found.company_id, now);
+    return found.company_id;
+  }
   const id = UNLISTED + row.quoteMint;
   s.insertCompany.run(id, row.quoteSymbol, row.quoteSymbol);
   return id;
@@ -132,13 +149,17 @@ interface Hint {
   poolAddress: string;
 }
 
-/** Recomputes one memecoin from its pools, decides its tier and writes the events and observation. */
+/**
+ * Recomputes one memecoin from its pools, decides its tier and writes the events and observation.
+ * `sweepId` (the sweep's start time) is null outside a counted sweep; a memecoin is checked for demotion
+ * at most once per sweep id.
+ */
 function recompute(
   s: Stmts,
   mint: string,
   companyId: string,
   now: number,
-  countsAsCheck: boolean,
+  sweepId: number | null,
   hints: Hint[],
 ): { created: boolean; events: number } {
   const pools = s.poolsOfMemecoin.all(mint, UNLISTED, companyId) as PoolStored[];
@@ -168,6 +189,8 @@ function recompute(
   const name = hint?.name ?? stored?.name ?? '';
   const symbol = hint?.symbol ?? stored?.symbol ?? '';
 
+  const countsAsCheck = sweepId !== null && stored?.last_check_sweep !== sweepId;
+  const checkSweep = countsAsCheck ? sweepId : (stored?.last_check_sweep ?? null);
   const active = volume >= RULES.activeVolumeUsd.value;
   const lastActive = active ? now : (stored?.last_active_at ?? firstCreated);
   const result = decideTier({
@@ -190,7 +213,7 @@ function recompute(
     const first = (s.companyMemecoinCount.get(companyId) as { n: number }).n === 0;
     s.insertMemecoin.run(
       mint, companyId, name, symbol, originDex, firstCreated, lastActive,
-      liquidity, volume, price, result.tier, now, result.lowLiquidityStreak,
+      liquidity, volume, price, result.tier, now, result.lowLiquidityStreak, checkSweep,
     );
     if (!s.launchExists.get(mint, companyId)) {
       write(firstCreated, 'launch', null, { dex: originDex, liquidityUsd: liquidity });
@@ -201,7 +224,7 @@ function recompute(
     s.updateMemecoin.run(
       name, symbol, originDex, firstCreated, lastActive, liquidity, volume, price,
       result.tier, changed ? now : stored.tier_since,
-      result.lowLiquidityStreak, mint, companyId,
+      result.lowLiquidityStreak, checkSweep, mint, companyId,
     );
     if (changed) {
       const kind = result.tier === 'moon' ? 'promoted' : stored.tier === 'moon' ? 'demoted'
@@ -217,13 +240,52 @@ function recompute(
   return { created: !stored, events };
 }
 
-export function ingestPools(db: Db, rows: PoolRow[], o: { now: number; sweep: SweepKind }): IngestResult {
+function relinkMemecoin(s: Stmts, mint: string, from: string, to: string, now: number): void {
+  const mine = s.memecoin.get(mint, from) as MemecoinStored | undefined;
+  const theirs = s.memecoin.get(mint, to) as MemecoinStored | undefined;
+  if (theirs && mine) {
+    // Keep the real row's tier state; take the earlier start and the later activity.
+    const first = mine.first_pool_created_at ?? theirs.first_pool_created_at ?? now;
+    const active = mine.last_active_at ?? 0;
+    s.mergeMemecoin.run(first, first, first, active, active, active, mint, to);
+    s.dropMemecoin.run(mint, from);
+  } else if (mine) {
+    s.moveMemecoin.run(to, mint, from);
+  }
+  s.moveObservations.run(to, mint, from);
+  s.moveEvents.run(to, mint, from);
+  s.dropLaunchDuplicates.run(mint, to, mint, to);
+  s.dropStarDuplicates.run(to, to);
+  recompute(s, mint, to, now, null, []);
+}
+
+function relinkCompany(s: Stmts, unlistedId: string, realId: string, now: number): number {
+  const mints = (s.memecoinsOf.all(unlistedId) as Array<{ mint: string }>).map((m) => m.mint);
+  for (const mint of mints) relinkMemecoin(s, mint, unlistedId, realId, now);
+  s.dropCompany.run(unlistedId);
+  return mints.length;
+}
+
+function requireSweepStart(sweep: SweepKind, at: number | undefined): number | null {
+  if (sweep === 'partial') return null;
+  if (typeof at !== 'number' || !Number.isFinite(at)) {
+    throw new Error(`sweepStartedAt is required for a '${sweep}' sweep`);
+  }
+  return at;
+}
+
+export function ingestPools(
+  db: Db,
+  rows: PoolRow[],
+  o: { now: number; sweep: SweepKind; sweepStartedAt?: number },
+): IngestResult {
+  const sweepId = requireSweepStart(o.sweep, o.sweepStartedAt);
   const s = stmts(db);
   return db.transaction((): IngestResult => {
     const out: IngestResult = { newPools: 0, newMemecoins: 0, events: 0 };
     const groups = new Map<string, { mint: string; companyId: string; hints: Hint[] }>();
     for (const row of rows) {
-      const companyId = companyIdFor(s, row);
+      const companyId = companyIdFor(s, row, o.now);
       if (s.poolExists.get(row.address)) {
         s.updatePool.run(row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, row.address);
       } else {
@@ -239,7 +301,7 @@ export function ingestPools(db: Db, rows: PoolRow[], o: { now: number; sweep: Sw
       g.hints.push({ name: row.baseName, symbol: row.baseSymbol, poolAddress: row.address });
     }
     for (const g of groups.values()) {
-      const r = recompute(s, g.mint, g.companyId, o.now, o.sweep !== 'partial', g.hints);
+      const r = recompute(s, g.mint, g.companyId, o.now, sweepId, g.hints);
       if (r.created) out.newMemecoins++;
       out.events += r.events;
     }
@@ -247,15 +309,25 @@ export function ingestPools(db: Db, rows: PoolRow[], o: { now: number; sweep: Sw
   })();
 }
 
-export function finishSweep(db: Db, o: { now: number; sweep: 'active' | 'full'; seen: Set<string> }): IngestResult {
+export function finishSweep(
+  db: Db,
+  o: { now: number; sweep: 'active' | 'full'; seen: Set<string>; sweepStartedAt: number; complete: boolean },
+): IngestResult {
+  const sweepId = requireSweepStart(o.sweep, o.sweepStartedAt) as number;
   const s = stmts(db);
   return db.transaction((): IngestResult => {
     const out: IngestResult = { newPools: 0, newMemecoins: 0, events: 0 };
+    relinkAll(s, o.now);
     const touched = new Map<string, { mint: string; companyId: string }>();
     const add = (mint: string, companyId: string) => touched.set(`${companyId}\u0000${mint}`, { mint, companyId });
 
-    if (o.sweep === 'active') {
-      const live = s.activePools.all(RULES.activeVolumeUsd.value) as Array<{ address: string; base_mint: string; quote_mint: string }>;
+    // Only a complete active sweep proves a pool fell off the list, and only pools nobody refreshed since it began.
+    if (o.sweep === 'active' && o.complete) {
+      const live = s.activePools.all(RULES.activeVolumeUsd.value, sweepId) as Array<{
+        address: string;
+        base_mint: string;
+        quote_mint: string;
+      }>;
       for (const p of live) {
         if (o.seen.has(p.address)) continue;
         s.zeroVolume.run(o.now, p.address);
@@ -266,36 +338,27 @@ export function finishSweep(db: Db, o: { now: number; sweep: 'active' | 'full'; 
     const cutoff = o.now - RULES.fadeAfterDays.value * DAY;
     for (const d of s.idleDust.all(cutoff) as Array<{ mint: string; company_id: string }>) add(d.mint, d.company_id);
 
-    for (const t of touched.values()) out.events += recompute(s, t.mint, t.companyId, o.now, true, []).events;
+    for (const t of touched.values()) out.events += recompute(s, t.mint, t.companyId, o.now, sweepId, []).events;
     return out;
   })();
 }
 
-/** Moves memecoins (with their observations and events) from `unlisted:<mint>` to the real company. */
-export function relinkUnlisted(db: Db): number {
+function relinkAll(s: Stmts, now: number): number {
+  const rows = s.unlistedCompanies.all(UNLISTED.length + 1, UNLISTED.length, UNLISTED) as Array<{
+    unlisted_id: string;
+    real_id: string;
+  }>;
+  let n = 0;
+  for (const r of rows) n += relinkCompany(s, r.unlisted_id, r.real_id, now);
+  return n;
+}
+
+/**
+ * Moves memecoins from `unlisted:<mint>` to the real company once the token is known, merging with any
+ * row already there. History is kept; only duplicate launch and star_to_planet events are dropped.
+ * Returns the number of memecoins relinked.
+ */
+export function relinkUnlisted(db: Db, now: number = Math.floor(Date.now() / 1000)): number {
   const s = stmts(db);
-  return db.transaction((): number => {
-    const rows = s.unlistedMemecoins.all(UNLISTED.length + 1, UNLISTED.length, UNLISTED) as Array<{
-      mint: string;
-      unlisted_id: string;
-      real_id: string;
-    }>;
-    let moved = 0;
-    const emptied = new Set<string>();
-    for (const r of rows) {
-      emptied.add(r.unlisted_id);
-      if (s.memecoinExists.get(r.mint, r.real_id)) {
-        s.dropMemecoin.run(r.mint, r.unlisted_id);
-        s.dropObservations.run(r.mint, r.unlisted_id);
-        s.dropEvents.run(r.mint, r.unlisted_id);
-        continue;
-      }
-      s.moveMemecoin.run(r.real_id, r.mint, r.unlisted_id);
-      s.moveObservations.run(r.real_id, r.mint, r.unlisted_id);
-      s.moveEvents.run(r.real_id, r.mint, r.unlisted_id);
-      moved++;
-    }
-    for (const id of emptied) s.dropUnlistedCompany.run(id, id);
-    return moved;
-  })();
+  return db.transaction(() => relinkAll(s, now))();
 }

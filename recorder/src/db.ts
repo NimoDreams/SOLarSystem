@@ -29,7 +29,7 @@ function setupSchema(db: Db): void {
       mint TEXT NOT NULL, company_id TEXT NOT NULL, name TEXT, symbol TEXT, origin_dex TEXT,
       first_pool_created_at INTEGER, last_active_at INTEGER,
       liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL,
-      tier TEXT NOT NULL, tier_since INTEGER NOT NULL, low_liquidity_streak INTEGER NOT NULL DEFAULT 0,
+      tier TEXT NOT NULL, tier_since INTEGER NOT NULL, low_liquidity_streak INTEGER NOT NULL DEFAULT 0, last_check_sweep INTEGER,
       PRIMARY KEY (mint, company_id)
     );
     CREATE INDEX IF NOT EXISTS memecoins_company ON memecoins (company_id);
