@@ -1,0 +1,85 @@
+{
+  "entries": [
+    {
+      "string": "noreply@anthropic.com",
+      "reason": "Co-author attribution address used in commit trailers; public and not personal."
+    },
+    {
+      "string": "noreply@github.com",
+      "reason": "GitHub's own public no-reply sender address."
+    },
+    {
+      "string": "someone@example.org",
+      "path": "docs/superpowers/plans/2026-12-03-plan-1-recorder.md",
+      "reason": "Fake example address inside a test snippet in the plan."
+    },
+    {
+      "string": "/Users/alice",
+      "path": "docs/superpowers/plans/2026-12-03-plan-1-recorder.md",
+      "reason": "Fake example path inside a test snippet in the plan."
+    },
+    {
+      "string": "123456789012",
+      "path": "docs/superpowers/plans/2026-12-03-plan-1-recorder.md",
+      "reason": "Fake example account id inside a test snippet in the plan."
+    },
+    {
+      "string": "CG-abc123def456ghi789",
+      "path": "docs/superpowers/plans/2026-12-03-plan-1-recorder.md",
+      "reason": "Fake example key inside a test snippet in the plan."
+    },
+    {
+      "string": "203.0.113.9",
+      "path": "docs/superpowers/plans/2026-12-03-plan-1-recorder.md",
+      "reason": "Documentation-range (TEST-NET-3) IP inside a test snippet in the plan."
+    },
+    {
+      "string": "127.0.0.1",
+      "reason": "Loopback address, not a real host."
+    },
+    {
+      "string": "0.0.0.0",
+      "reason": "Unspecified bind address, not a real host."
+    },
+    {
+      "string": "someone@example.org",
+      "path": "scripts/check-sensitive.test.mjs",
+      "reason": "Fake example address asserted in the scanner's own test."
+    },
+    {
+      "string": "/Users/alice",
+      "path": "scripts/check-sensitive.test.mjs",
+      "reason": "Fake example path asserted in the scanner's own test."
+    },
+    {
+      "string": "123456789012",
+      "path": "scripts/check-sensitive.test.mjs",
+      "reason": "Fake example account id asserted in the scanner's own test."
+    },
+    {
+      "string": "250000000000",
+      "path": "scripts/check-sensitive.test.mjs",
+      "reason": "Round-number example that must still be flagged, in the scanner's own test."
+    },
+    {
+      "string": "203.0.113.9",
+      "path": "scripts/check-sensitive.test.mjs",
+      "reason": "Documentation-range IP asserted in the scanner's own test."
+    },
+    {
+      "string": "CG-abc123def456ghi789",
+      "path": "scripts/check-sensitive.test.mjs",
+      "reason": "Fake example key asserted in the scanner's own test."
+    },
+    {
+      "string": "250000000000",
+      "path": "docs/superpowers/plans/2026-12-03-plan-1-recorder.md",
+      "reason": "Round-number example inside a test snippet in the plan."
+    },
+    {
+      "string": "CG-abc123def456ghi789",
+      "path": ".gitleaks.toml",
+      "reason": "The gitleaks allow-list names the exact fake key it permits."
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --config .gitleaks.toml --redact
+else
+  echo "warning: gitleaks not installed; skipping secret scan (CI will run it)" >&2
+fi
+
+npm run --silent check:sensitive
