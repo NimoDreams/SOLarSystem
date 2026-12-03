@@ -1,0 +1,19 @@
+[Unit]
+Description=SOLarSystem database backup
+RequiresMountsFor=/var/lib/solarsystem
+
+[Service]
+Type=oneshot
+User=solarsystem
+Group=solarsystem
+WorkingDirectory=/var/lib/solarsystem
+EnvironmentFile=/etc/solarsystem/recorder.env
+Environment=HOME=/var/lib/solarsystem/home
+ExecStart=/bin/bash /opt/solarsystem/current/infra/lib/backup.sh
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/solarsystem

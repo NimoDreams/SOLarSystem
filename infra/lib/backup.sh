@@ -5,7 +5,12 @@
 set -euo pipefail
 
 : "${BACKUP_BUCKET:?BACKUP_BUCKET is not set}"
-DB=/var/lib/solarsystem/solarsystem.db
+DB="${SOLARSYSTEM_DB:-/var/lib/solarsystem/solarsystem.db}"
+
+if [ ! -f "$DB" ]; then
+  echo "backup: no database yet at $DB, nothing to back up"
+  exit 0
+fi
 
 # /tmp is memory-backed on this image, so the temporary copy goes on the data volume.
 tmp="$(mktemp -d -p /var/lib/solarsystem backup.XXXXXX)"

@@ -1,0 +1,27 @@
+[Unit]
+Description=SOLarSystem recorder
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/var/lib/solarsystem
+
+[Service]
+User=solarsystem
+Group=solarsystem
+WorkingDirectory=/opt/solarsystem/current
+EnvironmentFile=/etc/solarsystem/recorder.env
+Environment=HOME=/var/lib/solarsystem/home
+ExecStart=/bin/bash /opt/solarsystem/current/infra/lib/recorder-start.sh
+Restart=always
+RestartSec=30
+KillSignal=SIGTERM
+TimeoutStopSec=300
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/solarsystem
+
+[Install]
+WantedBy=multi-user.target

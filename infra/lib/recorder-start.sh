@@ -6,6 +6,8 @@ set -euo pipefail
 set +x
 
 : "${KEY_PARAM_NAME:?KEY_PARAM_NAME is not set}"
+: "${SOLARSYSTEM_DB:?SOLARSYSTEM_DB is not set}"
+: "${SOLARSYSTEM_DAILY_CAP:?SOLARSYSTEM_DAILY_CAP is not set}"
 
 cd "$(dirname "$0")/../.."
 
@@ -15,8 +17,6 @@ if [ -z "$COINGECKO_API_KEY" ] || [ "$COINGECKO_API_KEY" = "None" ]; then
   exit 1
 fi
 
-export COINGECKO_API_KEY
-export SOLARSYSTEM_DB=/var/lib/solarsystem/solarsystem.db
-export SOLARSYSTEM_DAILY_CAP=22000
+export COINGECKO_API_KEY SOLARSYSTEM_DB SOLARSYSTEM_DAILY_CAP
 
 exec node recorder/dist/main.js
