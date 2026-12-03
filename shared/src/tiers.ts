@@ -1,3 +1,4 @@
+import { clean } from './clean.js';
 import { RULES, type RuleId } from './rules.js';
 
 export type Tier = 'moon' | 'asteroid' | 'dust' | 'faded';
@@ -23,7 +24,6 @@ export interface TierResult {
 }
 
 const DAY = 86400;
-const clean = (n: number): number => (Number.isFinite(n) && n > 0 ? n : 0);
 
 export function decideTier(i: TierInput): TierResult {
   const liquidityUsd = clean(i.liquidityUsd);
