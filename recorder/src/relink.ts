@@ -56,10 +56,14 @@ const later = (a: number | null, b: number | null): number | null =>
 
 /** The surviving row's fields: `real` is the real company's row, `mine` the unlisted one. */
 function merge(real: Row, mine: Row): Row {
-  const checked = (mine.last_check_sweep ?? -Infinity) > (real.last_check_sweep ?? -Infinity) ? mine : real;
+  let checked = (mine.last_check_sweep ?? -Infinity) > (real.last_check_sweep ?? -Infinity) ? mine : real;
   let tierRow: Row;
   if (real.tier === mine.tier) tierRow = mine.tier_since < real.tier_since ? mine : real;
-  else tierRow = mine.tier_since > real.tier_since ? mine : real;
+  else if (real.tier === 'moon' || mine.tier === 'moon') {
+    // a moon is never lost in a merge: it keeps its tier_since and its demotion clock; the recompute that follows decides
+    tierRow = real.tier === 'moon' ? real : mine;
+    checked = tierRow;
+  } else tierRow = mine.tier_since > real.tier_since ? mine : real;
   return {
     first_pool_created_at: earlier(real.first_pool_created_at, mine.first_pool_created_at),
     last_active_at: later(real.last_active_at, mine.last_active_at),

@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 
 export type Db = Database.Database;
 
-const SCHEMA_VERSION = '1';
+const SCHEMA_VERSION = '2';
 
 /** Creates every table the recorder needs. Later tasks extend this function. */
 function setupSchema(db: Db): void {

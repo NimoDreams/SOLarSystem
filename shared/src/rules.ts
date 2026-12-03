@@ -56,7 +56,7 @@ export const RULES: Record<RuleId, Rule> = {
     id: 'moonDemoteLiquidityUsd',
     value: V.moonDemoteLiquidityUsd,
     unit: 'usd',
-    statement: `A moon is only at risk of demotion once its liquidity falls under ${usd(V.moonDemoteLiquidityUsd)}.`,
+    statement: `A moon is demoted when its liquidity has been seen under ${usd(V.moonDemoteLiquidityUsd)} and a fresh reading at least ${V.moonDemoteMinGapSec / 60} minutes after it first dropped still shows it under ${usd(V.moonDemoteLiquidityUsd)}.`,
     reason:
       'The demotion bar sits below the promotion bar so a token hovering near the line does not flip between moon and asteroid.',
   },
@@ -64,14 +64,14 @@ export const RULES: Record<RuleId, Rule> = {
     id: 'moonDemoteChecks',
     value: V.moonDemoteChecks,
     unit: 'checks',
-    statement: `A moon is demoted after its liquidity has been under ${usd(V.moonDemoteLiquidityUsd)} on ${V.moonDemoteChecks} consecutive active checks.`,
+    statement: `A moon is demoted after ${V.moonDemoteChecks} readings under ${usd(V.moonDemoteLiquidityUsd)}: the one where its liquidity first dropped under it, and a fresh reading at least ${V.moonDemoteMinGapSec / 60} minutes later that still shows it under.`,
     reason: 'Waiting for more than one low reading stops a single bad reading from making a moon flicker in and out.',
   },
   moonDemoteMinGapSec: {
     id: 'moonDemoteMinGapSec',
     value: V.moonDemoteMinGapSec,
     unit: 'seconds',
-    statement: `A moon's two low-liquidity checks must be at least ${V.moonDemoteMinGapSec / 60} minutes apart.`,
+    statement: `A moon is only demoted by a fresh reading at least ${V.moonDemoteMinGapSec / 60} minutes after its liquidity first dropped under ${usd(V.moonDemoteLiquidityUsd)}; if it recovers in between, the clock starts again at the next drop.`,
     reason: `A brief dip in liquidity should not demote a moon, and two readings less than ${V.moonDemoteMinGapSec / 60} minutes apart are effectively one reading.`,
   },
   activeVolumeUsd: {

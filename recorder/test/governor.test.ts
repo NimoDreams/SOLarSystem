@@ -13,7 +13,7 @@ function setup() {
 describe('openDb', () => {
   it('creates schema v1', () => {
     const db = openDb(':memory:');
-    expect(db.prepare("select value from meta where key='schema_version'").get()).toEqual({ value: '1' });
+    expect(db.prepare("select value from meta where key='schema_version'").get()).toEqual({ value: '2' });
     expect(openDb(':memory:')).toBeTruthy();
   });
 });

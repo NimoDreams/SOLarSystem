@@ -171,17 +171,18 @@ function recompute(
   const name = hint?.name ?? stored?.name ?? '';
   const symbol = hint?.symbol ?? stored?.symbol ?? '';
 
-  // A demotion check is a fresh liquidity reading of the deepest pool: `liquidity_read_at` is the only signal (zeroing
-  // a pool's volume or a row with null liquidity never moves it). `last_check_sweep` holds that reading time when the
-  // last check counted, so a call that read nothing new (gap 0) never counts again, and two readings less than
-  // moonDemoteMinGapSec apart count once. Partial calls never count.
+  // "Low since": `last_check_sweep` is when the current low state was first observed (NULL when there is none).
+  // The first low observation is any non-partial call; it starts the clock at this call's `now`. The confirming
+  // check needs a fresh reading of the current deepest pool (`liquidity_read_at`, which zeroing and null-liquidity
+  // rows never move) at least moonDemoteMinGapSec after that. Partial calls and relinks count neither.
+  // decideTier resets the streak to 0 whenever liquidity is back at or above the demotion bar, on any call.
   const lastCheck = stored?.last_check_sweep ?? null;
+  const storedStreak = stored?.low_liquidity_streak ?? 0;
   const readAt = deepest.liquidity_read_at;
   const countsAsCheck =
     sweepId !== null &&
-    readAt !== null &&
-    (lastCheck === null || readAt - lastCheck >= RULES.moonDemoteMinGapSec.value);
-  const checkSweep = countsAsCheck ? readAt : lastCheck;
+    (storedStreak === 0 ||
+      (readAt !== null && lastCheck !== null && readAt - lastCheck >= RULES.moonDemoteMinGapSec.value));
   const active = volume >= RULES.activeVolumeUsd.value;
   const lastActive = active ? now : (stored?.last_active_at ?? firstCreated);
   const result = decideTier({
@@ -193,6 +194,8 @@ function recompute(
     lowLiquidityStreak: stored?.low_liquidity_streak ?? 0,
     countsAsCheck,
   });
+  // no low state: no clock; a new low state: the clock starts now; an ongoing one keeps its start
+  const checkSweep = result.lowLiquidityStreak === 0 ? null : storedStreak === 0 ? now : lastCheck;
 
   let events = 0;
   const write = (at: number, kind: string, ruleId: string | null, detail: object) => {

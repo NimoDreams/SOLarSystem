@@ -30,6 +30,17 @@ describe('RULES', () => {
     expect(RULES.moonDemoteMinGapSec.statement).toContain('20 minutes');
     expect(RULES.moonDemoteMinGapSec.reason).toContain('20 minutes');
   });
+  it('the three demotion rules state the low-since behaviour with numbers built from the values', () => {
+    const bar = `$${RULES.moonDemoteLiquidityUsd.value.toLocaleString('en-US')}`;
+    const minutes = `${RULES.moonDemoteMinGapSec.value / 60} minutes`;
+    for (const id of ['moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'] as const) {
+      expect(RULES[id].statement).toContain(bar);
+      expect(RULES[id].statement).toContain(minutes);
+      expect(RULES[id].statement).toMatch(/first dropped/);
+      expect(RULES[id].statement).toMatch(/fresh reading/);
+    }
+    expect(RULES.moonDemoteChecks.statement).toContain(`${RULES.moonDemoteChecks.value} readings`);
+  });
   it('statements quote the current value', () => {
     expect(RULES.moonLiquidityUsd.statement).toContain('$25,000');
     expect(RULES.fadeAfterDays.statement).toContain('30 days');
