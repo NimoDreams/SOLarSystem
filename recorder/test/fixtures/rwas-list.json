@@ -1,0 +1,38 @@
+[
+ {
+  "id": "1-800-flowers-com",
+  "symbol": "flws",
+  "name": "1-800-Flowers.Com",
+  "asset_type": "stock"
+ },
+ {
+  "id": "2x-bitcoin-strategy-etf",
+  "symbol": "bitx",
+  "name": "2x Bitcoin Strategy ETF",
+  "asset_type": "etf"
+ },
+ {
+  "id": "2x-ether-etf",
+  "symbol": "ethu",
+  "name": "2x Ether ETF",
+  "asset_type": "etf"
+ },
+ {
+  "id": "3m",
+  "symbol": "mmm",
+  "name": "3M",
+  "asset_type": "stock"
+ },
+ {
+  "id": "aaon",
+  "symbol": "aaon",
+  "name": "AAON",
+  "asset_type": "stock"
+ },
+ {
+  "id": "nvidia",
+  "symbol": "nvda",
+  "name": "Nvidia",
+  "asset_type": "stock"
+ }
+]
