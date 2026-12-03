@@ -4,10 +4,11 @@ import { createCgClient } from './cg.js';
 import { openDb } from './db.js';
 import { loadApiKey } from './env.js';
 import { createGovernor } from './governor.js';
-import { buildJobs } from './jobs.js';
+import { buildJobs, buildProbe } from './jobs.js';
 import { runLoop } from './loop.js';
 import { displayPath, resolveDbPath } from './paths.js';
 import { createScheduler, resumeRecording } from './scheduler.js';
+import { abortableSleep } from './sleep.js';
 
 const USAGE = 'Usage: recorder [--minutes N]\n  env: SOLARSYSTEM_DB, SOLARSYSTEM_DAILY_CAP, SOLARSYSTEM_RESUME=1';
 const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
@@ -54,15 +55,10 @@ async function main(): Promise<number> {
     }
     const governor = createGovernor({ db, dailyCap: cap, now });
     const ac = new AbortController();
-    const sleep = (ms: number): Promise<void> =>
-      new Promise((r) => {
-        if (ac.signal.aborted) return r();
-        const t = setTimeout(r, ms);
-        ac.signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
-      });
+    const sleep = (ms: number): Promise<void> => abortableSleep(ms, ac.signal);
     const cg = createCgClient({ apiKey, governor, sleep, log, signal: ac.signal });
     const jobs = buildJobs(cg, db, { sleep, now, dailyCap: cap, log });
-    const scheduler = createScheduler({ jobs, governor, db, now, log, signal: ac.signal });
+    const scheduler = createScheduler({ jobs, governor, db, now, log, probe: buildProbe(cg), signal: ac.signal });
     const stop = (): void => {
       log('stopping, the running job is abandoned and retried on the next start');
       ac.abort();

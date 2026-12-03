@@ -36,6 +36,17 @@ export function sweepInterval(name: 'activeSweep' | 'fullSweep', pages: number |
   return Math.max(min, Math.ceil((pages * DAY * 100) / (BUDGET_PERCENT[name] * dailyCap)));
 }
 
+/**
+ * The access probe used while CoinGecko refuses: one raw megafilter call whose body is ignored. The client owns
+ * the shutdown signal, so an abort surfaces from it as AbortedError.
+ */
+export function buildProbe(cg: CgClient): (signal?: AbortSignal) => Promise<void> {
+  return async (signal) => {
+    if (signal?.aborted) throw new AbortedError();
+    await cg.get('/onchain/pools/megafilter', { networks: 'solana', quote_token_preset: 'rwa_stock', page: 1 });
+  };
+}
+
 export function buildJobs(
   cg: CgClient,
   db: Db,

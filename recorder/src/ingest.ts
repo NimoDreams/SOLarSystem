@@ -22,7 +22,8 @@ interface PoolStored {
   liquidity_usd: number | null;
   volume_24h_usd: number | null;
   price_usd: number | null;
-  updated_at: number;
+  /** When liquidity_usd was last really read (a non-null value arrived); never moved by zeroing. */
+  liquidity_read_at: number | null;
 }
 interface MemecoinStored {
   last_active_at: number | null;
@@ -48,15 +49,15 @@ function prepareAll(db: Db) {
     ),
     poolExists: db.prepare('SELECT 1 FROM pools WHERE address = ?'),
     insertPool: db.prepare(
-      `INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, price_usd, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, price_usd, updated_at, liquidity_read_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     updatePool: db.prepare(
       `UPDATE pools SET liquidity_usd = COALESCE(?, liquidity_usd), volume_24h_usd = COALESCE(?, volume_24h_usd),
-         price_usd = COALESCE(?, price_usd), updated_at = ? WHERE address = ?`,
+         price_usd = COALESCE(?, price_usd), updated_at = ?, liquidity_read_at = COALESCE(?, liquidity_read_at) WHERE address = ?`,
     ),
     poolsOfMemecoin: db.prepare(
-      `SELECT address, dex, created_at, liquidity_usd, volume_24h_usd, price_usd, updated_at FROM pools p
+      `SELECT address, dex, created_at, liquidity_usd, volume_24h_usd, price_usd, liquidity_read_at FROM pools p
        WHERE base_mint = ? AND COALESCE((SELECT company_id FROM company_tokens WHERE mint = p.quote_mint), ? || p.quote_mint) = ?`,
     ),
     memecoin: db.prepare(
@@ -170,15 +171,17 @@ function recompute(
   const name = hint?.name ?? stored?.name ?? '';
   const symbol = hint?.symbol ?? stored?.symbol ?? '';
 
-  // A demotion check is a fresh liquidity reading of the deepest pool. `last_check_sweep` holds the time that pool
-  // was read when the last check counted, so a call that did not refresh it (gap 0) can never count again, and
-  // two readings less than moonDemoteMinGapSec apart count once. Partial calls never count.
+  // A demotion check is a fresh liquidity reading of the deepest pool: `liquidity_read_at` is the only signal (zeroing
+  // a pool's volume or a row with null liquidity never moves it). `last_check_sweep` holds that reading time when the
+  // last check counted, so a call that read nothing new (gap 0) never counts again, and two readings less than
+  // moonDemoteMinGapSec apart count once. Partial calls never count.
   const lastCheck = stored?.last_check_sweep ?? null;
+  const readAt = deepest.liquidity_read_at;
   const countsAsCheck =
     sweepId !== null &&
-    deepest.liquidity_usd !== null &&
-    (lastCheck === null || deepest.updated_at - lastCheck >= RULES.moonDemoteMinGapSec.value);
-  const checkSweep = countsAsCheck ? deepest.updated_at : lastCheck;
+    readAt !== null &&
+    (lastCheck === null || readAt - lastCheck >= RULES.moonDemoteMinGapSec.value);
+  const checkSweep = countsAsCheck ? readAt : lastCheck;
   const active = volume >= RULES.activeVolumeUsd.value;
   const lastActive = active ? now : (stored?.last_active_at ?? firstCreated);
   const result = decideTier({
@@ -250,12 +253,14 @@ export function ingestPools(
     for (const r of relinkPending(db)) groups.set(groupKey(r.companyId, r.mint), { ...r, hints: [], counted: false });
     for (const row of rows) {
       const companyId = companyIdFor(s, row);
+      // only a row that carries a liquidity value is a reading of it
+      const readAt = row.liquidityUsd !== null ? o.now : null;
       if (s.poolExists.get(row.address)) {
-        s.updatePool.run(row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, row.address);
+        s.updatePool.run(row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, readAt, row.address);
       } else {
         s.insertPool.run(
           row.address, row.baseMint, row.quoteMint, row.dex, row.createdAt, o.now,
-          row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now,
+          row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, readAt,
         );
         out.newPools++;
       }

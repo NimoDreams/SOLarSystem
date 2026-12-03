@@ -3,7 +3,7 @@ import { AbortedError } from '../src/aborted.js';
 import { AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
 import * as ingest from '../src/ingest.js';
-import { buildJobs, sweepInterval, type Job } from '../src/jobs.js';
+import { buildJobs, buildProbe, sweepInterval, type Job } from '../src/jobs.js';
 
 vi.mock('../src/ingest.js', async (orig) => {
   const actual = await orig<typeof import('../src/ingest.js')>();
@@ -289,5 +289,25 @@ describe('buildJobs', () => {
     expect(meta(db, 'companyList:last_full')).toBe(String(T));
     await job(jobs, 'companyList').run(T + 7 * 86400 + 1);
     expect(meta(db, 'companyList:last_full')).toBe(String(T + 7 * 86400 + 1));
+  });
+});
+
+describe('buildProbe', () => {
+  it('makes exactly one megafilter call with the probe parameters and ignores the body', async () => {
+    const calls: Array<[string, Record<string, string | number> | undefined]> = [];
+    const cg: CgClient = {
+      async get(path, params) {
+        calls.push([path, params]);
+        return { anything: 'at all' };
+      },
+    };
+    await expect(buildProbe(cg)()).resolves.toBeUndefined();
+    expect(calls).toEqual([['/onchain/pools/megafilter', { networks: 'solana', quote_token_preset: 'rwa_stock', page: 1 }]]);
+  });
+
+  it('passes the client rejection through unchanged', async () => {
+    const refused = new AccessEndedError('refused');
+    const cg: CgClient = { get: async () => { throw refused; } };
+    await expect(buildProbe(cg)()).rejects.toBe(refused);
   });
 });

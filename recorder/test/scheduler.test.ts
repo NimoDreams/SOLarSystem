@@ -13,7 +13,9 @@ const EVERY: Record<JobName, number> = {
   newLaunches: 60, mostActive: 60, activeSweep: 1800, fullSweep: 43200, stockMarkets: 900, companyList: 86400,
 };
 
-function setup(o: { db?: Db; cap?: number; start?: number; throws?: Partial<Record<JobName, unknown>>; signal?: AbortSignal } = {}) {
+function setup(
+  o: { db?: Db; cap?: number; start?: number; throws?: Partial<Record<JobName, unknown>>; signal?: AbortSignal; probeError?: unknown } = {},
+) {
   const db = o.db ?? openDb(':memory:');
   let t = o.start ?? T;
   const clock = { now: () => t, advance: (s: number) => void (t += s) };
@@ -28,10 +30,18 @@ function setup(o: { db?: Db; cap?: number; start?: number; throws?: Partial<Reco
       if (name in throws) throw throws[name];
     },
   }));
+  let probeError = o.probeError;
+  let probeCalls = 0;
+  const probe = async () => {
+    probeCalls++;
+    if (probeError !== undefined) throw probeError;
+  };
   const governor = createGovernor({ db, dailyCap: o.cap ?? 22000, now: clock.now });
-  const scheduler = createScheduler({ jobs, governor, db, now: clock.now, log: (l) => logs.push(l), ...(o.signal ? { signal: o.signal } : {}) });
+  const scheduler = createScheduler({ jobs, governor, db, now: clock.now, log: (l) => logs.push(l), probe, ...(o.signal ? { signal: o.signal } : {}) });
   const take = () => ran.splice(0);
-  return { db, clock, ran, logs, governor, scheduler, take, jobs, throws };
+  const probes = () => probeCalls;
+  const setProbeError = (e: unknown) => void (probeError = e);
+  return { db, clock, ran, logs, governor, scheduler, take, jobs, throws, probes, setProbeError };
 }
 const count = (a: string[], n: string) => a.filter((x) => x === n).length;
 const meta = (db: Db, k: string) => (db.prepare('select value from meta where key = ?').get(k) as { value: string } | undefined)?.value;
@@ -149,6 +159,16 @@ describe('scheduler', () => {
       expect(meta(db, 'job:fullSweep:retry_at')).toBe(String(T + 600));
     });
 
+    it('deletes a stale running key for a job no longer in the list, without recording a failure for it', () => {
+      const db = openDb(':memory:');
+      db.prepare("insert into meta (key, value) values ('job:gone:running', '1')").run();
+      const s = setup({ db });
+      expect(meta(db, 'job:gone:running')).toBeUndefined();
+      expect(meta(db, 'job:gone:failures')).toBeUndefined();
+      expect(meta(db, 'job:gone:retry_at')).toBeUndefined();
+      expect(s.logs.some((l) => l.includes('gone'))).toBe(false);
+    });
+
     it('clears the running key on success, failure and abort', async () => {
       const ac = new AbortController();
       const s = setup({ throws: { mostActive: new Error('x'), stockMarkets: new AbortedError() }, signal: ac.signal });
@@ -247,7 +267,7 @@ describe('scheduler', () => {
       };
       const governor = createGovernor({ db, dailyCap: 22000, now: () => t });
       const full = buildJobs(cg, db, { sleep: async () => {}, now: () => t }).filter((j) => j.name === 'fullSweep');
-      const s = createScheduler({ jobs: full, governor, db, now: () => t, log: () => {} });
+      const s = createScheduler({ jobs: full, governor, db, now: () => t, log: () => {}, probe: async () => {} });
       for (; t < T + 86400; t += 60) await s.tick();
       expect(pageCalls).toBeLessThanOrEqual(12 * 70);
       expect(Number(meta(db, 'job:fullSweep:failures'))).toBeLessThanOrEqual(12);
@@ -265,39 +285,52 @@ describe('scheduler', () => {
 
   describe('access refused', () => {
     const refuse = () => new AccessEndedError('refused');
+    const keys = (db: Db) => ({
+      refused: meta(db, 'access_refused_since'),
+      ended: meta(db, 'recording_ended_at'),
+      probe: meta(db, 'access_probe_last'),
+    });
+    /** A database already in the refused state, refused since `since`; `ended` also stores recording_ended_at. */
+    const stored = (since: number, ended = false) => {
+      const db = openDb(':memory:');
+      db.prepare("insert into meta (key, value) values ('access_refused_since', ?)").run(String(since));
+      if (ended) db.prepare("insert into meta (key, value) values ('recording_ended_at', ?)").run(String(since));
+      return db;
+    };
 
-    it('enters probing, runs only newLaunches every 600 s, and makes no other calls in between', async () => {
-      const s = setup({ throws: { newLaunches: refuse() } });
+    it('enters probing on a refused job, then makes only the probe call every 600 s and runs no jobs', async () => {
+      const s = setup({ throws: { newLaunches: refuse() }, probeError: refuse() });
       expect(await s.scheduler.tick()).toBe('probing');
       expect(meta(s.db, 'access_refused_since')).toBe(String(T));
       expect(s.logs).toContain('access refused: probing');
       s.take();
       s.clock.advance(599);
       expect(await s.scheduler.tick()).toBe('probing');
-      expect(s.take()).toEqual([]);
+      expect(s.probes()).toBe(0);
       s.clock.advance(1);
       expect(await s.scheduler.tick()).toBe('probing');
-      expect(s.take()).toEqual(['newLaunches']);
+      expect(s.probes()).toBe(1);
+      expect(s.take()).toEqual([]);
     });
 
-    it('restores on a successful probe and returns to normal', async () => {
+    it('restores on a resolved probe and returns to normal jobs', async () => {
       const s = setup({ throws: { newLaunches: refuse() } });
       await s.scheduler.tick();
       s.take();
       delete s.throws.newLaunches;
       s.clock.advance(600);
       expect(await s.scheduler.tick()).toBe('ok');
+      expect(s.probes()).toBe(1);
       expect(s.logs).toContain('access restored');
-      expect(meta(s.db, 'access_refused_since')).toBeUndefined();
-      expect(meta(s.db, 'recording_ended_at')).toBeUndefined();
-      expect(s.take()).toEqual(['newLaunches']);
-      s.clock.advance(60);
+      expect(keys(s.db)).toEqual({ refused: undefined, ended: undefined, probe: undefined });
+      expect(s.take()).toEqual([]);
+      s.clock.advance(5);
       expect(await s.scheduler.tick()).toBe('ok');
       expect(s.take()).toEqual(['newLaunches', 'mostActive', 'stockMarkets', 'activeSweep', 'fullSweep']);
     });
 
     it('after 3,600 s of refusal records recording_ended_at as the first refusal, logs once, and probes hourly', async () => {
-      const s = setup({ throws: { newLaunches: refuse() } });
+      const s = setup({ throws: { newLaunches: refuse() }, probeError: refuse() });
       await s.scheduler.tick();
       s.take();
       let result = 'probing';
@@ -308,19 +341,71 @@ describe('scheduler', () => {
       expect(result).toBe('ended');
       expect(meta(s.db, 'recording_ended_at')).toBe(String(T));
       expect(s.logs.filter((l) => l === 'recording ended: CoinGecko access refused')).toHaveLength(1);
-      s.take();
+      expect(s.probes()).toBe(6);
       s.clock.advance(3599); // the last probe was at +3,600
       expect(await s.scheduler.tick()).toBe('ended');
-      expect(s.take()).toEqual([]);
+      expect(s.probes()).toBe(6);
       s.clock.advance(1);
       expect(await s.scheduler.tick()).toBe('ended');
-      expect(s.take()).toEqual(['newLaunches']);
+      expect(s.probes()).toBe(7);
       expect(s.logs.filter((l) => l === 'recording ended: CoinGecko access refused')).toHaveLength(1);
-      // and it recovers from the ended state too
-      delete s.throws.newLaunches;
+      expect(meta(s.db, 'recording_ended_at')).toBe(String(T));
+      expect(s.take()).toEqual([]);
+    });
+
+    it('while probing, an inconclusive probe changes nothing but the probe time and runs no jobs', async () => {
+      const s = setup({ db: stored(T - 300), probeError: new Error('HTTP 503') });
+      expect(await s.scheduler.tick()).toBe('probing');
+      expect(s.probes()).toBe(1);
+      expect(keys(s.db)).toEqual({ refused: String(T - 300), ended: undefined, probe: String(T) });
+      expect(s.logs).toContain('probe inconclusive: HTTP 503');
+      // an hour of inconclusive probes never ends the recording and never resumes the jobs
+      for (let i = 0; i < 12; i++) {
+        s.clock.advance(300);
+        expect(await s.scheduler.tick()).toBe('probing');
+      }
+      expect(s.probes()).toBe(7);
+      expect(keys(s.db)).toMatchObject({ refused: String(T - 300), ended: undefined });
+      expect(s.take()).toEqual([]);
+    });
+
+    it('once ended, an inconclusive probe leaves recording_ended_at and access_refused_since exactly as they were', async () => {
+      const s = setup({ db: stored(T - 7200, true), probeError: new TypeError('fetch failed') });
+      expect(await s.scheduler.tick()).toBe('ended');
+      expect(s.probes()).toBe(1);
+      expect(keys(s.db)).toEqual({ refused: String(T - 7200), ended: String(T - 7200), probe: String(T) });
       s.clock.advance(3600);
+      expect(await s.scheduler.tick()).toBe('ended');
+      expect(s.probes()).toBe(2);
+      expect(keys(s.db)).toEqual({ refused: String(T - 7200), ended: String(T - 7200), probe: String(T + 3600) });
+      // the next normal-looking minute still runs nothing
+      s.clock.advance(60);
+      expect(await s.scheduler.tick()).toBe('ended');
+      expect(s.take()).toEqual([]);
+    });
+
+    it('once ended, a resolved probe returns to normal and clears all three keys', async () => {
+      const s = setup({ db: stored(T - 7200, true) });
       expect(await s.scheduler.tick()).toBe('ok');
-      expect(meta(s.db, 'recording_ended_at')).toBeUndefined();
+      expect(keys(s.db)).toEqual({ refused: undefined, ended: undefined, probe: undefined });
+      expect(s.logs).toContain('access restored');
+    });
+
+    it('a probe refused 3,600 s or more after the first refusal ends the recording, dated at that refusal', async () => {
+      const s = setup({ db: stored(T - 7200), probeError: refuse() });
+      expect(await s.scheduler.tick()).toBe('ended');
+      expect(meta(s.db, 'recording_ended_at')).toBe(String(T - 7200));
+      expect(meta(s.db, 'access_probe_last')).toBe(String(T));
+    });
+
+    it('a probe aborted by shutdown changes nothing, not even the probe time', async () => {
+      const ac = new AbortController();
+      const db = stored(T - 7200);
+      db.prepare("insert into meta (key, value) values ('access_probe_last', ?)").run(String(T - 700));
+      const s = setup({ db, probeError: new AbortedError(), signal: ac.signal });
+      expect(await s.scheduler.tick()).toBe('probing');
+      expect(s.probes()).toBe(1);
+      expect(keys(db)).toEqual({ refused: String(T - 7200), ended: undefined, probe: String(T - 700) });
     });
 
     it('survives a restart: the new scheduler starts probing, logs its state and runs no regular jobs', async () => {
@@ -333,49 +418,6 @@ describe('scheduler', () => {
       expect(b.take()).toEqual([]);
     });
 
-    describe('restart after a long refusal', () => {
-      const restart = (throws: Partial<Record<JobName, unknown>>) => {
-        const db = openDb(':memory:');
-        db.prepare("insert into meta (key, value) values ('access_refused_since', ?)").run(String(T - 7200));
-        return setup({ db, throws });
-      };
-      it('goes back to normal on a failure that is not a refusal, then probes again if a job is refused', async () => {
-        const s = restart({ newLaunches: new Error('shape changed') });
-        expect(await s.scheduler.tick()).toBe('ok');
-        expect(meta(s.db, 'recording_ended_at')).toBeUndefined();
-        expect(meta(s.db, 'access_refused_since')).toBeUndefined();
-        expect(meta(s.db, 'access_probe_last')).toBeUndefined();
-        expect(s.logs).toContain('probe inconclusive (shape changed): resuming normal jobs');
-        s.take();
-        s.clock.advance(60);
-        delete s.throws.newLaunches;
-        // use another job to show the refusal is noticed again
-        s.throws.stockMarkets = new AccessEndedError('refused');
-        s.clock.advance(1000);
-        expect(await s.scheduler.tick()).toBe('probing');
-        expect(meta(s.db, 'access_refused_since')).toBe(String(s.clock.now()));
-      });
-      it('a probe aborted by shutdown changes nothing', async () => {
-        const ac = new AbortController();
-        const db = openDb(':memory:');
-        db.prepare("insert into meta (key, value) values ('access_refused_since', ?)").run(String(T - 7200));
-        const s = setup({ db, throws: { newLaunches: new AbortedError() }, signal: ac.signal });
-        expect(await s.scheduler.tick()).toBe('probing');
-        expect(meta(db, 'access_refused_since')).toBe(String(T - 7200));
-        expect(meta(db, 'recording_ended_at')).toBeUndefined();
-      });
-      it('ends recording, dated at the first refusal, when the probe is refused', async () => {
-        const s = restart({ newLaunches: refuse() });
-        expect(await s.scheduler.tick()).toBe('ended');
-        expect(meta(s.db, 'recording_ended_at')).toBe(String(T - 7200));
-      });
-      it('returns to normal when the probe succeeds', async () => {
-        const s = restart({});
-        expect(await s.scheduler.tick()).toBe('ok');
-        expect(meta(s.db, 'access_refused_since')).toBeUndefined();
-      });
-    });
-
     it('starts ended when recording_ended_at is already stored, and logs it', async () => {
       const db = openDb(':memory:');
       db.prepare("insert into meta (key, value) values ('recording_ended_at', '5'), ('access_probe_last', ?)").run(String(T));
@@ -384,6 +426,20 @@ describe('scheduler', () => {
       expect(await s.scheduler.tick()).toBe('ended');
       expect(s.take()).toEqual([]);
       expect(meta(db, 'recording_ended_at')).toBe('5');
+    });
+
+    it('never runs a job, newLaunches included, while probing or ended, whatever the probe outcome', async () => {
+      const s = setup({ throws: { newLaunches: refuse() }, probeError: refuse() });
+      await s.scheduler.tick();
+      s.take();
+      const outcomes = [refuse(), new Error('HTTP 500'), new AbortedError(), refuse()];
+      for (let i = 0; i < 300; i++) {
+        s.setProbeError(outcomes[i % outcomes.length]);
+        s.clock.advance(60);
+        expect(await s.scheduler.tick()).not.toBe('ok');
+      }
+      expect(s.take()).toEqual([]);
+      expect(s.probes()).toBeGreaterThan(0);
     });
   });
 
@@ -412,7 +468,7 @@ describe('scheduler', () => {
     let t = T;
     const governor = createGovernor({ db, dailyCap: 22000, now: () => t });
     const log: string[] = [];
-    const s = createScheduler({ jobs: buildJobs(cg, db, { sleep: async () => {}, now: () => t }), governor, db, now: () => t, log: (l) => log.push(l) });
+    const s = createScheduler({ jobs: buildJobs(cg, db, { sleep: async () => {}, now: () => t }), governor, db, now: () => t, log: (l) => log.push(l), probe: async () => {} });
     await s.tick();
     expect(db.prepare('select tier from memecoins').get()).toEqual({ tier: 'moon' });
     t += 13 * 3600; // long enough that both sweeps are due in the same tick
@@ -449,7 +505,7 @@ describe('scheduler', () => {
       name, everySec: 60, run: async () => { ran.push(name); ac.abort(); },
     }));
     const governor = createGovernor({ db, dailyCap: 100, now: () => T });
-    const s = createScheduler({ jobs, governor, db, now: () => T, log: () => {}, signal: ac.signal });
+    const s = createScheduler({ jobs, governor, db, now: () => T, log: () => {}, probe: async () => {}, signal: ac.signal });
     await s.tick();
     expect(ran).toEqual(['newLaunches']);
   });

@@ -34,6 +34,8 @@ export function createScheduler(o: {
   db: Db;
   now: () => number;
   log: (l: string) => void;
+  /** One raw API call made while access is refused; resolving means access is back. */
+  probe: (signal?: AbortSignal) => Promise<void>;
   /** Aborting stops the running job and the tick; the job is retried on the next start. */
   signal?: AbortSignal;
 }): Scheduler {
@@ -53,10 +55,13 @@ export function createScheduler(o: {
     setMeta(o.db, retryKey(name), at + Math.min(every, RETRY_BASE_SEC * 2 ** Math.min(failures - 1, 20)));
   }
 
-  for (const job of o.jobs) {
-    if (getMeta(o.db, runningKey(job.name)) === undefined) continue;
+  // A running key still set means the process died mid-job; one for a job no longer in the list is just dropped.
+  const runningKeys = o.db.prepare("SELECT key FROM meta WHERE key LIKE 'job:%:running'").all() as Array<{ key: string }>;
+  for (const { key } of runningKeys) {
+    const job = byName.get(key.slice('job:'.length, -':running'.length) as JobName);
+    deleteMeta(o.db, key);
+    if (!job) continue;
     recordFailure(job.name, everySec(job), o.now());
-    deleteMeta(o.db, runningKey(job.name));
     o.log(`job ${job.name} was interrupted: backing off`);
   }
 
@@ -80,38 +85,36 @@ export function createScheduler(o: {
     deleteMeta(o.db, failuresKey(name));
   }
 
-  /** While access is refused the only call is a probe with newLaunches, every 10 minutes (hourly once ended). */
+  /**
+   * While access is refused the only call is the probe, every 10 minutes (hourly once ended). Only a resolved probe
+   * leaves the state and only a refused one can end the recording; an inconclusive one moves nothing but its time.
+   */
   async function probe(): Promise<TickResult> {
     const at = o.now();
     const since = refusedSince()!;
     const ended = getMeta(o.db, ENDED_KEY) !== undefined;
     const last = getMeta(o.db, PROBE_KEY);
-    const job = byName.get('newLaunches');
-    if (!job || (last !== undefined && at - last < (ended ? ENDED_PROBE_EVERY_SEC : PROBE_EVERY_SEC))) return state();
-    setMeta(o.db, PROBE_KEY, at);
+    if (last !== undefined && at - last < (ended ? ENDED_PROBE_EVERY_SEC : PROBE_EVERY_SEC)) return state();
     try {
-      await job.run(at, o.signal);
+      await o.probe(o.signal);
     } catch (e) {
+      // a probe stopped by shutdown never happened
+      if (e instanceof AbortedError) return state();
+      setMeta(o.db, PROBE_KEY, at);
       if (e instanceof AccessEndedError) {
         // only a refusal that has lasted this long ends the recording
         if (!ended && at - since >= ENDED_AFTER_SEC) {
           setMeta(o.db, ENDED_KEY, since);
           o.log('recording ended: CoinGecko access refused');
         }
-      } else if (!(e instanceof AbortedError)) {
-        // access is not what failed: go back to normal jobs; a real refusal shows up again at once
-        deleteMeta(o.db, REFUSED_KEY);
-        deleteMeta(o.db, ENDED_KEY);
-        deleteMeta(o.db, PROBE_KEY);
-        o.log(`probe inconclusive (${e instanceof Error ? e.message : String(e)}): resuming normal jobs`);
-        return 'ok';
+      } else {
+        o.log(`probe inconclusive: ${e instanceof Error ? e.message : String(e)}`);
       }
       return state();
     }
     deleteMeta(o.db, REFUSED_KEY);
     deleteMeta(o.db, ENDED_KEY);
     deleteMeta(o.db, PROBE_KEY);
-    markSuccess('newLaunches', at);
     o.log('access restored');
     return 'ok';
   }
