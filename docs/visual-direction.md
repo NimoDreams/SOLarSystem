@@ -1,0 +1,351 @@
+# SOLarSystem visual direction
+
+Agreed on 3 December 2026. This file covers look, layout, motion and interaction feel only. Product scope, data and architecture are decided elsewhere; where this file touches them it says so.
+
+Items marked **(call)** were decided by the design session without an explicit yes from the owner. Everything else was seen in a mockup and approved.
+
+All pixel sizes assume a 1600 × 900 reference frame and scale uniformly with the viewport (`scale = min(width / 1600, height / 900)`).
+
+## 1. The idea in one paragraph
+
+SOLarSystem is an engraved star atlas that you stand inside. The look is a celestial chart on night-blue paper: cream ink outlines, hatched shadows, ruled orbits, serif type, soft colours. On top of that sit a few luminous things: glowing stars, glowing asteroid belts and gold launch traces. The viewer is at the centre of a sky. The screen is a window onto part of it; dragging turns the viewer, and what was in view ends up behind them.
+
+Ruled out: photorealism, anime, neon-on-black terminal styling, a painterly/dusty look (tested and rejected as the weakest).
+
+What the owner valued, in their words: the atlas is "easy to look at for extended periods"; the glowing belt "does the best job of visually representing all data"; stars should be "small and glowing" rather than drawn shapes; launches should be traced as they enter.
+
+## 2. The sky model
+
+### 2.1 Geometry
+
+- The viewer is at the origin looking outward. Every object has a direction: azimuth (left/right, full circle) and elevation (up/down).
+- Azimuth 0° is "straight ahead" and is where the app opens.
+- Projection is a simple perspective (gnomonic) camera with a horizontal field of view of 80° at rest (focal length 953 px in the reference frame).
+- The viewer can turn the full 360° left and right. Tilt is limited to ±30°.
+- No flying. The camera only turns and narrows its field of view (zoom).
+
+### 2.2 Where things sit
+
+| Thing | Azimuth | Elevation |
+|---|---|---|
+| Planets | By heat rank, see 2.3 | A band around eye level, within about ±9° |
+| Constellations | Fixed, hand-placed | About +19° to +20° (above the band) |
+| Factories | Fixed, evenly spaced 72° apart starting at +6° | −15° (below the band) |
+| Stars | Fixed per stock, spread over the whole circle | Spread between about −55° and +55° |
+
+Everything selectable must sit inside the reachable tilt range.
+
+### 2.3 Planet placement: two separate signals
+
+The original rule "active planets are bigger and nearer the centre" is split in two.
+
+- **Size = overall weight.** Many paired coins, deep liquidity and sustained volume make a planet big wherever it sits. Base radius runs from 7 px (smallest) to 46 px (largest) in the landing view.
+- **Direction = heat right now.** Heat rank 1 sits at azimuth 0°. Rank 2 goes to its right, rank 3 to its left, and so on alternating outward, so the quietest planets meet directly behind the viewer.
+
+A small planet with a recent spike must be able to reach the first screen (the owner's example: Berkshire tokens with a few hot days). The exact heat formula belongs to the product session; the visual requirement is that it measures recent activity in a way that lets a small spiking planet outrank a large steady one, for example activity relative to the planet's own normal level.
+
+Spacing: each planet claims an arc proportional to `radius × 3.4 + 34`, and all arcs are normalised to fill the full circle. Big planets therefore get more room and belts rarely collide. Elevation alternates in pairs (two up, two down): ±1.5° for planets with radius over 28 px, a random ±3° to ±9° for smaller ones.
+
+A planet's on-screen scale is `zoom × (0.55 + 0.45 / z)` where `z` is its depth along the view axis (1 at screen centre). This damps the edge stretch of the projection.
+
+Draw planets smallest first so large ones overlap small ones.
+
+### 2.4 Re-ranking **(call)**
+
+Heat ranks are recomputed on a slow beat (every few minutes, not on every trade). When ranks change, planets glide along the band to their new places over about 3 seconds with ease-in-out. A planet never jumps. Do not re-rank while the pointer is down or a planet is selected; apply the change when the user steps back.
+
+## 3. Colour
+
+### 3.1 Base palette
+
+| Role | Value |
+|---|---|
+| Paper (background) | `#0f1a2b` |
+| Paper mottling, light / dark blotches | `#1c2c46` / `#0a1220` at up to 35% |
+| Panel fill | `rgba(20, 33, 54, 0.94)` |
+| Ink (lines, text) | `#e9dfc6` |
+| Gold (events only: launches, surges, live, constellations) | `#d0a95c` |
+| Gold glow | `#e8b860` |
+| Fresh-arrival particle | `#f3cf86` |
+| Asteroid particle | `#dfe6f2` |
+| Dust particle | `rgba(150, 165, 190, 0.32)` |
+| Asteroid glow | `#cfdcf2` |
+| Shadow hatching | `rgba(6, 11, 22, 0.85)` |
+| Up / down numbers | `#9fcaa0` / `#dc8c80` |
+| Selection and focus rings | `#ffffff` |
+
+Background treatment: flat paper colour, about 70 large soft blotches, a fine noise grain blended as overlay at 22%, and a vignette darkening the corners to 60%. Render this once to an image, not per frame.
+
+Gold means "something is happening". Do not use it for decoration or for an issuer.
+
+### 3.2 Issuer colours
+
+One colour per issuer, used everywhere that issuer appears: planet rings, star glow, panel chips, table chips, compass strip marks.
+
+| Issuer | Colour |
+|---|---|
+| xStocks | `#7fc0ae` (teal) |
+| Ondo Finance | `#8fa8e6` (periwinkle) **(call)** |
+| Backpack Securities | `#d9736a` (coral) |
+| Further issuers, in order | `#b892d6` (lilac), `#9bbf6c` (moss), `#d98fb0` (rose) |
+| Unknown / other | `#9aa0a8` (grey) |
+
+The mockups showed Ondo in amber (`#dba84f`). That is too close to the event gold, so it moves to periwinkle. Issuer colours do not need to be unique against planet body colours.
+
+### 3.3 Planet body colours
+
+Each planet's body takes a muted version of its company's brand hue (NVIDIA green, Tesla red, Coinbase blue). Rule: keep the brand hue, set saturation to roughly 35–45% and lightness to 45–55%, and derive a dark companion at the same hue and about 25% lightness for the band lines. Approved examples (body / dark): `#7f9a52` / `#3d5230`, `#b4553f` / `#6a2a26`, `#4f78a8` / `#27405f`, `#c9843a` / `#70401e`, `#7a6a86` / `#3c3346`, `#5f9a8a` / `#2c5248`. Companies without a clear brand colour use `#9aa0a8` / `#4a4f58`.
+
+## 4. Typography
+
+- **Display** (wordmark, planet labels, panel titles, table tab names): a high-contrast Didone. Mockups used Didot. Ship a licensed web equivalent, for example Bodoni Moda **(call)**. Always upper case for labels, letter-spacing 3–5 px.
+- **Text** (everything else): a transitional book serif. Mockups used Baskerville. Ship a web equivalent, for example Libre Baskerville **(call)**. Italic is the voice for secondary information: counts, annotations, issuer names, footnotes.
+- **Numbers**: lining, tabular figures (`font-variant-numeric: tabular-nums lining-nums`). Check that the chosen web font actually has tabular figures; if not, pick one that does before building tables.
+- **Small caps labels** (column headings, field names): text face, 10.5 px, upper case, letter-spacing 2–2.5 px, ink at 55%.
+- No monospace and no sans-serif anywhere.
+
+Sizes: planet label 16 px (radius over 28) or 12 px; sub-label 11.5 px italic; panel title 26 px; panel values 19 px; table body 13.5 px; feed row 13.5 px with an 11.5 px italic second line.
+
+Scene text shrinks more slowly than geometry grows when zooming: divide the font size by `scale^0.75`, and line widths by `scale^0.6`, so type and hairlines stay delicate in the focused view.
+
+## 5. Scene elements
+
+### 5.1 Graticule and frame
+
+- Elevation lines every 15° from −60° to +60°, ink at 7%; the 0° line at 20%.
+- Meridians every 15°, ink at 5.5%.
+- Tick marks along the 0° line every 1° (longer every 5°), ink at 22%.
+- A double ruled frame fixed to the screen: 1.2 px line inset 14 px and 0.6 px line inset 20 px, ink at 35%.
+- All lines about 0.7 px.
+
+### 5.2 Planets
+
+Drawn as an engraved globe, back to front:
+
+1. **Issuer atmosphere.** For each issuer: a flat disc of the issuer colour at 10% (18% on hover or selection), and a solid ring in the issuer colour, width `max(1.6, r × 0.045)`. First ring at `r + 5`; a second issuer's ring sits outside it at `r + 8 + r × 0.07`. Two issuers therefore read as two bands.
+2. **Body.** Disc in the body colour at 82% over paper.
+3. **Latitude lines.** Lower-half elliptical arcs, ink at 34%, 0.7 px, spaced 0.14 r (0.07 r in the focused view), tilted by 70% of the planet's ring tilt.
+4. **Band lines.** Three heavier arcs in the dark companion colour at 70%, width `max(1, r × 0.05)`, at −0.35 r, +0.15 r and +0.5 r.
+5. **Shadow.** The crescent left after subtracting a circle of radius 1.04 r offset by (−0.4 r, −0.4 r): a 38% dark wash plus diagonal hatching at 45°, spacing `max(1.6, r × 0.07)`. Light always comes from the upper left.
+6. **Outline.** Ink, 1.3 px.
+
+A surging planet (heat well above its own norm) adds a soft gold halo about 3.4 r wide pulsing slowly, a gold "surging" prefix on its sub-label, and its belt's outer edge fills with fresh gold arrivals.
+
+Label: ticker in display face centred below the belt, then an italic line "N bodies".
+
+### 5.3 Moons
+
+- A small ink disc with a dark half (`#172640`, half-disc rotated about −35°) and an ink outline, on a 2 px paper-coloured halo so it reads over belt and orbit lines.
+- Radius from 3 px up to about a quarter of the planet's radius, driven by volume.
+- Each moon has its own ruled orbit outside the belt: ink at 28%, 0.8 px, with 36 small outward ticks (omit ticks on planets under 20 px unless focused). Orbits start at 2.95 r and step out 0.48 r per moon.
+- Orbits share the belt's tilt and squash. Moons move slowly (0.05–0.12 rad/s, outer ones slower).
+- Moons are named in italic only in the focused view.
+
+### 5.4 Asteroid belt
+
+Glowing particles, drawn additively, on a tilted ellipse around the planet. This was the one element taken from the rejected "terminal" sample because it showed the data best.
+
+- Extent: 1.55 r to about 2.45 r (2.7 r for planets over 30 px). Squash 0.34–0.42, tilt within ±0.35 rad, both fixed per planet.
+- Radial structure: about 70% of pieces cluster into four ringlets at 12%, 38%, 60% and 86% of the belt's width (spread about 5%), the rest are uniform. This is what makes a dense belt read as one continuous ringed structure from afar.
+- **Asteroids** (trading): squares 0.6–2.5 px in `#dfe6f2`, opacity 30–100% by activity. The brightest fifth also get a soft glow about 3.3× their size.
+- **Dust** (no recent trading): 0.9 px, `rgba(150, 165, 190, 0.32)`, no glow. Fades to nothing over its final days before the 30-day cut-off.
+- **Fresh arrivals**: gold `#f3cf86` with a gold glow, concentrated in the outer 14% of the belt. New tokens arrive at the outer edge and drift inward with age.
+- Motion: slow orbital drift, 0.045 rad/s at the inner edge falling off with radius to the power −1.5.
+- Draw the far half before the planet and the near half after it.
+- A burst of launches visibly thickens the outer edge in gold.
+- No guide lines around the belt.
+
+### 5.5 Promotion and demotion **(call, not mocked)**
+
+When an asteroid crosses the moon bar it brightens, leaves the belt outward along a short spiral over about 2.5 seconds, and its new ruled orbit draws itself in behind it. It then swaps to the moon glyph. Demotion is the reverse: the orbit line fades and the body spirals back into the outer belt as an asteroid.
+
+### 5.6 Stars
+
+Every star is a real tokenized stock. There are no decorative stars. Expect roughly a hundred in view at once.
+
+- **With market data:** a warm white core (`#fff8e8`, radius 0.75–2 px) with a soft glow in the issuer colour (radius 3–12 px, about 50%). Gentle twinkle of ±12%.
+- **Without market data:** a small grey point (`#7d8798`, 40%), no glow.
+- **Hover:** a thin ink ring of radius 9 px and a tooltip: ticker, issuer in its colour, price or "no market data".
+- **Click:** a white ring, an italic ticker label beside it, and the star card in the panel. The camera does not move.
+- **Star becomes planet (call, not mocked):** the star swells, an ink outline and issuer ring draw on, and it glides to its heat-ranked place in the band.
+
+### 5.7 Constellations
+
+Three hand-authored tribute shapes for CoinGecko, Superteam and Solana, evoking the logos without reproducing the artwork. Each fits in about 12° × 9°. Mockup positions: Solana at azimuth +10°, CoinGecko at −72°, Superteam at +104°.
+
+- Each vertex is a real star from the stock list. Whoever authors the final shapes must also choose which stocks sit at which vertex. The Solana shape is given below; the CoinGecko and Superteam shapes in the mockup were placeholders and still need authoring.
+- Vertices look like stars, slightly emphasised: white core 1.2 px with a warm gold glow.
+- **At rest:** lines barely visible (gold at about 16–25%, slowly breathing), name in italic display face at 45%.
+- **Hover:** lines rise to about 75% with a gold blur glow, name to full gold, over about 0.3 s.
+- **Selected:** the camera turns to it and zooms to 1.7×, lines stay lit, every vertex is labelled with its ticker, and the panel lists the member stars with issuer and price. Clicking a member star opens its card and keeps the constellation lit.
+
+#### Solana constellation coordinates
+
+Three stacked slanted bars, the middle one slanting the opposite way. 12 stars, 12 lines. The shape is 12° wide and 8.9° tall.
+
+Centre: azimuth +10°, elevation +20°. Each vertex is an offset from the centre in degrees, added directly to the centre's azimuth and elevation (no correction for elevation). Positive azimuth is to the right, positive elevation is up.
+
+| Vertex | Bar | Offset (az, el) | Absolute (az, el) |
+|---|---|---|---|
+| 0 | Top | (−4.6, +3.6) | (5.4°, 23.6°) |
+| 1 | Top | (+6.0, +3.6) | (16.0°, 23.6°) |
+| 2 | Top | (+4.6, +1.9) | (14.6°, 21.9°) |
+| 3 | Top | (−6.0, +1.9) | (4.0°, 21.9°) |
+| 4 | Middle | (−6.0, 0.0) | (4.0°, 20.0°) |
+| 5 | Middle | (+4.6, 0.0) | (14.6°, 20.0°) |
+| 6 | Middle | (+6.0, −1.7) | (16.0°, 18.3°) |
+| 7 | Middle | (−4.6, −1.7) | (5.4°, 18.3°) |
+| 8 | Bottom | (−4.6, −3.6) | (5.4°, 16.4°) |
+| 9 | Bottom | (+6.0, −3.6) | (16.0°, 16.4°) |
+| 10 | Bottom | (+4.6, −5.3) | (14.6°, 14.7°) |
+| 11 | Bottom | (−6.0, −5.3) | (4.0°, 14.7°) |
+
+Lines: each bar is a closed four-sided outline. Top: 0–1, 1–2, 2–3, 3–0. Middle: 4–5, 5–6, 6–7, 7–4. Bottom: 8–9, 9–10, 10–11, 11–8. The bars are not joined to each other.
+
+The name label sits to the right of the shape, vertically level with the centre.
+
+### 5.8 Factories
+
+One per launchpad: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora.
+
+- A small line-drawn factory glyph about 34 px wide: saw-tooth roof, one chimney, vertical wall hatching, ink outline on paper fill. Name in italic below.
+- **Launch trace (approved):** each new token leaves its factory as a bright gold point with a soft glow and flies an arc to the outer edge of its planet's belt in about 2.5 seconds, easing out. A dashed gold line (3 on, 4 off) draws behind it. On arrival a thin gold ring expands from the landing point while the trace fades over about 1.8 seconds.
+- If the target planet is off screen, still draw the part of the trace that is in view.
+
+## 6. Camera and interaction
+
+| Action | Result |
+|---|---|
+| Drag | Turn. Movement follows the pointer exactly; release has a short ease-out. |
+| Arrow keys | Turn left/right, tilt up/down, slower when zoomed in. |
+| Click a planet | Select it (6.1). |
+| Click a moon of the selected planet | Open its token card. |
+| Click a star | Open its star card. |
+| Click a constellation | Select it (5.7). |
+| Click the compass strip | Turn to that direction and level the tilt. |
+| Click empty sky, or Esc | Step back to the landing zoom, keeping the current direction. |
+
+Pick priority on click: moon of the selected planet, then planet, then star, then constellation.
+
+All camera moves ease exponentially at a rate of about 4.2 per second (most of the move done in half a second). Turning always takes the shorter way round.
+
+### 6.1 Focused planet view
+
+- The camera turns so the planet sits about 13% of the screen width left of centre, leaving the right for the panel, and zooms by `min(3.4, 150 / radius)`.
+- Every other planet is dimmed by a paper-coloured veil at 72%. Stars stay visible.
+- Detail added: latitude lines double in density; every moon is named; italic leader-line annotations appear: "new arrivals" at the belt's outer edge (gold), "oldest" at its inner edge, and each issuer's name beside its ring in the issuer colour.
+- The planet panel opens (7.2).
+
+### 6.2 Asteroid picking **(call)**
+
+Individual asteroids can be hovered and clicked only on the selected planet, where they are large enough to hit. Clicking one opens the same token card as a moon. In the landing view the belt is not interactive.
+
+## 7. Interface around the scene
+
+Every panel, table, feed and tooltip is an ordinary page element layered over the scene, never text drawn in WebGL. Only planet labels, moon names and scene annotations are drawn in the scene.
+
+Shared panel style: panel fill, a 1 px ink border at 70% and a second 1 px rule inset 5 px at 35% (the atlas double rule), square corners, no shadows. Rows are separated by hairlines of ink at 18%.
+
+### 7.1 Layout
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ SOLarSystem            [ SKY | TABLES ]                      │
+│ ┌ New arrivals ┐                              ┌ Panel ─────┐ │
+│ │ feed rows    │                              │ selection  │ │
+│ └──────────────┘          the sky             └────────────┘ │
+│                                               ┌ Token card ┐ │
+│                                               └────────────┘ │
+│        ┌ compass strip ───────────────────────────┐          │
+│        │ replay scrubber                          │  Data by │
+│        └──────────────────────────────────────────┘ CoinGecko│
+└──────────────────────────────────────────────────────────────┘
+```
+
+- **Wordmark:** top left, display face 20 px, letter-spacing 4 px, "SOL" in gold.
+- **View switch:** top centre, two segments "Sky" and "Tables"; the active one is ink-filled with paper-coloured text.
+- **Attribution:** "Data by CoinGecko API", italic 12 px, ink at 60%, bottom right inside the frame. Always visible.
+
+### 7.2 Selection panel (right, 300 px wide)
+
+Slides in from the right over 0.45 s. Contents by selection:
+
+- **Planet:** ticker title; italic line "Heat rank N of 44" plus a gold "surging" when relevant; issuer chips (a hollow circle with a 2 px issuer-colour border, then the italic name); a two-column grid of stock price, 24h change, paired coins, moons, belt volume 24h, launched 24h; then a table of its moons (name, liquidity, 24h). Clicking a moon row opens its token card.
+- **Star:** ticker title, "Tokenized stock · a star", issuer chip, stock price and paired coins (0), and a note that it becomes a planet when its first memecoin launches. Dim stars say there is no CoinGecko market data yet.
+- **Constellation:** name, "Constellation · a tribute to …", and a table of member stars (ticker, issuer, price).
+
+### 7.3 Token card
+
+A second card directly under the selection panel, in the same style. Coin name as title, "Moon of X · launched on Y", a grid of liquidity, 24h change, 24h volume and age, then the shortened address with "Copy address" and a GeckoTerminal link. The moon gets a white ring in the scene while its card is open.
+
+### 7.4 New arrivals feed (top left, 232 px wide)
+
+Header "New arrivals" in small caps with a glowing gold dot. Six rows, newest on top. Each row: coin name, a gold arrow and the planet ticker, then an italic line with launchpad and age. A new row flashes gold and fades over about 2 seconds. Clicking a row turns to and selects that planet. While replaying, the feed dims to 40%.
+
+### 7.5 Compass strip
+
+A ruled strip 1,200 px wide, centred near the bottom, showing the whole circle flattened: the centre is azimuth 0° ("HOTTEST NOW" in gold small caps) and both ends are directly behind the viewer ("QUIET").
+
+- A baseline with ticks every 5°, longer at 15° and 45°.
+- Each planet is a dot in its first issuer's colour, radius `1.3 + planetRadius × 0.13`. Surging planets get a gold glow; the selected planet a white ring.
+- Each constellation is a small gold eight-point mark above the dots.
+- The current view is a pair of white brackets with a faint ink fill between them, wrapping around the ends.
+- A launch landing on a planet sends an expanding gold ring from its dot, so activity behind the viewer is noticeable.
+
+### 7.6 Replay scrubber
+
+Inside the same engraved box as the compass strip, separated by a hairline.
+
+- A circular play/pause button at the left.
+- A 30-day ruler with daily ticks (longer every 5 days). Above it, one bar per day showing launches that day: gold up to the playhead, ink at 20% after it.
+- A white playhead line with a small knob.
+- At the right: a gold glowing "LIVE" when at the present, otherwise "REPLAY" over the date.
+- Dragging snaps to live within the last 1.5% of the ruler. Play runs from the chosen day to live in about 12 seconds; pressing play while live restarts from 30 days ago.
+- **(call)** Replay changes belts, launches and moons only. Planets keep today's positions and sizes, because re-ranking heat for every past moment needs far more stored history.
+
+### 7.7 Tables
+
+The "Tables" switch raises a drawer from the bottom over 0.5 s, covering the lower two-thirds and leaving the sky visible above. It has the double rule on three sides.
+
+- Tabs in display face: Planets, Moons, Asteroids, Stars. The active tab is underlined in gold. (The mockup built Planets, Moons and Stars; Asteroids follows the same pattern.)
+- Small-caps headings, sticky while scrolling. Click a heading to sort, click again to reverse; the sorted heading shows ▲ or ▼.
+- Text columns left-aligned, numbers right-aligned in tabular figures, gains and losses in the up/down colours, issuers as chips.
+- Row hover: ink wash at 7%.
+- Clicking a row closes the drawer, turns the sky to that object and selects it.
+
+## 8. Motion summary
+
+| Motion | Duration and feel |
+|---|---|
+| Camera turn and zoom | Exponential ease, about 0.5 s to mostly done |
+| Panel in/out | 0.45 s ease, slides 16 px |
+| Tables drawer | 0.5 s, `cubic-bezier(.2, .7, .2, 1)` |
+| Constellation glow | About 0.3 s up, slow breathing at rest |
+| Launch flight / trace fade | 2.5 s ease-out / 1.8 s |
+| Feed row flash | 2.2 s |
+| Planet re-rank glide | About 3 s ease-in-out |
+| Promotion to moon | About 2.5 s |
+| Belt drift, moon orbits, star twinkle | Continuous and slow; nothing in the scene moves fast except a launch |
+
+With `prefers-reduced-motion`, camera moves and panels cut instead of easing, and belt drift, twinkle and breathing stop. Launch traces still appear but without the flight.
+
+## 9. Build cost and performance
+
+The whole look was prototyped in plain 2D canvas with about 5,000 belt pieces and 1,070 stars, so nothing here depends on heavy 3D effects, post-processing or lighting.
+
+- **Belts and stars:** draw as instanced points or sprites with additive blending. Skip planets that are behind the viewer or off screen; only a quarter of the circle is ever in view.
+- **Planet surfaces:** draw each engraved globe once into a texture and reuse it. Make a second, finer one when a planet is focused. Do not re-draw hatching every frame.
+- **Background:** one pre-rendered image.
+- **Glows:** one shared soft radial sprite per colour. No blur filters per frame, no bloom pass.
+- **Thin lines** (graticule, orbits, traces, annotations): fine to draw on a 2D canvas layered over the WebGL scene if that is quicker than line geometry.
+- **Asteroid picking:** selected planet only (6.2).
+- **Replay:** no re-ranking (7.6).
+- **Re-ranking:** slow beat with a glide (2.4).
+
+## 10. Left open
+
+- Final CoinGecko and Superteam constellation shapes (Solana's is in 5.7), and which stocks sit at each vertex of all three.
+- The exact heat formula and the size formula (product session).
+- Final web fonts, subject to licence and tabular figures.
+- Behaviour on narrow and touch screens. Suggested **(call)**: below about 900 px wide, open on the tables with the sky as a draggable strip on top; pinch is not needed because there is no free zoom.
+- Brand hue per company for the 44 planets.
