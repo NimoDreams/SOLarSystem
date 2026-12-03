@@ -32,6 +32,6 @@ export function heat(activityNow: number, norm: number): { heat: number; ratio: 
 
 /** 1-based dense rank, 1 = hottest; ties broken by id ascending. */
 export function rankByHeat(xs: { id: string; heat: number }[]): Map<string, number> {
-  const sorted = [...xs].sort((x, y) => y.heat - x.heat || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  const sorted = [...xs].sort((x, y) => clean(y.heat) - clean(x.heat) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
   return new Map(sorted.map((x, i) => [x.id, i + 1]));
 }
