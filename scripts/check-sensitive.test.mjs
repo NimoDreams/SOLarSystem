@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findSensitive } from './check-sensitive.mjs';
+import { findSensitive, formatFinding } from './check-sensitive.mjs';
 
 describe('findSensitive', () => {
   it('flags emails', () => {
@@ -23,8 +23,17 @@ describe('findSensitive', () => {
     expect(findSensitive('noreply@anthropic.com', ['noreply@anthropic.com'])).toEqual([]);
   });
   it('ignores large numbers, versions and the literal /Users/... placeholder', () => {
-    expect(findSensitive('liquidity 250000000000 usd, v1.2.3.4-beta', [])).toEqual([]);
+    expect(findSensitive('price 3.123456789012 and $123456789012, v1.2.3.4-beta', [])).toEqual([]);
     expect(findSensitive('no /Users/... paths', [])).toEqual([]);
-    expect(findSensitive('price $123456789012', [])).toEqual([]);
+  });
+  it('flags account ids before a period, in hostnames, and round numbers', () => {
+    expect(findSensitive('account 123456789012.', [])[0].kind).toBe('aws-account-id');
+    expect(findSensitive('123456789012.dkr.ecr.us-east-1.amazonaws.com', [])[0].kind).toBe('aws-account-id');
+    expect(findSensitive('liquidity 250000000000 usd', [])[0].kind).toBe('aws-account-id');
+  });
+  it('never prints the full match', () => {
+    const out = formatFinding('', 'a.txt', 3, 'email', 'someone@example.org');
+    expect(out).toContain('a.txt:3 email');
+    expect(out).not.toContain('someone@example.org');
   });
 });

@@ -7,20 +7,25 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
-const SELF = ['scripts/check-sensitive.test.mjs', 'scripts/check-sensitive.allow.json'];
+const ALLOW_FILE = 'scripts/check-sensitive.allow.json';
 
 const PATTERNS = [
   { kind: 'email', re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g },
   { kind: 'user-path', re: /\/Users\/[A-Za-z0-9_][A-Za-z0-9._-]*/g },
   // Round numbers (ending 000) are amounts, not account ids.
-  // Round numbers (ending 000) are amounts, not account ids.
-  { kind: 'aws-account-id', re: /(?<![\d.$])(?!\d{9}000)\d{12}(?![\d.])/g },
+  // Standalone 12-digit number; a trailing "." only exempts it when a digit follows (decimals).
+  { kind: 'aws-account-id', re: /(?<![\d.$])\d{12}(?!\d)(?!\.\d)/g },
   {
     kind: 'ip-address',
     re: /(?<![\w.])(?<!v)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.]*\d)(?!-)/g,
   },
   { kind: 'api-key', re: /\b(?:CG-[A-Za-z0-9]{12,}|AKIA[0-9A-Z]{16})\b/g },
 ];
+
+/** Public CI logs: never print the match itself, only a short redacted hint. */
+export function formatFinding(label, file, line, kind, match) {
+  return `${label}${file}:${line} ${kind} (${match.slice(0, 2)}***, ${match.length} chars)`;
+}
 
 /** @returns {{kind: string, match: string}[]} */
 export function findSensitive(text, allow = []) {
@@ -44,6 +49,8 @@ function loadAllow() {
 }
 
 function allowFor(entries, file) {
+  // The allow-list file necessarily contains the strings it allows.
+  if (file === ALLOW_FILE) return entries.filter((e) => e.string).map((e) => e.string);
   const out = [];
   for (const e of entries) {
     if (e.path && e.path !== file) continue;
@@ -65,7 +72,7 @@ function scan(file, text, entries, label, findings) {
   const allow = allowFor(entries, file);
   text.split('\n').forEach((line, i) => {
     for (const f of findSensitive(line, allow)) {
-      findings.push(`${label}${file}:${i + 1} ${f.kind}${f.kind === 'api-key' ? '' : ` ${f.match}`}`);
+      findings.push(formatFinding(label, file, i + 1, f.kind, f.match));
     }
   });
 }
@@ -75,7 +82,6 @@ function main() {
   const findings = [];
   const files = git(['ls-files', '-z']).split('\0').filter(Boolean);
   for (const file of files) {
-    if (SELF.includes(file)) continue;
     let buf;
     try {
       buf = readFileSync(path.join(root, file));
@@ -90,7 +96,7 @@ function main() {
   let cur = null;
   for (const line of diff.split('\n')) {
     if (line.startsWith('+++ b/')) cur = line.slice(6);
-    else if (line.startsWith('+') && !line.startsWith('+++') && cur && !SELF.includes(cur)) {
+    else if (line.startsWith('+') && !line.startsWith('+++') && cur) {
       scan(cur, line.slice(1), entries, '(staged) ', findings);
     }
   }

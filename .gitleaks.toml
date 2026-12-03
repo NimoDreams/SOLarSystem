@@ -10,9 +10,11 @@ regex = '''\bCG-[A-Za-z0-9]{12,}\b'''
 keywords = ["cg-"]
 
 [allowlist]
-description = "Fake example values inside documentation"
+description = "Exact fake example key, only in the files that assert on it"
+condition = "AND"
 paths = [
   '''docs/superpowers/plans/.*\.md''',
   '''scripts/check-sensitive\.test\.mjs''',
   '''scripts/check-sensitive\.allow\.json''',
 ]
+regexes = ['''^CG-abc123def456ghi789$''']
