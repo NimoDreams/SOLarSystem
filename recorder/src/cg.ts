@@ -6,6 +6,13 @@ const RETRY_WAITS_MS = [2000, 4000, 8000, 16000];
 
 export class AccessEndedError extends Error {}
 
+/** A job stopped on request (shutdown), not because anything went wrong. */
+export class AbortedError extends Error {
+  constructor() {
+    super('aborted');
+  }
+}
+
 export interface CgClient {
   get(path: string, params?: Record<string, string | number>): Promise<unknown>;
 }

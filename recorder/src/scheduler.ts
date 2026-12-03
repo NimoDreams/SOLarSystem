@@ -1,14 +1,25 @@
-import { AccessEndedError } from './cg.js';
+import { AbortedError, AccessEndedError } from './cg.js';
 import type { Db } from './db.js';
 import type { Governor, JobName } from './governor.js';
 import type { Job } from './jobs.js';
+import { deleteMeta, getMeta, setMeta } from './meta.js';
 
 const ORDER: JobName[] = ['newLaunches', 'mostActive', 'stockMarkets', 'activeSweep', 'fullSweep', 'companyList'];
 const ENDED_KEY = 'recording_ended_at';
+const REFUSED_KEY = 'access_refused_since';
+const PROBE_KEY = 'access_probe_last';
 const lastKey = (name: string): string => `job:${name}:last`;
 
+/** A failed job is tried again after at most this long. */
+const RETRY_AFTER_SEC = 300;
+const PROBE_EVERY_SEC = 600;
+const ENDED_PROBE_EVERY_SEC = 3600;
+/** Refusal this long without a break means CoinGecko access has ended. */
+const ENDED_AFTER_SEC = 3600;
+
+export type TickResult = 'ok' | 'probing' | 'ended';
 export interface Scheduler {
-  tick(): Promise<'ok' | 'ended'>;
+  tick(): Promise<TickResult>;
 }
 
 export function createScheduler(o: {
@@ -17,35 +28,69 @@ export function createScheduler(o: {
   db: Db;
   now: () => number;
   log: (l: string) => void;
-  /** Checked between jobs so a shutdown request does not wait for every due job. */
-  shouldStop?: () => boolean;
+  /** Aborting stops the running job and the tick; the job is retried on the next start. */
+  signal?: AbortSignal;
 }): Scheduler {
-  const read = o.db.prepare('SELECT value FROM meta WHERE key = ?');
-  const write = o.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
-  const readNum = (key: string): number | undefined => {
-    const v = (read.get(key) as { value: string | null } | undefined)?.value;
-    const n = v == null ? NaN : Number(v);
-    return Number.isFinite(n) ? n : undefined;
-  };
   const skippedOn = new Map<string, string>();
-  let ended = read.get(ENDED_KEY) !== undefined;
-
   const byName = new Map(o.jobs.map((j) => [j.name, j]));
+  const everySec = (j: Job): number => (typeof j.everySec === 'function' ? j.everySec() : j.everySec);
+  const refusedSince = (): number | undefined => getMeta(o.db, REFUSED_KEY) ?? getMeta(o.db, ENDED_KEY);
+  const state = (): TickResult => (getMeta(o.db, ENDED_KEY) !== undefined ? 'ended' : refusedSince() !== undefined ? 'probing' : 'ok');
+
+  const start = state();
+  if (start !== 'ok') o.log(`starting in state ${start}: CoinGecko access was refused, probing`);
+
   const sequence = (): Job[] => {
     const names = ORDER.filter((n) => byName.has(n));
     // company list goes first, but only the very first time it ever runs
-    if (byName.has('companyList') && readNum(lastKey('companyList')) === undefined) names.unshift('companyList');
+    if (byName.has('companyList') && getMeta(o.db, lastKey('companyList')) === undefined) names.unshift('companyList');
     return names.map((n) => byName.get(n)!);
   };
 
+  function refused(at: number): TickResult {
+    if (getMeta(o.db, REFUSED_KEY) === undefined) setMeta(o.db, REFUSED_KEY, getMeta(o.db, ENDED_KEY) ?? at);
+    setMeta(o.db, PROBE_KEY, at);
+    o.log('access refused: probing');
+    return state();
+  }
+
+  /** While access is refused the only call is a probe with newLaunches, every 10 minutes (hourly once ended). */
+  async function probe(): Promise<TickResult> {
+    const at = o.now();
+    const since = refusedSince()!;
+    if (getMeta(o.db, ENDED_KEY) === undefined && at - since >= ENDED_AFTER_SEC) {
+      setMeta(o.db, ENDED_KEY, since);
+      o.log('recording ended: CoinGecko access refused');
+    }
+    const ended = getMeta(o.db, ENDED_KEY) !== undefined;
+    const last = getMeta(o.db, PROBE_KEY);
+    const job = byName.get('newLaunches');
+    if (!job || (last !== undefined && at - last < (ended ? ENDED_PROBE_EVERY_SEC : PROBE_EVERY_SEC))) return state();
+    setMeta(o.db, PROBE_KEY, at);
+    try {
+      await job.run(at, o.signal);
+    } catch (e) {
+      if (e instanceof AccessEndedError) return state();
+      if (!(e instanceof AbortedError)) o.log(`probe failed: ${e instanceof Error ? e.message : String(e)}`);
+      return state();
+    }
+    deleteMeta(o.db, REFUSED_KEY);
+    deleteMeta(o.db, ENDED_KEY);
+    deleteMeta(o.db, PROBE_KEY);
+    setMeta(o.db, lastKey('newLaunches'), at);
+    o.log('access restored');
+    return 'ok';
+  }
+
   return {
     async tick() {
-      if (ended) return 'ended';
+      if (refusedSince() !== undefined) return probe();
       for (const job of sequence()) {
-        if (o.shouldStop?.()) break;
-        const last = readNum(lastKey(job.name));
+        if (o.signal?.aborted) break;
+        const last = getMeta(o.db, lastKey(job.name));
         const at = o.now();
-        if (last !== undefined && at - last < job.everySec) continue;
+        const every = everySec(job);
+        if (last !== undefined && at - last < every) continue;
         if (!o.governor.allows(job.name)) {
           const day = new Date(at * 1000).toISOString().slice(0, 10);
           if (skippedOn.get(job.name) !== day) {
@@ -54,18 +99,19 @@ export function createScheduler(o: {
           }
           continue;
         }
-        write.run(lastKey(job.name), String(at));
         const t0 = Date.now();
         try {
-          await job.run(at);
+          await job.run(at, o.signal);
+          setMeta(o.db, lastKey(job.name), at);
           o.log(`job ${job.name} ok in ${Date.now() - t0}ms`);
         } catch (e) {
-          if (e instanceof AccessEndedError) {
-            if (read.get(ENDED_KEY) === undefined) write.run(ENDED_KEY, String(o.now()));
-            o.log('recording ended: CoinGecko access refused');
-            ended = true;
-            return 'ended';
+          if (e instanceof AbortedError) {
+            o.log(`job ${job.name} aborted`);
+            break;
           }
+          if (e instanceof AccessEndedError) return refused(o.now());
+          // due again after min(everySec, 300) s
+          setMeta(o.db, lastKey(job.name), at + Math.min(every, RETRY_AFTER_SEC) - every);
           o.log(`job ${job.name} failed: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
@@ -74,7 +120,10 @@ export function createScheduler(o: {
   };
 }
 
-/** Clears the ended state so a restarted recorder tries CoinGecko again. Returns whether it was set. */
+/** Clears the refused state so a restarted recorder tries CoinGecko again. Returns whether it was set. */
 export function resumeRecording(db: Db): boolean {
-  return db.prepare('DELETE FROM meta WHERE key = ?').run(ENDED_KEY).changes > 0;
+  const had = deleteMeta(db, ENDED_KEY);
+  const refused = deleteMeta(db, REFUSED_KEY);
+  deleteMeta(db, PROBE_KEY);
+  return had || refused;
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AccessEndedError, type CgClient } from '../src/cg.js';
+import { AbortedError, AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
 import { refreshCompanies, refreshMarkets } from '../src/rwa.js';
 
@@ -36,6 +36,25 @@ const tokens = (db: Db, id: string) =>
   db.prepare('select * from company_tokens where company_id = ?').all(id) as Array<Record<string, any>>;
 const company = (db: Db, id: string) => db.prepare('select * from companies where id = ?').get(id) as Record<string, any>;
 const opts = { now: T, full: false, delayMs: 0 };
+
+describe('refreshCompanies abort', () => {
+  it('stops between ids with an AbortedError and keeps the progress made', async () => {
+    const db = openDb(':memory:');
+    const f = fake();
+    const ac = new AbortController();
+    const inner = f.cg.get.bind(f.cg);
+    const cg: CgClient = {
+      async get(path, params) {
+        const r = await inner(path, params);
+        if (path !== '/rwas/list') ac.abort();
+        return r;
+      },
+    };
+    await expect(refreshCompanies(cg, db, { ...opts, signal: ac.signal })).rejects.toBeInstanceOf(AbortedError);
+    expect((db.prepare('select count(*) n from companies where tokens_fetched_at is not null').get() as { n: number }).n).toBe(1);
+    expect((db.prepare('select count(*) n from companies').get() as { n: number }).n).toBe(6);
+  });
+});
 
 describe('refreshCompanies', () => {
   it('loads the list, fetches details once, and records Solana tokens with issuers', async () => {

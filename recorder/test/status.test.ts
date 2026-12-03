@@ -7,7 +7,7 @@ const T = Date.parse('2026-12-04T10:00:00Z') / 1000;
 describe('collectStatus', () => {
   it('reports zeros on an empty database', () => {
     const s = collectStatus(openDb(':memory:'), { now: T, dailyCap: 22000 });
-    expect(s).toMatchObject({ pools: 0, memecoinsByTier: {}, companiesWithSolanaToken: 0, planets: 0, eventsByKind: {}, callsToday: 0, dailyCap: 22000, dbBytes: null, recordingEndedAt: null });
+    expect(s).toMatchObject({ pools: 0, memecoinsByTier: {}, companiesWithSolanaToken: 0, planets: 0, unlistedStandIns: 0, accessRefusedSince: null, incompleteInARow: { activeSweep: 0, fullSweep: 0 }, eventsByKind: {}, callsToday: 0, dailyCap: 22000, dbBytes: null, recordingEndedAt: null });
     expect(s.jobLastRun['newLaunches']).toBeNull();
     expect(formatStatus(s)).toContain('API calls today:');
   });
@@ -23,16 +23,20 @@ describe('collectStatus', () => {
     const ev = db.prepare("insert into events (at, kind, mint, company_id) values (1, ?, 'm1', 'a')");
     ev.run('launch'); ev.run('launch'); ev.run('fade');
     db.prepare("insert into api_calls (day, calls) values ('2026-12-04', 123), ('2026-12-03', 999)").run();
-    db.prepare("insert into meta (key, value) values ('job:newLaunches:last', ?), ('recording_ended_at', '77')").run(String(T));
+    db.prepare("insert into meta (key, value) values ('job:newLaunches:last', ?), ('recording_ended_at', '77'), ('access_refused_since', '70'), ('job:activeSweep:incomplete', '3')").run(String(T));
     const s = collectStatus(db, { now: T, dailyCap: 1000 });
     expect(s.pools).toBe(2);
     expect(s.memecoinsByTier).toEqual({ dust: 2, moon: 1 });
     expect(s.companiesWithSolanaToken).toBe(2);
-    expect(s.planets).toBe(2); // a and unlisted:X
+    expect(s.planets).toBe(1); // only a: unlisted stand-ins are not planets
+    expect(s.unlistedStandIns).toBe(1);
     expect(s.eventsByKind).toEqual({ fade: 1, launch: 2 });
     expect(s.callsToday).toBe(123);
     expect(s.jobLastRun['newLaunches']).toBe(T);
     expect(s.recordingEndedAt).toBe(77);
+    expect(s.accessRefusedSince).toBe(70);
+    expect(s.incompleteInARow).toEqual({ activeSweep: 3, fullSweep: 0 });
     expect(formatStatus(s)).toContain('RECORDING ENDED AT');
+    expect(formatStatus(s)).toContain('ACCESS REFUSED SINCE');
   });
 });

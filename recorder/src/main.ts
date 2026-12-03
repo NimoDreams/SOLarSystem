@@ -1,11 +1,12 @@
 import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
 import { createCgClient } from './cg.js';
 import { openDb } from './db.js';
 import { loadApiKey } from './env.js';
 import { createGovernor } from './governor.js';
 import { buildJobs } from './jobs.js';
 import { runLoop } from './loop.js';
+import { displayPath, resolveDbPath } from './paths.js';
 import { createScheduler, resumeRecording } from './scheduler.js';
 
 const USAGE = 'Usage: recorder [--minutes N]\n  env: SOLARSYSTEM_DB, SOLARSYSTEM_DAILY_CAP, SOLARSYSTEM_RESUME=1';
@@ -44,29 +45,30 @@ async function main(): Promise<number> {
     console.error(e instanceof Error ? e.message : 'CoinGecko key not found');
     return 1;
   }
-  const dbPath = resolve(process.env['SOLARSYSTEM_DB'] ?? './data/solarsystem.db');
+  const dbPath = resolveDbPath();
   mkdirSync(dirname(dbPath), { recursive: true });
   const db = openDb(dbPath);
   try {
     if (process.env['SOLARSYSTEM_RESUME'] === '1') {
-      if (resumeRecording(db)) log('SOLARSYSTEM_RESUME=1: cleared recording_ended_at, resuming');
+      if (resumeRecording(db)) log('SOLARSYSTEM_RESUME=1: cleared the access-refused state, resuming');
     }
     const governor = createGovernor({ db, dailyCap: cap, now });
     const cg = createCgClient({ apiKey, governor, log });
     const ac = new AbortController();
-    const scheduler = createScheduler({ jobs: buildJobs(cg, db), governor, db, now, log, shouldStop: () => ac.signal.aborted });
-    const stop = (): void => {
-      log('stopping after the current job');
-      ac.abort();
-    };
-    process.on('SIGTERM', stop);
-    process.on('SIGINT', stop);
     const sleep = (ms: number): Promise<void> =>
       new Promise((r) => {
         const t = setTimeout(r, ms);
         ac.signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
       });
-    log(`recorder started, database ${dbPath}`);
+    const jobs = buildJobs(cg, db, { sleep, now, dailyCap: cap, log });
+    const scheduler = createScheduler({ jobs, governor, db, now, log, signal: ac.signal });
+    const stop = (): void => {
+      log('stopping, the running job is abandoned and retried on the next start');
+      ac.abort();
+    };
+    process.on('SIGTERM', stop);
+    process.on('SIGINT', stop);
+    log(`recorder started, database ${displayPath(dbPath)}`);
     await runLoop({ scheduler, sleep, now, signal: ac.signal, ...(args.minutes !== undefined ? { minutes: args.minutes } : {}) });
     log('recorder stopped');
     return 0;
