@@ -22,6 +22,8 @@ interface PoolStored {
   liquidity_usd: number | null;
   volume_24h_usd: number | null;
   price_usd: number | null;
+  /** When liquidity_usd was last really read (a non-null value arrived); never moved by zeroing. */
+  liquidity_read_at: number | null;
 }
 interface MemecoinStored {
   last_active_at: number | null;
@@ -47,15 +49,15 @@ function prepareAll(db: Db) {
     ),
     poolExists: db.prepare('SELECT 1 FROM pools WHERE address = ?'),
     insertPool: db.prepare(
-      `INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, price_usd, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, price_usd, updated_at, liquidity_read_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     updatePool: db.prepare(
       `UPDATE pools SET liquidity_usd = COALESCE(?, liquidity_usd), volume_24h_usd = COALESCE(?, volume_24h_usd),
-         price_usd = COALESCE(?, price_usd), updated_at = ? WHERE address = ?`,
+         price_usd = COALESCE(?, price_usd), updated_at = ?, liquidity_read_at = COALESCE(?, liquidity_read_at) WHERE address = ?`,
     ),
     poolsOfMemecoin: db.prepare(
-      `SELECT address, dex, created_at, liquidity_usd, volume_24h_usd, price_usd FROM pools p
+      `SELECT address, dex, created_at, liquidity_usd, volume_24h_usd, price_usd, liquidity_read_at FROM pools p
        WHERE base_mint = ? AND COALESCE((SELECT company_id FROM company_tokens WHERE mint = p.quote_mint), ? || p.quote_mint) = ?`,
     ),
     memecoin: db.prepare(
@@ -131,8 +133,8 @@ interface Hint {
 
 /**
  * Recomputes one memecoin from its pools, decides its tier and writes the events and observation.
- * `sweepId` (the sweep's start time) is null outside a counted sweep; a memecoin is checked for demotion
- * at most once per sweep id.
+ * `sweepId` is null outside a sweep (partial calls never count a check); a memecoin is checked for demotion
+ * at most once per moonDemoteMinGapSec between fresh readings of its deepest pool.
  */
 function recompute(
   s: Stmts,
@@ -169,8 +171,18 @@ function recompute(
   const name = hint?.name ?? stored?.name ?? '';
   const symbol = hint?.symbol ?? stored?.symbol ?? '';
 
-  const countsAsCheck = sweepId !== null && stored?.last_check_sweep !== sweepId;
-  const checkSweep = countsAsCheck ? sweepId : (stored?.last_check_sweep ?? null);
+  // "Low since": `last_check_sweep` is when the current low state was first observed (NULL when there is none).
+  // The first low observation is any non-partial call; it starts the clock at this call's `now`. The confirming
+  // check needs a fresh reading of the current deepest pool (`liquidity_read_at`, which zeroing and null-liquidity
+  // rows never move) at least moonDemoteMinGapSec after that. Partial calls and relinks count neither.
+  // decideTier resets the streak to 0 whenever liquidity is back at or above the demotion bar, on any call.
+  const lastCheck = stored?.last_check_sweep ?? null;
+  const storedStreak = stored?.low_liquidity_streak ?? 0;
+  const readAt = deepest.liquidity_read_at;
+  const countsAsCheck =
+    sweepId !== null &&
+    (storedStreak === 0 ||
+      (readAt !== null && lastCheck !== null && readAt - lastCheck >= RULES.moonDemoteMinGapSec.value));
   const active = volume >= RULES.activeVolumeUsd.value;
   const lastActive = active ? now : (stored?.last_active_at ?? firstCreated);
   const result = decideTier({
@@ -182,6 +194,8 @@ function recompute(
     lowLiquidityStreak: stored?.low_liquidity_streak ?? 0,
     countsAsCheck,
   });
+  // no low state: no clock; a new low state: the clock starts now; an ongoing one keeps its start
+  const checkSweep = result.lowLiquidityStreak === 0 ? null : storedStreak === 0 ? now : lastCheck;
 
   let events = 0;
   const write = (at: number, kind: string, ruleId: string | null, detail: object) => {
@@ -242,12 +256,14 @@ export function ingestPools(
     for (const r of relinkPending(db)) groups.set(groupKey(r.companyId, r.mint), { ...r, hints: [], counted: false });
     for (const row of rows) {
       const companyId = companyIdFor(s, row);
+      // only a row that carries a liquidity value is a reading of it
+      const readAt = row.liquidityUsd !== null ? o.now : null;
       if (s.poolExists.get(row.address)) {
-        s.updatePool.run(row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, row.address);
+        s.updatePool.run(row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, readAt, row.address);
       } else {
         s.insertPool.run(
           row.address, row.baseMint, row.quoteMint, row.dex, row.createdAt, o.now,
-          row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now,
+          row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, readAt,
         );
         out.newPools++;
       }
@@ -268,7 +284,15 @@ export function ingestPools(
 
 export function finishSweep(
   db: Db,
-  o: { now: number; sweep: 'active' | 'full'; seen: Set<string>; sweepStartedAt: number; complete: boolean },
+  o: {
+    now: number;
+    sweep: 'active' | 'full';
+    seen: Set<string>;
+    sweepStartedAt: number;
+    complete: boolean;
+    /** Start of the previous complete active sweep: only pools nothing refreshed since then may be zeroed. */
+    zeroOlderThan?: number;
+  },
 ): IngestResult {
   const sweepId = requireSweepStart(o.sweep, o.sweepStartedAt) as number;
   const s = stmts(db);
@@ -278,9 +302,9 @@ export function finishSweep(
     const add = (mint: string, companyId: string) => touched.set(groupKey(companyId, mint), { mint, companyId, counted: true });
     for (const r of relinkPending(db)) touched.set(groupKey(r.companyId, r.mint), { ...r, counted: false });
 
-    // Only a complete active sweep proves a pool fell off the list, and only pools nobody refreshed since it began.
-    if (o.sweep === 'active' && o.complete) {
-      const live = s.activePools.all(RULES.activeVolumeUsd.value, sweepId) as Array<{
+    // Only a complete active sweep proves a pool fell off the list, and only pools nobody refreshed since the previous complete one began (the order shifts while a sweep reads).
+    if (o.sweep === 'active' && o.complete && typeof o.zeroOlderThan === 'number') {
+      const live = s.activePools.all(RULES.activeVolumeUsd.value, o.zeroOlderThan) as Array<{
         address: string;
         base_mint: string;
         quote_mint: string;

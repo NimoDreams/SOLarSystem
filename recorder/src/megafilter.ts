@@ -99,14 +99,25 @@ export function parseMegafilterPage(json: unknown): PoolRow[] {
   }
 }
 
+/**
+ * `rawCount` is the length of the response's `data` array, or null when there is none. A sweep needs it to tell
+ * a real end of the list (0) from a malformed body (null) or a page that parsed to nothing (rows empty, raw above 0).
+ */
+export async function fetchPageDetailed(
+  cg: CgClient,
+  sort: Sort,
+  page: number,
+): Promise<{ rows: PoolRow[]; rawCount: number | null }> {
+  const json = await cg.get('/onchain/pools/megafilter', {
+    networks: 'solana',
+    quote_token_preset: 'rwa_stock',
+    include: 'quote_token,dex,base_token',
+    sort,
+    page,
+  });
+  return { rows: parseMegafilterPage(json), rawCount: isObj(json) && Array.isArray(json.data) ? json.data.length : null };
+}
+
 export async function fetchPage(cg: CgClient, sort: Sort, page: number): Promise<PoolRow[]> {
-  return parseMegafilterPage(
-    await cg.get('/onchain/pools/megafilter', {
-      networks: 'solana',
-      quote_token_preset: 'rwa_stock',
-      include: 'quote_token,dex,base_token',
-      sort,
-      page,
-    }),
-  );
+  return (await fetchPageDetailed(cg, sort, page)).rows;
 }

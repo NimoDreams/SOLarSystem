@@ -1,3 +1,4 @@
+import { AbortedError } from './aborted.js';
 import { AccessEndedError, type CgClient } from './cg.js';
 import type { Db } from './db.js';
 import { relinkUnlisted } from './ingest.js';
@@ -92,7 +93,7 @@ function prepareAll(db: Db) {
 export async function refreshCompanies(
   cg: CgClient,
   db: Db,
-  o: { now: number; full: boolean; delayMs?: number; sleep?: (ms: number) => Promise<void> },
+  o: { now: number; full: boolean; delayMs?: number; sleep?: (ms: number) => Promise<void>; signal?: AbortSignal },
 ): Promise<{ companies: number; solanaTokens: number }> {
   const s = prepareAll(db);
   const delay = o.delayMs ?? DEFAULT_DELAY_MS;
@@ -104,6 +105,8 @@ export async function refreshCompanies(
   })();
 
   for (const e of entries) {
+    // progress so far is already stored; the remaining ids are picked up by the next run
+    if (o.signal?.aborted) throw new AbortedError();
     if (!o.full && !s.needsTokens.get(e.id)) continue;
     try {
       const tokens = parseTokens(await cg.get(`/rwas/${encodeURIComponent(e.id)}`, { tokens: 'true' }));

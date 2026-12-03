@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../src/db.js';
+import { AbortedError } from '../src/aborted.js';
 import { AccessEndedError, createCgClient } from '../src/cg.js';
 import { createGovernor } from '../src/governor.js';
 
@@ -133,5 +134,52 @@ describe('cg client', () => {
       log: () => {},
     });
     await expect(cg.get('/x')).rejects.toThrow(/plain message/);
+  });
+
+  describe('abort signal', () => {
+    function withSignal(responses: Array<Response | Error>, ac: AbortController, onSleep?: () => void) {
+      const db = openDb(':memory:');
+      const governor = createGovernor({ db, dailyCap: 1000, now: () => 1_800_000_000 });
+      let calls = 0;
+      let seen: AbortSignal | null | undefined;
+      const fetchFn = (async (_u: string | URL | Request, init?: RequestInit) => {
+        calls++;
+        seen = init?.signal;
+        const r = responses[Math.min(calls - 1, responses.length - 1)]!;
+        if (r instanceof Error) throw r;
+        return r;
+      }) as typeof fetch;
+      const cg = createCgClient({ apiKey: KEY, governor, fetch: fetchFn, sleep: async () => onSleep?.(), signal: ac.signal });
+      return { cg, governor, calls: () => calls, seen: () => seen };
+    }
+
+    it('rejects with AbortedError after a retry sleep without sending another request', async () => {
+      const ac = new AbortController();
+      const t = withSignal([res(500), res(200)], ac, () => ac.abort());
+      const err = (await t.cg.get('/x').catch((e: unknown) => e)) as Error;
+      expect(err).toBeInstanceOf(AbortedError);
+      expect(String(err.message)).not.toContain(KEY);
+      expect(t.calls()).toBe(1);
+      expect(t.governor.usedToday()).toBe(1);
+    });
+
+    it('rejects with AbortedError, without retrying, when the fetch fails because the signal aborted', async () => {
+      const ac = new AbortController();
+      const t = withSignal([new Error(`aborted ${KEY}`)], ac);
+      const p = t.cg.get('/x');
+      ac.abort();
+      await expect(p).rejects.toBeInstanceOf(AbortedError);
+      expect(t.calls()).toBe(1);
+    });
+
+    it('does not start a request once the signal is aborted, and passes a combined signal to fetch', async () => {
+      const ac = new AbortController();
+      const t = withSignal([res(200)], ac);
+      await t.cg.get('/x');
+      expect(t.seen()).toBeInstanceOf(AbortSignal);
+      ac.abort();
+      await expect(t.cg.get('/x')).rejects.toBeInstanceOf(AbortedError);
+      expect(t.calls()).toBe(1);
+    });
   });
 });

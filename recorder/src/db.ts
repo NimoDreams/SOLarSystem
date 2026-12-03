@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 
 export type Db = Database.Database;
 
-const SCHEMA_VERSION = '1';
+const SCHEMA_VERSION = '2';
 
 /** Creates every table the recorder needs. Later tasks extend this function. */
 function setupSchema(db: Db): void {
@@ -22,7 +22,8 @@ function setupSchema(db: Db): void {
     CREATE TABLE IF NOT EXISTS pools (
       address TEXT PRIMARY KEY, base_mint TEXT NOT NULL, quote_mint TEXT NOT NULL, dex TEXT,
       created_at INTEGER, first_seen_at INTEGER NOT NULL,
-      liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL, updated_at INTEGER NOT NULL
+      liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL, updated_at INTEGER NOT NULL,
+      liquidity_read_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS pools_base_quote ON pools (base_mint, quote_mint);
     CREATE TABLE IF NOT EXISTS memecoins (
@@ -46,6 +47,9 @@ function setupSchema(db: Db): void {
     );
     CREATE INDEX IF NOT EXISTS events_memecoin ON events (company_id, mint, kind);
   `);
+  // A pools table created by an earlier build lacks this column; its rows stay NULL until really read.
+  const poolColumns = db.prepare('SELECT name FROM pragma_table_info(?)').all('pools') as Array<{ name: string }>;
+  if (!poolColumns.some((c) => c.name === 'liquidity_read_at')) db.exec('ALTER TABLE pools ADD COLUMN liquidity_read_at INTEGER');
   db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)').run('schema_version', SCHEMA_VERSION);
 }
 

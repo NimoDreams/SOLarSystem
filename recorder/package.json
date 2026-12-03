@@ -9,6 +9,8 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "status": "node dist/status.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --root .. recorder/",
     "capture-fixtures": "tsx scripts/capture-fixtures.ts"
