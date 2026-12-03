@@ -1,0 +1,128 @@
+// The product rules, as data. The recorder applies them and the web app prints
+// them, so a threshold changed here changes its explanation with it.
+// Thresholds are written as literals only in this file.
+
+export type RuleId =
+  | 'moonLiquidityUsd'
+  | 'moonDemoteLiquidityUsd'
+  | 'moonDemoteChecks'
+  | 'activeVolumeUsd'
+  | 'fadeAfterDays'
+  | 'heatLaunchUsd'
+  | 'heatCushionUsd'
+  | 'heatRatioCap'
+  | 'surgeRatio'
+  | 'surgeActivityUsd'
+  | 'normDays';
+
+export interface Rule {
+  id: RuleId;
+  value: number;
+  unit: 'usd' | 'days' | 'checks' | 'ratio' | 'count';
+  /** The rule in plain words, quoting its current value. */
+  statement: string;
+  /** Why the rule is what it is. */
+  reason: string;
+}
+
+const usd = (n: number): string => `$${n.toLocaleString('en-US')}`;
+
+const V = {
+  moonLiquidityUsd: 25000,
+  moonDemoteLiquidityUsd: 20000,
+  moonDemoteChecks: 2,
+  activeVolumeUsd: 1,
+  fadeAfterDays: 30,
+  heatLaunchUsd: 1000,
+  heatCushionUsd: 10000,
+  heatRatioCap: 20,
+  surgeRatio: 3,
+  surgeActivityUsd: 25000,
+  normDays: 7,
+} as const;
+
+export const RULES: Record<RuleId, Rule> = {
+  moonLiquidityUsd: {
+    id: 'moonLiquidityUsd',
+    value: V.moonLiquidityUsd,
+    unit: 'usd',
+    statement: `A memecoin is a moon when the liquidity of its deepest pool against the company's token is at least ${usd(V.moonLiquidityUsd)}.`,
+    reason:
+      'Liquidity decides a moon, not market cap, because market cap is missing on almost all pools and fully diluted value is misleading.',
+  },
+  moonDemoteLiquidityUsd: {
+    id: 'moonDemoteLiquidityUsd',
+    value: V.moonDemoteLiquidityUsd,
+    unit: 'usd',
+    statement: `A moon is only at risk of demotion once its liquidity falls under ${usd(V.moonDemoteLiquidityUsd)}.`,
+    reason:
+      'The demotion bar sits below the promotion bar so a token hovering near the line does not flip between moon and asteroid.',
+  },
+  moonDemoteChecks: {
+    id: 'moonDemoteChecks',
+    value: V.moonDemoteChecks,
+    unit: 'checks',
+    statement: `A moon is demoted after its liquidity has been under ${usd(V.moonDemoteLiquidityUsd)} on ${V.moonDemoteChecks} consecutive active checks.`,
+    reason: 'Waiting for more than one low reading stops a single bad reading from making a moon flicker in and out.',
+  },
+  activeVolumeUsd: {
+    id: 'activeVolumeUsd',
+    value: V.activeVolumeUsd,
+    unit: 'usd',
+    statement: `A memecoin that is not a moon is an asteroid when its 24 hour volume is at least ${usd(V.activeVolumeUsd)}, and dust otherwise.`,
+    reason:
+      'A dollar of volume is the smallest sign that anyone traded the token in the last day, so it separates live tokens from dead ones.',
+  },
+  fadeAfterDays: {
+    id: 'fadeAfterDays',
+    value: V.fadeAfterDays,
+    unit: 'days',
+    statement: `Dust becomes faded when it was last active more than ${V.fadeAfterDays} days ago.`,
+    reason:
+      'Tokens with no trading for a month are unlikely to come back, so they leave the scene but stay in the tables, and they return if they trade again.',
+  },
+  heatLaunchUsd: {
+    id: 'heatLaunchUsd',
+    value: V.heatLaunchUsd,
+    unit: 'usd',
+    statement: `Each memecoin launched in the last 24 hours adds ${usd(V.heatLaunchUsd)} to its planet's activity.`,
+    reason:
+      'New launches show a corner heating up before volume arrives, so they count as activity even while their volume is small.',
+  },
+  heatCushionUsd: {
+    id: 'heatCushionUsd',
+    value: V.heatCushionUsd,
+    unit: 'usd',
+    statement: `A planet's activity and its usual activity each get ${usd(V.heatCushionUsd)} added before they are compared.`,
+    reason: 'Without a cushion, a tiny planet could rank first on a few hundred dollars of volume.',
+  },
+  heatRatioCap: {
+    id: 'heatRatioCap',
+    value: V.heatRatioCap,
+    unit: 'ratio',
+    statement: `A planet's activity ratio is capped at ${V.heatRatioCap} times its usual activity.`,
+    reason: 'The cap keeps one extreme day from drowning out every other planet in the ranking.',
+  },
+  surgeRatio: {
+    id: 'surgeRatio',
+    value: V.surgeRatio,
+    unit: 'ratio',
+    statement: `A planet is surging when its activity is at least ${V.surgeRatio} times its usual activity.`,
+    reason:
+      'A planet that is several times busier than usual is doing something unusual for that planet, whatever its size.',
+  },
+  surgeActivityUsd: {
+    id: 'surgeActivityUsd',
+    value: V.surgeActivityUsd,
+    unit: 'usd',
+    statement: `A planet is only surging when its activity is also at least ${usd(V.surgeActivityUsd)}.`,
+    reason: 'A large ratio on a very small base is noise, so a surge also needs real money moving.',
+  },
+  normDays: {
+    id: 'normDays',
+    value: V.normDays,
+    unit: 'days',
+    statement: `A planet's usual activity is its daily average over the trailing ${V.normDays} days, or over the days recorded if fewer.`,
+    reason: 'A week smooths out single busy or quiet days while still following changes in a planet over time.',
+  },
+};
