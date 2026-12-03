@@ -25,4 +25,7 @@ describe('planet', () => {
     expect([...rankByHeat([{ id: 'b', heat: 1 }, { id: 'a', heat: 1 }, { id: 'c', heat: 9 }])]).toEqual([['c', 1], ['a', 2], ['b', 3]]);
     expect(rankByHeat([]).size).toBe(0);
   });
+  it('ranks NaN, negative and infinite heat as 0', () => {
+    expect([...rankByHeat([{ id: 'a', heat: NaN }, { id: 'b', heat: 5 }, { id: 'c', heat: -3 }, { id: 'd', heat: Infinity }])]).toEqual([['b', 1], ['a', 2], ['c', 3], ['d', 4]]);
+  });
 });
