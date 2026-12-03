@@ -331,6 +331,53 @@ describe('ingest performance with every quote mapped', () => {
   });
 });
 
+describe('star_to_planet is dated at the company earliest launch', () => {
+  const stars = (db: Db) =>
+    events(db).filter((e) => e.kind === 'star_to_planet').map((e) => ({ at: e.at, mint: e.mint, company_id: e.company_id }));
+  const NEW = pool({ address: 'P1', baseMint: 'NEWmint', createdAt: T - 3600 });
+  const OLD = pool({ address: 'P2', baseMint: 'OLDmint', createdAt: T - 30 * DAY });
+
+  it('moves the star to an older launch read later (a full sweep reads newest first)', () => {
+    const db = openDb(':memory:');
+    mapQ1x(db);
+    ingestPools(db, [NEW], { now: T, sweep: 'full', sweepStartedAt: T });
+    const r = ingestPools(db, [OLD], { now: T + 1, sweep: 'full', sweepStartedAt: T });
+    expect(stars(db)).toEqual([{ at: T - 30 * DAY, mint: 'OLDmint', company_id: 'tesla' }]);
+    expect(r.events).toBe(1); // the launch written; the star was updated, not written
+    expect(events(db).filter((e) => e.kind === 'launch').map((e) => [e.mint, e.at])).toEqual([
+      ['NEWmint', T - 3600],
+      ['OLDmint', T - 30 * DAY],
+    ]);
+  });
+
+  it('leaves the star alone when the older launch came first', () => {
+    const db = openDb(':memory:');
+    mapQ1x(db);
+    ingestPools(db, [OLD], { now: T, sweep: 'full', sweepStartedAt: T });
+    ingestPools(db, [NEW], { now: T + 1, sweep: 'full', sweepStartedAt: T });
+    expect(stars(db)).toEqual([{ at: T - 30 * DAY, mint: 'OLDmint', company_id: 'tesla' }]);
+  });
+
+  it('leaves the star alone for a launch at the same time', () => {
+    const db = openDb(':memory:');
+    mapQ1x(db);
+    ingestPools(db, [NEW], { now: T, sweep: 'full', sweepStartedAt: T });
+    ingestPools(db, [{ ...OLD, createdAt: T - 3600 }], { now: T + 1, sweep: 'full', sweepStartedAt: T });
+    expect(stars(db)).toEqual([{ at: T - 3600, mint: 'NEWmint', company_id: 'tesla' }]);
+  });
+
+  it('changes nothing when the same rows are ingested again', () => {
+    const db = openDb(':memory:');
+    mapQ1x(db);
+    ingestPools(db, [NEW], { now: T, sweep: 'full', sweepStartedAt: T });
+    ingestPools(db, [OLD], { now: T + 1, sweep: 'full', sweepStartedAt: T });
+    const before = events(db);
+    const r = ingestPools(db, [NEW, OLD], { now: T + 2, sweep: 'full', sweepStartedAt: T });
+    expect(r.events).toBe(0);
+    expect(events(db)).toEqual(before);
+  });
+});
+
 describe('relinkUnlisted', () => {
   const seed = (db: Db) => {
     ingestPools(db, [pool()], { now: T, sweep: 'partial' });
