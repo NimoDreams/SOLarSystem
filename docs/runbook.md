@@ -11,7 +11,7 @@ How to read the commands:
 
 ## 0. What this sets up
 
-1. A private storage bucket (Amazon S3) for nightly database backups.
+1. A private storage bucket (Amazon S3) for nightly database backups. Backups delete themselves after two to four weeks (section 9), so they are a safety net, not an archive.
 2. One small Linux server (an EC2 `t4g.small`) that nobody can connect to from the internet. You reach it only through AWS Session Manager: a shell on the server that goes through your AWS login instead of an open port.
 3. A separate 10 GB disk (an EBS volume) on that server that holds the recorder's database. It survives if the server is replaced or the stack is deleted.
 4. The recorder itself, running as a background service that restarts on its own, plus a daily backup at 03:00 UTC.
@@ -59,7 +59,7 @@ Expect a line starting `aws-cli/2.`. If it is missing or starts with `aws-cli/1.
 aws sts get-caller-identity
 ```
 
-Expect a short block of JSON with `UserId`, `Account` and `Arn`. Check that `Account` is the account you mean to use. Keep this output to yourself. If you see `Unable to locate credentials` or `ExpiredToken`, configure or refresh your credentials and try again.
+Expect a short block of JSON with `UserId`, `Account` and `Arn`. Check that `Account` is the account you mean to use. Keep this output to yourself. If you see `Unable to locate credentials` or `ExpiredToken`, configure or refresh your credentials and try again. If you sign in with short-lived credentials (`aws configure sso` or similar), refresh them right before a deploy: they can expire half-way through.
 
 **The region.** Everything lives in `us-east-1` (N. Virginia). The stack only knows the server image for that region.
 
@@ -173,7 +173,7 @@ The terminal waits without showing anything. Paste the key and press Enter. Noth
 aws ssm put-parameter --region us-east-1 --name /solarsystem/coingecko-api-key --type SecureString --value "$CG"
 ```
 
-This stores the key encrypted with the account's default Parameter Store key. Expect `{"Version": 1, "Tier": "Standard"}` (spread over a few lines). If it says `ParameterAlreadyExists`, a key is already stored there; to replace it, run the same command with `--overwrite` added at the end.
+This stores the key encrypted with the account's default Parameter Store key. For the second or so this command runs, the key is on its command line, visible to other programs on your Mac; that is acceptable on a Mac only you use. Expect `{"Version": 1, "Tier": "Standard"}` (spread over a few lines). If it says `ParameterAlreadyExists`, a key is already stored there; to replace it, run the same command with `--overwrite` added at the end.
 
 ```
 unset CG
@@ -212,11 +212,12 @@ The rule: **change the image id only on purpose**, following section 10. Do not 
 1. **Pick the version.** `<tag>` is the git tag the agents tell you to deploy (for the first deploy, `recorder-v1`). Check it exists on GitHub and contains the server unit files:
 
    ```
+   git ls-remote --tags origin <tag>
    git fetch --tags
    git ls-tree -r --name-only <tag> infra/lib/systemd
    ```
 
-   Expect three lines: `infra/lib/systemd/solarsystem-backup.service`, `infra/lib/systemd/solarsystem-backup.timer`, `infra/lib/systemd/solarsystem-recorder.service`. If you see `Not a valid object name`, the tag does not exist yet; ask the agents.
+   The first command asks GitHub directly (the server downloads from there): expect one or two lines ending in `refs/tags/<tag>`. Nothing printed means the tag is not on GitHub yet; ask the agents. For the last command expect three lines: `infra/lib/systemd/solarsystem-backup.service`, `infra/lib/systemd/solarsystem-backup.timer`, `infra/lib/systemd/solarsystem-recorder.service`. If you see `Not a valid object name`, the tag does not exist yet; ask the agents.
 
 2. **Deploy from that same version.** The stack is built from the code on your Mac, so check it out first:
 
@@ -231,7 +232,7 @@ The rule: **change the image id only on purpose**, following section 10. Do not 
 
 ### 5.2 Bootstrap (once per account and region)
 
-CDK (the AWS Cloud Development Kit, the tool that turns `infra/` into AWS resources) needs a small setup stack of its own in the account before its first deploy. This is "bootstrapping". You do it once per account and region.
+CDK (the AWS Cloud Development Kit, the tool that turns `infra/` into AWS resources) needs a small setup stack of its own in the account before its first deploy. This is "bootstrapping". It creates a CloudFormation stack called `CDKToolkit` holding a staging bucket, a container registry, a few roles CDK deploys through, and a version parameter. It costs next to nothing. You do it once per account and region, never again.
 
 **On the Mac:**
 
@@ -308,6 +309,8 @@ aws cloudformation describe-stacks --region us-east-1 --stack-name SolarSystemSt
 
 If the deploy fails and says it rolled back, see section 11.
 
+If the terminal shows an error part-way through (for example your credentials expired) the deploy usually carries on inside AWS anyway. Open the CloudFormation console, stack `SolarSystemStack`, and watch its status. Do not run `cdk deploy` again while the status ends in `IN_PROGRESS`; wait for `CREATE_COMPLETE` (or a `ROLLBACK` status, section 11). The outputs are then on the stack's Outputs tab.
+
 "Deploy finished" only means AWS created the resources. The server is now booting and setting itself up, which takes several more minutes. Go to section 6.
 
 Afterwards, go back to the main branch: `cd ..` then `git checkout main`.
@@ -324,7 +327,9 @@ Afterwards, go back to the main branch: `cd ..` then `git checkout main`.
 - the update and rollback output on a real server (Check 9, section 8);
 - the restore through a presigned link (section 9);
 - the image change in section 10, including how CloudFormation reports the old volume attachment;
-- re-running first-boot setup from the saved script (section 11).
+- re-running first-boot setup from the saved script (section 11);
+- the sealed-off build (`systemd-run` as the recorder's user) during first boot and updates, and that the update really carries on when a session drops (section 8);
+- reattaching the data disk by hand after a rolled-back image change (section 10).
 
 If anything differs from what is described, note what you saw and tell the agents; that is how this runbook gets corrected.
 
@@ -511,6 +516,8 @@ sudo solarsystem-update --rollback <tag>-<sha>
 
 Expect `active release: /opt/solarsystem/releases/<tag>-<sha>` and a hint pointing back at `<sha>-<sha>`. Check Check 7 again (`systemctl status`, `solarsystem-status`).
 
+If your session drops at any point during these commands, open a new one, run the same command again (it reuses a release that was already built and finishes the switch), then run Check 7.
+
 Later, after a fourth different release exists, `ls /opt/solarsystem/releases` should show three releases (the update keeps the newest three, and never deletes the active one or the one you would roll back to).
 
 ### Check 10. After any later deploy that changes `recorderRef` or the scripts
@@ -587,14 +594,14 @@ When the agents tell you there is a new version `<tag>`, **on the server:**
 sudo solarsystem-update <tag>
 ```
 
-It checks the data disk is mounted and no other update is running, downloads and builds the new version as the recorder's user while the old one keeps recording, makes the new code read-only, checks it has every file it needs, and only then stops the recorder and switches. Expect, after a few minutes of build output:
+It checks the data disk is mounted and no other update is running, downloads the new version, builds a copy of it as the recorder's user (in a sealed-off build that cannot see the data disk) while the old one keeps recording, makes the result read-only, checks its scripts are exactly the downloaded ones and that it has every file it needs, and only then stops the recorder and switches. Expect, after a few minutes of build output:
 
 ```
-building release <tag>-<sha> (this takes a few minutes)
+building release <tag>-<sha> (this takes a few minutes)...
 ...
 previous release: <old-release-name>
 roll back with: sudo solarsystem-update --rollback <old-release-name>
-stopping the recorder (it may take up to 5 minutes to finish its current step)
+stopping the recorder (can take up to 5 minutes while it finishes its current step)...
 active release: /opt/solarsystem/releases/<tag>-<sha>
 previous release: <old-release-name>
 roll back with: sudo solarsystem-update --rollback <old-release-name>
@@ -602,7 +609,9 @@ roll back with: sudo solarsystem-update --rollback <old-release-name>
 
 Copy the `roll back with` line into your notes. Then run Check 7.
 
-Stay in the session until it finishes. If the session drops during the build, nothing has changed; run the command again.
+Stay in the session until it finishes. The update ignores a dropped session and carries on, but you cannot see the result. If your session drops at any point, open a new one, run the same command again (it reuses the release if it was already built and finishes the switch), then run Check 7.
+
+After an update, the server runs newer code than the stack's `recorderRef`. That does not matter day to day. It matters only when the server is rebuilt (sections 10 and 11), which is why those steps tell you to deploy with the running tag.
 
 Possible messages and what they mean:
 
@@ -611,6 +620,7 @@ Possible messages and what they mean:
 | `unknown ref` | the tag does not exist on GitHub; check the spelling |
 | `invalid ref` | the name has characters that are not allowed |
 | `another solarsystem-update is running` | wait for the other one to finish |
+| `the build changed ...`, `the build added or removed files ...`, `the build left links ...` | the build touched the server scripts, which it must never do; nothing was switched; tell the agents |
 | `/var/lib/solarsystem is not mounted ...` | the data disk is missing; nothing was changed; section 11 |
 | `release ... is missing <file>; the recorder was not touched` | that version is incomplete; tell the agents |
 | `npm ERR!` lines, then the command ends | the build failed; the old version is still running; tell the agents |
@@ -627,7 +637,7 @@ It switches to a version already on the server, without downloading anything. To
 
 **When:** every day at 03:00 UTC, as a compressed copy of the database in `s3://<bucket-name>/backups/<date>.db.gz`. The copy is taken safely while the recorder keeps running. If the server was off at 03:00, the backup runs when it next starts. A second backup on the same day replaces that day's file (the older copy stays as an earlier version).
 
-**How long they are kept:** each daily file for about 14 days as the current object, plus up to 14 more days as an earlier version after it expires or is replaced. So you can go back roughly two to four weeks.
+**How long they are kept:** each daily file for about 14 days as the current object, plus up to 14 more days as an earlier version after it expires or is replaced. So you can go back roughly two to four weeks. This keeps running even after a tear-down: **every backup in the bucket is deleted automatically within about four weeks of the last one.** To keep a backup for good, fetch it to your own storage.
 
 **See when the next one runs**, on the server:
 
@@ -674,19 +684,23 @@ The server is not allowed to read the bucket, so you create a short-lived downlo
 
    Expect one long `https://` line. It lets anyone holding it download that one file for 15 minutes: paste it only into your session below, nowhere else.
 
-2. **On the server**, stop the recorder and the backup timer:
+   The link is signed with your own credentials. If those are short-lived (single sign-on), the link stops working when they expire, even inside the 15 minutes.
+
+2. **On the server**, stop the recorder, the backup timer and any backup in progress:
 
    ```
-   sudo systemctl stop solarsystem-backup.timer solarsystem-recorder
-   sudo systemctl is-active solarsystem-recorder
+   sudo systemctl stop solarsystem-backup.timer solarsystem-backup.service solarsystem-recorder
+   sudo systemctl is-active solarsystem-recorder solarsystem-backup.service
    ```
 
-   The stop can take up to 5 minutes. The second command must print `inactive`.
+   The stop can take up to 5 minutes. The second command must print `inactive` (or `failed`, which also means stopped) on both lines.
 
-3. Download and unpack it onto the data disk (put the link in single quotes):
+3. Download and unpack it onto the data disk. The first command waits for you to paste the link and press Enter; this keeps the link off the command line and out of the shell history:
 
    ```
-   sudo -u solarsystem curl -fsS --proto '=https' -o /var/lib/solarsystem/restore.db.gz '<presigned-link>'
+   read -r URL
+   sudo -u solarsystem curl -fsS --proto '=https' -o /var/lib/solarsystem/restore.db.gz "$URL"
+   unset URL
    sudo -u solarsystem gunzip /var/lib/solarsystem/restore.db.gz
    sudo -u solarsystem sqlite3 /var/lib/solarsystem/restore.db 'PRAGMA integrity_check;'
    ```
@@ -717,20 +731,28 @@ The server is not allowed to read the bucket, so you create a short-lived downlo
 
 ## 10. Changing the server image on purpose
 
-Do this only when there is a reason (for example the agents ask for a newer Amazon Linux). It replaces the server; the data disk and the backups stay. Take a backup first (section 9) and keep the current `recorderRef` tag, unless the agents say to deploy a newer one with it.
+Do this only when there is a reason (for example the agents ask for a newer Amazon Linux). It replaces the server; the data disk and the backups stay. Take a backup first (section 9).
+
+Use the tag the server is **running now** as `recorderRef`, not the one from your first deploy: the new server builds that tag on first boot, and older code must never open a database that newer code has already changed. On the old server:
+
+```
+readlink /opt/solarsystem/current
+```
+
+It prints `/opt/solarsystem/releases/<release-name>`. The tag is the release name without its last part, the dash and the 12 characters after it (for `recorder-v2-0123abcd4567` the tag is `recorder-v2`; a `_` in the name stands for a `/` in a branch name). Below, `<tag>` means this tag, and you check it out on the Mac as in section 5.1.
 
 1. Look up the new image id (section 4) and write it in your notes next to the old one.
 2. **On the old server**, stop the recorder and the backup timer, and unmount the data disk:
 
    ```
    cd /
-   sudo systemctl stop solarsystem-backup.timer solarsystem-recorder
+   sudo systemctl stop solarsystem-backup.timer solarsystem-backup.service solarsystem-recorder
    sudo umount /var/lib/solarsystem
    findmnt /var/lib/solarsystem
    ```
 
    `findmnt` must print nothing. If `umount` says `target is busy`, make sure no session is inside that folder (`cd /`) and try again.
-3. **In the AWS console**, EC2, Volumes: find the 10 GiB volume attached to `<instance-id>` (it carries the tag `project = solarsystem`). Choose Actions, Detach volume. Wait until its state shows **available**. Stopping the server is not enough: the volume stays attached to a stopped server.
+3. **In the AWS console**, EC2, Volumes: find the 10 GiB volume attached to `<instance-id>` (it carries the tag `project = solarsystem`). Write down its volume id. Choose Actions, Detach volume. Wait until its state shows **available**. Stopping the server is not enough: the volume stays attached to a stopped server. Detaching by hand is a deliberate step CloudFormation does not know about; from here until step 5 the recorder is not running.
 4. **On the Mac**, from `infra/`, with the tag checked out as in section 5.1, deploy with the new image id soon after (the new server waits only 10 minutes for the disk to appear):
 
    ```
@@ -738,8 +760,15 @@ Do this only when there is a reason (for example the agents ask for a newer Amaz
    npx cdk deploy -c recorderRef=<tag> -c amiId=<new-ami-id>
    ```
 
-   The diff should show the instance and the volume attachment being replaced, and nothing else being replaced or removed. If it shows the data volume or the bucket being replaced or removed, stop and ask the agents. The output prints a new `InstanceId`. In the CloudFormation Events tab, a failure to remove the *old* volume attachment during the final clean-up step may appear because you already detached it; the stack should still end in `UPDATE_COMPLETE`.
-5. Run Checks 2 to 7 against the new `<instance-id>`. The status should show the figures from before, still growing.
+   The diff should show the instance and the volume attachment being replaced, and nothing else being replaced or removed. If it shows the data volume or the bucket being replaced or removed, stop and ask the agents. The output prints a new `InstanceId`. In the CloudFormation Events tab, a failure to remove the *old* volume attachment during the final clean-up step may appear because you already detached it; the stack should still end in `UPDATE_COMPLETE`. Whether that clean-up could ever affect the *new* attachment is not verified; Check 4 right after the deploy catches it.
+5. Run Checks 2 to 7 against the new `<instance-id>`, starting with Check 4 (the disk is mounted). The status should show the figures from before, still growing.
+
+**If this deploy rolls back** (`UPDATE_ROLLBACK_COMPLETE`), CloudFormation keeps the old server but does **not** reattach the disk you detached, and the recorder stays stopped with no alarm. Put it back by hand:
+
+1. EC2 console, Volumes: the data volume must show **available**. If it shows "in-use" attached to a different instance, stop and tell the agents.
+2. Select it, Actions, Attach volume: choose the **old** `<instance-id>` and device name `/dev/sdf`. Wait for "in-use".
+3. On the old server: `sudo mount /var/lib/solarsystem`, then `sudo systemctl start solarsystem-recorder solarsystem-backup.timer`.
+4. Run Checks 4 to 7. Then find the cause of the rollback (section 11) before trying again from step 2.
 
 From now on use the new image id on every deploy. If the new server's first boot gave up waiting for the disk, see section 11.
 
@@ -747,10 +776,10 @@ From now on use the new image id on every deploy. If the new server's first boot
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
-| `cdk deploy` ends with `ROLLBACK_COMPLETE` or `UPDATE_ROLLBACK_COMPLETE` | The message names the resource and reason. Usual ones: wrong region (`Unable to get mapping` for the image map), a mistyped or wrong-region image id (`image id ... does not exist`), bootstrap missing (`Has the environment been bootstrapped?`). | Read the first red line, or the CloudFormation console, stack SolarSystemStack, Events tab. Fix the cause. A failed **first** deploy leaves the stack in `ROLLBACK_COMPLETE`: delete it from `infra/` with `npx cdk destroy -c recorderRef=<tag> -c amiId=<ami-id>`, then delete the empty bucket and volume it left behind (section 12), then deploy again. A failed **later** deploy (`UPDATE_ROLLBACK_COMPLETE`) has put everything back as it was; just fix and deploy again. |
+| `cdk deploy` ends with `ROLLBACK_COMPLETE` or `UPDATE_ROLLBACK_COMPLETE` | The message names the resource and reason. Usual ones: wrong region (`Unable to get mapping` for the image map), a mistyped or wrong-region image id (`image id ... does not exist`), bootstrap missing (`Has the environment been bootstrapped?`). | Read the first red line, or the CloudFormation console, stack SolarSystemStack, Events tab. Fix the cause. A failed **first** deploy leaves the stack in `ROLLBACK_COMPLETE`: delete it from `infra/` with `npx cdk destroy -c recorderRef=<tag> -c amiId=<ami-id>`, then delete the empty bucket and volume it left behind (section 12), then deploy again. A failed **later** routine deploy (`UPDATE_ROLLBACK_COMPLETE`) has put the stack back as it was; fix and deploy again. **Exception:** after an image change you had detached the disk by hand, and the rollback does not reattach it: follow "If this deploy rolls back" in section 10. |
 | Server never appears in Session Manager (Check 2) | The server has not finished starting; or the agent cannot reach AWS; or the permissions miss something the account needs. | Wait 10 minutes. In the EC2 console check the instance is "Running" with "2/2 checks passed". Look at its boot log without a session: `aws ec2 get-console-output --region us-east-1 --instance-id <instance-id> --latest --output text`. Check Session Manager Preferences (Check 2). If still nothing, tell the agents: the role's agent permissions are hand-written and may miss an action. |
-| `cloud-init-output.log` stops before the update step, or `cloud-init status` says `error` | First-boot setup failed: the data disk did not appear within 10 minutes, a package install or the Node download failed, or the build failed. | Read the last 30 lines: `sudo tail -n 30 /var/log/cloud-init-output.log`. First-boot setup is written to be safe to run again. Find the saved copy with `sudo ls /var/lib/cloud/instance/scripts/` (expect one file, usually `part-001`), fix the cause (for a disk that was late, check `lsblk` shows it now), then re-run it: `sudo bash /var/lib/cloud/instance/scripts/part-001`. It ends with `active release: ...` when it works. If it keeps failing on a **first** deploy (nothing recorded yet), the clean way is to start over: from `infra/`, `npx cdk destroy -c recorderRef=<tag> -c amiId=<ami-id>`, delete the leftover empty bucket and volume (section 12), and deploy again. If the disk holds recorded data, do not destroy anything; tell the agents. |
-| Recorder restarts every 30 seconds (`activating (auto-restart)`) | Usually the key parameter is missing, misnamed or empty. | `sudo journalctl -u solarsystem-recorder -n 30 --no-pager`. `ParameterNotFound`: create it (section 3); the recorder starts by itself within 30 seconds. `AccessDeniedException`: the name differs from `/solarsystem/coingecko-api-key`. `the key parameter is empty`: store it again with `--overwrite`. `is not mounted` or `EACCES`: see Checks 4 and 5. |
+| `cloud-init-output.log` stops before the update step, or `cloud-init status` says `error` | First-boot setup failed: the data disk did not appear within 10 minutes, a package install or the Node download failed, or the build failed. | Read the last 30 lines: `sudo tail -n 30 /var/log/cloud-init-output.log`. First-boot setup is written to be safe to run again. Find the saved copy with `sudo ls /var/lib/cloud/instance/scripts/` (expect one file, usually `part-001`), fix the cause (for a disk that was late, check `lsblk` shows it now), then re-run it: `sudo bash /var/lib/cloud/instance/scripts/part-001`. If that folder is empty, the same script is in `/var/lib/cloud/instance/user-data.txt`. It ends with `active release: ...` when it works. Re-running also puts back the `solarsystem-update` command from the deploy-time version; if the server had been updated since, run `sudo solarsystem-update <running-tag>` afterwards. If the server is ever rebuilt by a deploy, use the running tag as `recorderRef` (section 10). If it keeps failing on a **first** deploy (nothing recorded yet), the clean way is to start over: from `infra/`, `npx cdk destroy -c recorderRef=<tag> -c amiId=<ami-id>`, delete the leftover empty bucket and volume (section 12), and deploy again. If the disk holds recorded data, do not destroy anything; tell the agents. |
+| Recorder restarts every 30 seconds (`activating (auto-restart)`) | Usually the key parameter is missing, misnamed or empty. | `sudo journalctl -u solarsystem-recorder -n 30 --no-pager`. `ParameterNotFound`: create it (section 3); the recorder starts by itself within 30 seconds. (A misnamed parameter also shows as `ParameterNotFound`.) `AccessDeniedException`: more likely the parameter was created with your own KMS key instead of the default one, or the stack was deployed with a different `keyParamName`; recreate it with the exact section 3 command. `the key parameter is empty`: store it again with `--overwrite`. `is not mounted` or `EACCES`: see Checks 4 and 5. |
 | Status shows `ACCESS REFUSED SINCE` or `RECORDING ENDED AT` | CoinGecko refuses the key. | Section 7. |
 | Disk filling (`df -h` over 70%) | The database grows with the universe; on `/`, old releases or logs. | Tell the agents with the `df -h` output and the database size from the status. Do not delete files under `/var/lib/solarsystem` by hand. |
 | Backup unit failed (`systemctl status solarsystem-backup.service` shows `failed`) | Upload refused, the database busy for over 30 seconds, or the disk full. | `sudo journalctl -u solarsystem-backup -n 50 --no-pager`. `AccessDenied`: the bucket name in `/etc/solarsystem/recorder.env` does not match the stack's bucket; tell the agents. Otherwise run it again with `sudo systemctl start solarsystem-backup.service`; if it fails twice, tell the agents. |
@@ -758,19 +787,32 @@ From now on use the new image id on every deploy. If the new server's first boot
 
 ## 12. Tear down
 
-Take a final backup first and, if you want to keep the history, fetch it to safe storage (section 9).
+Backups left in the bucket keep deleting themselves after a tear-down: within about four weeks of the last backup they are all gone. After that, the retained data volume, or a copy you fetched, is the only lasting history. So steps 1 and 2 are required.
 
-**On the Mac**, from `infra/`:
+1. **Take a final backup**, on the server: `sudo systemctl start solarsystem-backup.service`, and check it succeeded (Check 8).
+2. **Fetch it to your own storage**, on the Mac, as in section 9 ("Fetch one to the Mac"), and keep it somewhere other than this Mac's repository folder.
+3. **Stop everything and unmount the disk**, on the server, so it is not being written while AWS detaches it:
 
-```
-npx cdk destroy -c recorderRef=<tag> -c amiId=<ami-id>
-```
+   ```
+   cd /
+   sudo systemctl stop solarsystem-backup.timer solarsystem-backup.service solarsystem-recorder
+   sudo systemctl is-active solarsystem-recorder solarsystem-backup.service
+   sudo umount /var/lib/solarsystem
+   findmnt /var/lib/solarsystem
+   ```
 
-It asks `Are you sure you want to delete: SolarSystemStack (y/n)?`. Type `y`. It deletes the server, the network, the role and the permissions. Expect `SolarSystemStack: destroyed` after a few minutes.
+   `is-active` must print `inactive` (or `failed`) twice; `findmnt` must print nothing. Then type `exit`.
+4. **Destroy the stack**, on the Mac, from `infra/`:
+
+   ```
+   npx cdk destroy -c recorderRef=<tag> -c amiId=<ami-id>
+   ```
+
+   It asks `Are you sure you want to delete: SolarSystemStack (y/n)?`. Type `y`. It deletes the server, the network, the role and the permissions. Expect `SolarSystemStack: destroyed` after a few minutes.
 
 **Deliberately left behind**, so recorded history is never deleted by accident:
 
-- **The bucket** with all backups (versioned).
+- **The bucket**, whose backups expire on their own within about four weeks (see above).
 - **The 10 GB data volume** with the live database.
 
 They keep costing a little (about $0.80 a month for the volume, pennies for the bucket). The CDK bootstrap stack (`CDKToolkit`) also stays; it costs next to nothing.

@@ -18,7 +18,7 @@ if [ "$(uname -m)" != "aarch64" ]; then
   exit 1
 fi
 
-dnf install -y git sqlite gcc-c++ make python3 xz tar gzip xfsprogs util-linux
+dnf install -y git sqlite gcc-c++ make python3 xz tar gzip xfsprogs util-linux diffutils
 command -v aws >/dev/null || { echo "user-data: aws cli is missing" >&2; exit 1; }
 
 # --- service user -----------------------------------------------------------
