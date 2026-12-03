@@ -2,9 +2,9 @@ import Database from 'better-sqlite3';
 
 export type Db = Database.Database;
 
-const SCHEMA_VERSION = '2';
+const SCHEMA_VERSION = 2;
 
-/** Creates every table the recorder needs. Later tasks extend this function. */
+/** Creates every table the recorder needs. */
 function setupSchema(db: Db): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS api_calls (day TEXT PRIMARY KEY, calls INTEGER NOT NULL);
@@ -50,12 +50,24 @@ function setupSchema(db: Db): void {
   // A pools table created by an earlier build lacks this column; its rows stay NULL until really read.
   const poolColumns = db.prepare('SELECT name FROM pragma_table_info(?)').all('pools') as Array<{ name: string }>;
   if (!poolColumns.some((c) => c.name === 'liquidity_read_at')) db.exec('ALTER TABLE pools ADD COLUMN liquidity_read_at INTEGER');
-  db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)').run('schema_version', SCHEMA_VERSION);
 }
 
 export function openDb(path: string): Db {
   const db = new Database(path);
   db.pragma('journal_mode = WAL');
+  // Refuse a database written by a newer recorder before creating or altering anything in it.
+  db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
+  const row = db.prepare('SELECT value FROM meta WHERE key = ?').get('schema_version') as { value: string | null } | undefined;
+  const stored = row?.value == null ? NaN : Number(row.value);
+  if (Number.isFinite(stored) && stored > SCHEMA_VERSION) {
+    db.close();
+    throw new Error(`database schema ${stored} is newer than this recorder (${SCHEMA_VERSION})`);
+  }
   setupSchema(db);
+  // a missing or non-numeric stored value counts as older
+  if (!(stored >= SCHEMA_VERSION)) {
+    db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run('schema_version', String(SCHEMA_VERSION));
+  }
   return db;
 }
