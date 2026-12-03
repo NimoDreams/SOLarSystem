@@ -42,6 +42,26 @@ describe('cg client', () => {
     expect(h['accept']).toBe('application/json');
     expect(governor.usedToday()).toBe(1);
   });
+  it('never follows redirects and sets a request timeout', async () => {
+    const { cg, calls } = setup([res(200)]);
+    await cg.get('/x');
+    expect(calls[0]!.init!.redirect).toBe('error');
+    expect(calls[0]!.init!.signal).toBeInstanceOf(AbortSignal);
+  });
+  it('treats a timeout like a network error', async () => {
+    const t = new DOMException('The operation timed out', 'TimeoutError');
+    const { cg, sleeps, governor } = setup([t as unknown as Error, t as unknown as Error, res(200)]);
+    await expect(cg.get('/x')).resolves.toEqual({ ok: true });
+    expect(sleeps).toEqual([2000, 4000]);
+    expect(governor.usedToday()).toBe(3);
+  });
+  it('cancels the body of non-200 responses', async () => {
+    let cancelled = false;
+    const body = new ReadableStream({ cancel() { cancelled = true; } });
+    const { cg } = setup([new Response(body, { status: 401 })]);
+    await expect(cg.get('/x')).rejects.toBeInstanceOf(AccessEndedError);
+    expect(cancelled).toBe(true);
+  });
   it('retries 429 with 2s then 4s waits', async () => {
     const { cg, sleeps, governor } = setup([res(429), res(429), res(200)]);
     await expect(cg.get('/x')).resolves.toEqual({ ok: true });

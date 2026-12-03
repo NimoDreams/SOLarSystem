@@ -1,6 +1,7 @@
 import type { Governor } from './governor.js';
 
 const BASE_URL = 'https://pro-api.coingecko.com/api/v3';
+const REQUEST_TIMEOUT_MS = 30_000;
 const RETRY_WAITS_MS = [2000, 4000, 8000, 16000];
 
 export class AccessEndedError extends Error {}
@@ -38,10 +39,22 @@ export function createCgClient(o: {
         o.governor.record();
         let res: Response;
         try {
-          res = await doFetch(url, { headers: { 'x-cg-pro-api-key': o.apiKey, accept: 'application/json' } });
+          res = await doFetch(url, {
+            headers: { 'x-cg-pro-api-key': o.apiKey, accept: 'application/json' },
+            // never follow redirects: a custom header would be forwarded to another host
+            redirect: 'error',
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          });
         } catch (e) {
           lastFailure = `network error: ${redact(e instanceof Error ? e.message : String(e))}`;
           continue;
+        }
+        if (res.status !== 200) {
+          try {
+            await res.body?.cancel();
+          } catch {
+            // a failed cancel must never mask the real error
+          }
         }
         if (res.status === 401 || res.status === 403) {
           throw new AccessEndedError(`GET ${path} refused with HTTP ${res.status}: CoinGecko access has ended`);
