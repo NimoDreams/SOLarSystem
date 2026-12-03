@@ -1,9 +1,26 @@
 # SOLarSystem: design
 
-Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Nothing is built yet.
+Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Plan 1 (the recorder and its AWS home) is built; the rest is not. Where plan 1 differs from the approved text, the text below describes what was built, and the list that follows says what changed and why.
 Repository: NimoDreams/SOLarSystem (public). Entry for the CoinGecko "Long Tail" hackathon, deadline 15 Dec 2026 23:59 UTC.
 
 Items marked **(call)** were decided by the design author, not by the owner. They can be changed without reopening the rest.
+
+## Changes since approval (plan 1, 3 Dec 2026)
+
+No owner decision changed. These record how plan 1 implemented the design and what building it taught.
+
+- **Moon demotion is "low since", not "two consecutive active sweeps"** (5). Counting sweeps let one stale reading count twice; the rule now needs a fresh reading at least 20 minutes after the first low one.
+- **New rule `moonDemoteMinGapSec` (20 minutes)** in `shared/src/rules.ts` (5, 6a). It is what makes the second reading a real second look.
+- **A memecoin can be recorded before its stock is known** (5). It is held under a stand-in company and joined to the real one later without losing history, so no launch is missed while the company list catches up.
+- **Sweeps end on evidence, not on an empty-looking page** (8.1). A page the recorder cannot read makes the sweep incomplete, and an incomplete sweep zeroes nothing; one bad page once zeroed about 1,300 pools in review.
+- **Pools are zeroed only after two complete sweeps missed them** (8.1). One missed sweep is too weak a signal for a 20-day unattended run.
+- **Sweep intervals adapt to the universe** (8.1), as the design asked ("lengthen the sweep intervals rather than drop coverage"); the formulas are below.
+- **Failures back off; crashes count as failures** (8.1). A retry every 5 minutes with no backoff could burn the quota on a page that always fails.
+- **Every request has a 30 s timeout and never follows redirects** (8.1). A hang must not stall the loop, and a redirect would forward the key header to another host.
+- **Access refusal ends the recording only after an hour** (8.1). A single 401 or 403 could be a blip; the recorder now probes and resumes by itself.
+- **"Stock tokens on Solana" and "token details" jobs moved to plan 3** (8.1). They feed the panels and cards, which plan 3 builds.
+- **Infrastructure for plan 1 is the recorder's home only** (8.4). CloudFront, the public site, CloudWatch logs and the alarm moved to plan 2. Other changes from review: a pinned image id, hand-written agent permissions with no general parameter read, a versioned bucket, a fixed service user id, release directories with `solarsystem-update`. Cost is about $17-18 a month, not $10.
+- **A planet can have more than two issuer rings** (4, 5). Live data shows Nvidia with four Solana issuers. Open question for the sky's visual design (14).
 
 ## 1. Intent
 
@@ -64,6 +81,7 @@ Sources: `../probes/p5_stock_universe.py`, `../probes/p6_rwa_stocks.py` and thei
 - DEX ids seen: pump-fun 4,093, stonkfun 751, raydium 316, raydium-clmm 305, pumpswap 291, letsbonk-fun 246, meteora-damm-v2 127, raydium-launchlab 119, orca 89, meteora-dbc 66, meteora 26, others under 10.
 - `GET /rwas/list` returns 1,909 assets on all chains. `GET /rwas/{id}?tokens=true` gives each asset's tokens with `platforms.solana` (the mint) and `issuer_details`. 1,117 assets have a Solana mint (950 stocks, 166 ETFs, 1 commodity), as 1,432 tokens. 252 assets have two or more Solana tokens.
 - Issuers on Solana: xStocks 844, Ondo Finance 481, Backpack Securities 78, Securitize 9, PreStocks 8, nine others 12.
+- One company can have many issuers: Nvidia has four on Solana in live data (xStocks, Ondo Finance, Backpack Securities, Securitize). See the open question in section 14.
 - 44 of those tokens have a paired memecoin (42 xStocks, 2 Ondo). `CHADx` has 11 paired pools but is not in the RWA list.
 - `GET /rwas/markets?per_page=250&page=N` gives price, market cap and volume, aggregated across all chains. 359 of the Solana assets have no market cap there.
 - Per pool by address: OHLCV down to 1-second candles (1,000 per call), trades (30-day window, 300 a page). Token info gives holders, mint and freeze authority, launchpad details. Pool detail gives `locked_liquidity_percentage`.
@@ -73,6 +91,7 @@ Sources: `../probes/p5_stock_universe.py`, `../probes/p6_rwa_stocks.py` and thei
 These definitions are the product. Thresholds live in one config file.
 
 **Company.** One tokenized asset from the RWA list (stock, ETF or commodity) with at least one Solana mint. Identified by its CoinGecko RWA id. A company has one or more Solana tokens, each with an issuer. Quote tokens not in the RWA list (CHADx today) become a company with only the fields megafilter supplies, flagged `unlisted`.
+- As built: the same stand-in is used when a quote token is simply not known yet (the company list runs once a day). When the company list later maps that mint to a real company, the memecoin is joined to it: its observations and events move across, and only duplicates the join itself would create (a second launch event, a second star-to-planet event, a second memecoin row) are dropped. So a memecoin's stock can be unknown at first without losing any history. A stand-in is not counted as a planet.
 
 **Memecoin.** A base token with at least one pool quoted in a company's Solana token. Identified by mint. If a memecoin has pools against two companies, it is one memecoin per company.
 - Liquidity = `reserve_in_usd` of its deepest pool against that company **(call)**.
@@ -89,7 +108,8 @@ These definitions are the product. Thresholds live in one config file.
 | Dust | Not a moon, and 24h volume < $1 |
 | Faded | Dust whose `last_active_at` is more than 30 days ago |
 
-- To stop flicker, a moon is demoted only after its liquidity has been under $20,000 on two consecutive active sweeps **(call)**.
+- To stop flicker, a moon is demoted only on two separate readings under $20,000 **(call)**. As built, the rule is "low since": the first time a sweep (active or full) sees its liquidity under $20,000, the time is noted; it is demoted when a fresh reading of its deepest pool, taken at least 20 minutes after that (`moonDemoteMinGapSec`), is still under $20,000. A reading of $20,000 or more in between resets the clock, which starts again at the next drop. Partial calls (new launches, most active) never count as a reading. Between $20,000 and $25,000 a moon stays a moon.
+- Two known limits, accepted as rare: the confirming reading is of the memecoin's deepest pool at that moment, which can be a different pool from the one that dropped; and when a stand-in memecoin is joined to its company, its low-since clock carries over even if the joined pool was above $20,000 in between.
 - Faded memecoins are not drawn in the scene. They stay in the tables forever. A faded memecoin that trades again returns to the belt.
 
 **Planet.** A company with at least one memecoin ever recorded. It stays a planet even if all its memecoins have faded **(call)**.
@@ -98,7 +118,7 @@ These definitions are the product. Thresholds live in one config file.
 - **Direction = heat**, how unusual its activity is right now **(call on the formula)**. Activity `A = 24h memecoin volume + $1,000 × launches in 24h`. Norm `M` = the trailing seven-day daily average of A (the launch part is known from pool creation times from day one; the volume part uses the days recorded). `ratio = min(20, (A + 10,000) / (M + 10,000))`. `heat = log10(1 + A) × ratio`. Rank 1 faces the viewer on arrival. The $10,000 term stops a tiny planet from ranking first on a few hundred dollars.
 - **Surging** (the gold halo): ratio ≥ 3 and A ≥ $25,000 **(call)**.
 - The recorder publishes weight, heat, ratio and rank each minute. The browser applies rank changes on the slow beat in the visual direction (section 2.4).
-- Its issuers show as rings in the issuer colours, one per issuer.
+- Its issuers show as rings in the issuer colours, one per issuer. Live data has a company with four issuers (section 4), so a planet can have more than two rings; how the sky draws that is open (section 14).
 - The stock's own Solana price, liquidity and volume are shown in the panel and tables but no longer drive size. Use Solana on-chain figures for these, not the cross-chain RWA figure.
 
 **Star.** A company with no memecoin recorded. Tinted by issuer. Dimmer when CoinGecko has no market data for it. A star becomes a planet when its first memecoin is recorded; that is an event in the arrivals feed.
@@ -170,11 +190,12 @@ Layout and styling come from `docs/visual-direction.md`. Behaviour:
 
 Owner requirement: the decisions and constraints behind the app are shown to users, and that applies throughout, not on one page only.
 
-**One source of truth.** Every rule and threshold in section 5 lives in `shared/` as data: its value, a plain-language statement of the rule, and the reason for it. The recorder applies the rule from that data, and the interface prints its explanations from the same data. A threshold changed in config changes the explanation with it. No explanatory number is typed by hand into interface text. A test fails if a rule has no statement or no reason.
+**One source of truth.** Every rule and threshold in section 5 lives in `shared/` as data (as built: `shared/src/rules.ts`): its value, a plain-language statement of the rule, and the reason for it. The recorder applies the rule from that data, and the interface prints its explanations from the same data. A threshold changed in config changes the explanation with it. No explanatory number is typed by hand into interface text. A test fails if a rule has no statement or no reason.
+- As built, the rule text shown to users is generated from `shared/src/rules.ts`: each rule's `statement` quotes its current value and its `reason` says why. The demotion rule is three entries: `moonDemoteLiquidityUsd` ($20,000), `moonDemoteChecks` (2 readings) and the new `moonDemoteMinGapSec` (20 minutes between them, the clock restarting after a recovery).
 
 **A "How it works" page**, linked from every view. It contains:
 - What a planet, star, moon, asteroid, dust, faded token, belt, factory and constellation each are, with the exact rule and current threshold.
-- Why each rule is what it is. For example: why liquidity and not market cap decides a moon (market cap is missing on 98% of pools and FDV is misleading); why a moon is demoted only after two checks under $20,000 (to stop flicker); why dust fades after 30 days.
+- Why each rule is what it is. For example: why liquidity and not market cap decides a moon (market cap is missing on 98% of pools and FDV is misleading); why a moon is demoted only after two readings under $20,000 at least 20 minutes apart (to stop flicker); why dust fades after 30 days.
 - What sizes, positions, brightness, colours and pulses mean.
 - Where the data comes from: each CoinGecko endpoint used, what it supplies, and how often it is refreshed.
 - Known limits, stated plainly: data is up to a minute old; token details refresh every 6 or 24 hours and not for dust; the pool listing may omit pools; replay before the recorder's start date shows launches only; cross-chain market cap is not Solana-only; unlisted quote tokens have thinner data; constellations are hand-made tributes, not data.
@@ -219,10 +240,10 @@ docs/       this design, visual direction, runbook
 A single long-running process. Storage is one SQLite file (`better-sqlite3`) **(call)**.
 
 Tables (minimum):
-- `pools`: address, base mint, quote mint, dex, created_at, first_seen_at.
-- `memecoins`: mint, company id, name, symbol, origin dex, first_pool_created_at, last_active_at, current tier, tier_since.
+- `pools`: address, base mint, quote mint, dex, created_at, first_seen_at. As built also the latest liquidity, volume and price, `updated_at`, and `liquidity_read_at`: when a liquidity value was last actually read (written only when a row carries a liquidity). The demotion rule's "fresh reading" uses this, never `updated_at`, which also moves when a pool is zeroed.
+- `memecoins`: mint, company id, name, symbol, origin dex, first_pool_created_at, last_active_at, current tier, tier_since. As built also `low_liquidity_streak` and `last_check_sweep`, which despite its name holds the time of the first low reading, the start of "low since" (section 5).
 - `observations`: mint, company id, observed_at, liquidity, volume_h24, price, tier. A row is written only when a value changed by more than 1% or the tier changed.
-- `events`: time, kind (`launch`, `star_to_planet`, `promoted`, `demoted`, `faded`, `revived`), subject ids, the rule that fired and the values that triggered it (section 6a).
+- `events`: time, kind (`launch`, `star_to_planet`, `promoted`, `demoted`, `faded`, `revived`), subject ids, the rule that fired and the values that triggered it (section 6a). As built: `rule_id` and `detail_json`, the values at the time, written when the event happens.
 - `companies`, `company_tokens`: from the RWA endpoints, with issuer.
 - `token_details`: holders, authorities, locked liquidity, fetched_at.
 - `api_calls`: per-day counter.
@@ -236,13 +257,23 @@ Polling schedule, sized to just under 16,000 calls a day at today's universe siz
 | Active sweep | 30 min | megafilter volume-sorted until a page's volume falls under $1 | ~5,300 |
 | Full sweep | 12 h | megafilter newest-first until empty; union with the above | ~1,800 |
 | Stock markets | 15 min | `/rwas/markets`, all pages | ~800 |
-| Stock tokens on Solana | 15 min for planets, 6 h for stars | on-chain token data for the Solana mints, batched where the API allows | ~500 |
+| Stock tokens on Solana (plan 3) | 15 min for planets, 6 h for stars | on-chain token data for the Solana mints, batched where the API allows | ~500 |
 | Company list | 24 h | `/rwas/list`, then `/rwas/{id}?tokens=true` only for new or changed ids. Full refresh weekly | ~300 |
-| Token details | 6 h for moons, 24 h for asteroids (cap 1,000 a day) | token info and pool detail | ~1,200 |
+| Token details (plan 3) | 6 h for moons, 24 h for asteroids (cap 1,000 a day) | token info and pool detail | ~1,200 |
 
-- A budget governor counts calls. At a configurable daily cap (default 22,000) it suspends the lower rows first and never suspends "new launches". It logs when it does.
-- On 429 or a network error, back off and retry; never crash the loop.
-- If the key stops working (401 or 403) or the quota runs out, the recorder keeps publishing what it has with a `recording_ended_at` time in `meta.json`. The site then shows "Recording ended on <date>" in place of "LIVE", and everything recorded stays browsable and replayable **(call)**.
+- The last two rows, "stock tokens on Solana" and "token details", are deferred to plan 3, where the panels and cards that use them are built. Plan 1 runs the other six.
+- A budget governor counts calls. At a configurable daily cap (default 22,000) it suspends the lower rows first and never suspends "new launches". It logs when it does. As built, each job stops at a share of the cap: company list 75%, full sweep 85%, stock markets 90%, active sweep 95%, most active 100%; new launches never.
+- On 429, a 5xx or a network error, back off and retry (2, 4, 8, 16 s); never crash the loop. As built: every request times out after 30 s (counted as a network error); redirects are never followed, because the key header would go to another host; unread bodies are cancelled.
+- If the key stops working (401 or 403) or the quota runs out, the recorder keeps publishing what it has with a `recording_ended_at` time in `meta.json`. The site then shows "Recording ended on <date>" in place of "LIVE", and everything recorded stays browsable and replayable **(call)**. As built, one refusal does not end the recording: the recorder stops all jobs and probes with one call every 10 minutes; only after an hour of confirmed refusal does it set `recording_ended_at`; it then probes hourly and resumes by itself when a probe succeeds. A probe that fails for another reason (a timeout, a 500) changes nothing.
+
+How the jobs behave, as built:
+- **A sweep ends on evidence.** It is complete only on a page with no rows at all, or, for the active sweep, a page whose last row has a known 24h volume under $1 (a missing volume means keep going). A page without a data array, or with rows none of which can be read, makes the sweep incomplete. A stop, an error or the page cap also make it incomplete.
+- **Zeroing.** When an active sweep completes, pools it did not see have their volume set to zero only if nothing has refreshed them since the previous complete active sweep began, that is, after two complete sweeps missed them. An incomplete sweep zeroes nothing. The status shows incomplete sweeps in a row.
+- **Adaptive intervals.** Active sweep every max(30 min, pages × 86,400 s / (0.45 × cap)); full sweep every max(12 h, pages × 86,400 s / (0.12 × cap)), from the page count of the last complete sweep. So the sweeps keep to about 45% and 12% of the cap as the universe grows, and the log says when an interval lengthens.
+- **Failure backoff.** A failed job is retried after min(its interval, 300 s × 2^(failures − 1)); the count resets on success. The time of the last success is never moved by a failure.
+- **Crash backoff.** A job is marked as running while it runs; a mark still set when the process starts counts as one failure, so a crash loop cannot skip the backoff.
+- **Abortable shutdown.** SIGTERM aborts the running job between pages and inside waits and requests; it is retried on the next start and not counted as a run. The service's stop timeout is 300 s.
+- Each page is ingested with its own time, so readings within a long sweep are dated correctly.
 - The first run does a full sweep and the full company refresh (about 2,300 calls).
 - The whole-universe sweep grows with the launch rate. If the daily total would pass the cap, lengthen the sweep intervals rather than drop coverage.
 - Batched token endpoints and megafilter volume filters are not yet verified on this key. Verify first; fall back to one call per token on the slower cadence.
@@ -276,14 +307,26 @@ The browser never calls CoinGecko and never receives anything but these files an
 
 AWS CDK, one stack, parameterised by region and an optional domain.
 
+**As built for plan 1** (`infra/`, `docs/runbook.md`). Plan 1 builds only the recorder's home; CloudFront, the public site, logs to CloudWatch and the alarm moved to plan 2.
+- One private bucket: all public access blocked, encrypted, TLS only, versioned, kept if the stack is deleted. `backups/` objects expire after 14 days and earlier versions 14 days after that; `data/` never expires.
+- One `t4g.small` Amazon Linux 2023 instance in a public subnet, no NAT, security group with no inbound rules and outbound TCP 443 only, IMDSv2 required, no SSH key. The image id is pinned: the owner looks it up once and passes it at every deploy, so a new Amazon Linux release never replaces the instance by accident. The image mapping covers `us-east-1` only.
+- A separate 10 GB encrypted data volume, kept if the stack is deleted, found by its serial number and mounted by UUID with `nofail`.
+- The instance role has no managed policy. A hand-written copy of the Session Manager agent's actions replaces `AmazonSSMManagedInstanceCore`, which would also allow reading every parameter in the account. Beyond that: `ssm:GetParameter` on the one key parameter, `kms:Decrypt` only through SSM for that parameter, and `s3:PutObject` on `backups/*` and `data/*`. No S3 read, list or delete, so the instance cannot read or destroy old backups; versioning keeps overwritten ones.
+- The service user has the fixed uid and gid 2400, so a replacement instance owns the files on the retained volume.
+- Code lives in release directories, `/opt/solarsystem/releases/<ref>-<sha>`, root-owned and read-only to the service; `/opt/solarsystem/current` points to the active one. First boot and every later update use the same `solarsystem-update` command, which builds and checks a release before it stops the recorder, and can roll back. A deploy never changes the running code.
+- systemd runs the recorder with a stop timeout of 300 s and restarts it 30 s after any exit; a timer backs the database up daily at 03:00 UTC with SQLite's online backup. Logs stay in the journal, capped at 200 MB.
+- Cost about $17-18 a month: instance about $12.30, public IPv4 address $3.65, 18 GB of gp3 $1.44, the rest under $0.50.
+
+The full design, for plan 2 and later:
+
 - S3 bucket, private, reached only through CloudFront (origin access control). Two prefixes: site assets and `data/`.
 - CloudFront: HTTPS only, compression, a response-headers policy with a strict Content-Security-Policy, HSTS, `X-Content-Type-Options`, `Referrer-Policy` and frame denial.
 - EC2: one small ARM instance (`t4g.small`) in a public subnet with a security group that has **no inbound rules**. Shell access is through SSM Session Manager only; no SSH key exists. Outbound HTTPS only.
 - Instance role, least privilege: write to the bucket's `data/` prefix and a private backup prefix; read one SSM parameter; SSM agent permissions. Nothing else.
 - The API key is an SSM Parameter Store SecureString that the owner creates by hand. CDK refers to it by name and never contains its value.
-- The recorder runs under systemd as an unprivileged user, restarts on failure, and logs to CloudWatch without ever logging the key or request headers.
+- The recorder runs under systemd as an unprivileged user, restarts on failure, and logs to CloudWatch (plan 2; the journal until then) without ever logging the key or request headers.
 - The SQLite file is on an EBS volume and is copied to the private backup prefix nightly. It is the one thing that cannot be recreated.
-- A CloudWatch alarm fires if `meta.json` has not been written for 10 minutes.
+- A CloudWatch alarm fires if `meta.json` has not been written for 10 minutes (plan 2).
 - Optional: a Route 53 domain with an ACM certificate, enabled by one CDK parameter.
 - No ALB, no public API, no database server.
 
@@ -293,7 +336,7 @@ Deploys are run by the owner from `docs/runbook.md`: bootstrap, create the key p
 
 - `.gitignore` covers `.env` and variants before any other commit. A `.env.example` holds names only.
 - Secret scanning (gitleaks) runs as a pre-commit hook and in CI over the full history. CI fails on a finding.
-- The key is read from the environment locally and from SSM on the instance. It is never written to disk in the repo, logs, error messages, data files or the web bundle. A test asserts that no published file and no built asset contains the key value or the header name.
+- The key is read from the environment locally and from SSM on the instance. As built, the instance fetches it at each start into a shell variable and hands it to the recorder's environment only; it is never written to disk or passed on a command line, and the instance role can read no other parameter. It is never written to disk in the repo, logs, error messages, data files or the web bundle. A test asserts that no published file and no built asset contains the key value or the header name.
 - Everything from the API is untrusted text. Token names and symbols are attacker-controlled: render them as text only, never as HTML, and cap their length. Never build a link from API text other than a known address in a fixed URL pattern.
 - Images load only from an allow-list of CoinGecko image hosts, enforced by the CSP; anything else gets a placeholder.
 - Outbound links use `rel="noopener noreferrer"`.
@@ -374,6 +417,9 @@ Done means all of these are true:
 File and field names, the SQLite schema beyond the minimum, component structure, the exact position maths (within the rules of section 5), state management, test tooling, and the CDK construct layout.
 
 ## 14. Open items (owner)
+
+- The first deploy, following `docs/runbook.md`. None of the infrastructure has been run yet; the runbook lists which steps are unverified until then.
+- How the sky draws a planet with more than two issuer rings (Nvidia has four on Solana). The visual direction assumed at most two. To settle with the scene work (plan 4).
 
 - Review the builder's planet body colours and constellation shapes when they exist.
 - The historical memecoins to reconstruct, only if the 9 Dec fallback triggers.
