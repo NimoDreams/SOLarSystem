@@ -9,6 +9,42 @@ function setupSchema(db: Db): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS api_calls (day TEXT PRIMARY KEY, calls INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS companies (
+      id TEXT PRIMARY KEY, symbol TEXT, name TEXT, asset_type TEXT,
+      unlisted INTEGER NOT NULL DEFAULT 0, has_solana INTEGER NOT NULL DEFAULT 0,
+      price_usd REAL, market_cap_usd REAL, volume_usd REAL,
+      markets_updated_at INTEGER, tokens_fetched_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS company_tokens (
+      mint TEXT PRIMARY KEY, company_id TEXT NOT NULL, token_id TEXT, symbol TEXT,
+      issuer_id TEXT, issuer_name TEXT
+    );
+    CREATE TABLE IF NOT EXISTS pools (
+      address TEXT PRIMARY KEY, base_mint TEXT NOT NULL, quote_mint TEXT NOT NULL, dex TEXT,
+      created_at INTEGER, first_seen_at INTEGER NOT NULL,
+      liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL, updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS pools_base_quote ON pools (base_mint, quote_mint);
+    CREATE TABLE IF NOT EXISTS memecoins (
+      mint TEXT NOT NULL, company_id TEXT NOT NULL, name TEXT, symbol TEXT, origin_dex TEXT,
+      first_pool_created_at INTEGER, last_active_at INTEGER,
+      liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL,
+      tier TEXT NOT NULL, tier_since INTEGER NOT NULL, low_liquidity_streak INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (mint, company_id)
+    );
+    CREATE INDEX IF NOT EXISTS memecoins_company ON memecoins (company_id);
+    CREATE INDEX IF NOT EXISTS memecoins_tier ON memecoins (tier);
+    CREATE TABLE IF NOT EXISTS observations (
+      mint TEXT NOT NULL, company_id TEXT NOT NULL, observed_at INTEGER NOT NULL,
+      liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL, tier TEXT NOT NULL,
+      reconstructed INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS observations_series ON observations (company_id, mint, observed_at);
+    CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, mint TEXT NOT NULL,
+      company_id TEXT NOT NULL, rule_id TEXT, detail_json TEXT
+    );
+    CREATE INDEX IF NOT EXISTS events_memecoin ON events (company_id, mint, kind);
   `);
   db.prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)').run('schema_version', SCHEMA_VERSION);
 }
