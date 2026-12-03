@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDb, type Db } from '../src/db.js';
 import { finishSweep, ingestPools, relinkUnlisted } from '../src/ingest.js';
+import { relinkPending } from '../src/relink.js';
 import type { PoolRow } from '../src/megafilter.js';
 
 const T = Date.parse('2026-12-04T10:00:00Z') / 1000;
@@ -301,6 +302,31 @@ describe('ingestPools', () => {
   });
 });
 
+const obs = (db: Db, company: string) =>
+  (db.prepare('select count(*) n from observations where company_id = ?').get(company) as { n: number }).n;
+const mapQ1x = (db: Db) =>
+  db.prepare("insert into company_tokens (mint, company_id, token_id, symbol) values ('Q1', 'tesla', 'tid', 'TSLAx')").run();
+
+describe('ingest performance with every quote mapped', () => {
+  it('ingests 5,000 pools in 250 calls of 20 in under 5 seconds with company_tokens mapped', () => {
+    const db = openDb(':memory:');
+    const ins = db.prepare("insert into company_tokens (mint, company_id, token_id, symbol) values (?, ?, 't', 'X')");
+    for (let q = 0; q < 60; q++) ins.run(`Q${q}`, `co${q % 20}`);
+    const t0 = performance.now();
+    for (let c = 0; c < 250; c++) {
+      const rows: PoolRow[] = [];
+      for (let i = 0; i < 20; i++) {
+        const n = c * 20 + i;
+        rows.push(pool({ address: `P${n}`, baseMint: `M${n % 4000}`, quoteMint: `Q${n % 60}`, liquidityUsd: 1000 + n, createdAt: T - n }));
+      }
+      ingestPools(db, rows, { now: T, sweep: 'partial' });
+    }
+    expect(performance.now() - t0).toBeLessThan(5000);
+    expect(count(db, 'pools')).toBe(5000);
+    expect(count(db, 'companies')).toBe(0);
+  });
+});
+
 describe('relinkUnlisted', () => {
   const seed = (db: Db) => {
     ingestPools(db, [pool()], { now: T, sweep: 'partial' });
@@ -313,14 +339,14 @@ describe('relinkUnlisted', () => {
     db.prepare("insert into company_tokens (mint, company_id, token_id, symbol) values ('Q1', 'tesla', 'tid', 'TSLAx')").run();
     const evBefore = events(db).length;
     const obsBefore = count(db, 'observations');
-    expect(relinkUnlisted(db)).toBe(1);
+    expect(relinkUnlisted(db, T + 10)).toBe(1);
     expect(memecoin(db, 'M1').company_id).toBe('tesla');
     expect(db.prepare("select count(*) n from companies where id='unlisted:Q1'").get()).toEqual({ n: 0 });
     expect(events(db)).toHaveLength(evBefore);
     expect(events(db).every((e) => e.company_id === 'tesla')).toBe(true);
     expect(count(db, 'observations')).toBe(obsBefore);
     expect(db.prepare("select count(*) n from observations where company_id='tesla'").get()).toEqual({ n: obsBefore });
-    expect(relinkUnlisted(db)).toBe(0);
+    expect(relinkUnlisted(db, T + 99)).toBe(0);
     // later ingestion finds it under the real company and writes no launch
     const r = ingestPools(db, [pool()], { now: T + 100, sweep: 'partial' });
     expect(r.newMemecoins).toBe(0);
@@ -335,8 +361,6 @@ describe('relinkUnlisted', () => {
       .run(mint, company, firstCreated, lastActive);
   const mapQ1 = (db: Db) =>
     db.prepare("insert into company_tokens (mint, company_id, token_id, symbol) values ('Q1', 'tesla', 'tid', 'TSLAx')").run();
-  const obs = (db: Db, company: string) =>
-    (db.prepare('select count(*) n from observations where company_id = ?').get(company) as { n: number }).n;
 
   it('merges on a conflict: keeps both histories, the earliest launch and star, and the real row state', () => {
     const db = openDb(':memory:');
@@ -380,7 +404,7 @@ describe('relinkUnlisted', () => {
     expect(ev.filter((e) => e.kind === 'star_to_planet')).toHaveLength(1);
     expect(ev.filter((e) => e.kind === 'promoted')).toHaveLength(1);
     expect(obs(db, 'tesla')).toBeGreaterThanOrEqual(obsBefore);
-    expect(relinkUnlisted(db)).toBe(0);
+    expect(relinkUnlisted(db, T + 99)).toBe(0);
   });
 
   it('does not create a duplicate memecoin when finishSweep runs before relinkUnlisted', () => {
@@ -433,6 +457,105 @@ describe('relinkUnlisted', () => {
     const stars = events(db).filter((e) => e.kind === 'star_to_planet');
     expect(stars.map((e) => [e.company_id, e.at])).toEqual([['tesla', T - 9000]]);
     expect(events(db).filter((e) => e.kind === 'launch' && e.mint === 'M1')).toHaveLength(1);
+  });
+});
+
+describe('pending relink at the start of a call', () => {
+  const mapBoth = (db: Db) => {
+    const ins = db.prepare("insert into company_tokens (mint, company_id, token_id, symbol) values (?, 'tesla', 't', 'X')");
+    ins.run('Q1');
+    ins.run('Q2');
+  };
+  const setup = () => {
+    const db = openDb(':memory:');
+    ingestPools(db, [pool({ address: 'A', quoteMint: 'Q1', liquidityUsd: 3000, volume24hUsd: 10 })], { now: T, sweep: 'partial' });
+    ingestPools(db, [pool({ address: 'A', quoteMint: 'Q1', liquidityUsd: 26000, volume24hUsd: 10 })], { now: T + 5, sweep: 'partial' });
+    mapBoth(db);
+    return db;
+  };
+  const history = (db: Db, obsBefore: number) => {
+    expect(count(db, 'memecoins')).toBe(1);
+    expect(memecoin(db, 'M1')).toMatchObject({ company_id: 'tesla', tier: 'moon', tier_since: T + 5, name: 'Meme Coin' });
+    const ev = events(db);
+    expect(ev.filter((e) => e.kind === 'launch').map((e) => e.at)).toEqual([T - 600]);
+    expect(ev.filter((e) => e.kind === 'star_to_planet')).toHaveLength(1);
+    expect(ev.filter((e) => e.kind === 'promoted').map((e) => e.at)).toEqual([T + 5]);
+    expect(ev.every((e) => e.company_id === 'tesla')).toBe(true);
+    expect(db.prepare("select count(*) n from companies where id like 'unlisted:%'").get()).toEqual({ n: 0 });
+    expect(obs(db, 'tesla')).toBeGreaterThanOrEqual(obsBefore);
+  };
+
+  it('relinks every mapped stand-in, not just the incoming row quote (probe: Q1 history, Q2 arrives)', () => {
+    const db = setup();
+    const before = obs(db, 'unlisted:Q1');
+    ingestPools(db, [pool({ address: 'B', quoteMint: 'Q2', liquidityUsd: 9000, volume24hUsd: 20 })], { now: T + 10, sweep: 'partial' });
+    history(db, before);
+    expect(memecoin(db, 'M1')).toMatchObject({ liquidity_usd: 26000, volume_24h_usd: 30 });
+  });
+
+  it('relinks at the start of finishSweep with the same guarantees', () => {
+    const db = setup();
+    const before = obs(db, 'unlisted:Q1');
+    finishSweep(db, { now: T + 10, sweep: 'full', seen: new Set(), sweepStartedAt: T + 8, complete: true });
+    history(db, before);
+    expect(memecoin(db, 'M1')).toMatchObject({ liquidity_usd: 26000, volume_24h_usd: 10 });
+  });
+
+  it('writes at most one tier-change event for a memecoin that is relinked and refreshed in one call', () => {
+    const db = openDb(':memory:');
+    ingestPools(db, [pool({ liquidityUsd: 26000, volume24hUsd: 0 })], { now: T, sweep: 'partial' });
+    mapBoth(db);
+    const before = count(db, 'events');
+    // fresh data demotes nothing in one check, but drops volume into activity: still one decision for the call
+    ingestPools(db, [pool({ liquidityUsd: 26000, volume24hUsd: 40 })], { now: T + 10, sweep: 'partial' });
+    const added = events(db).slice(before);
+    expect(added.length).toBeLessThanOrEqual(1);
+    expect(memecoin(db, 'M1').company_id).toBe('tesla');
+  });
+
+  it('relinkUnlisted twice: the second call returns 0 and writes nothing', () => {
+    const db = setup();
+    expect(relinkUnlisted(db, T + 10)).toBe(1);
+    const e = count(db, 'events');
+    const o = count(db, 'observations');
+    expect(relinkUnlisted(db, T + 11)).toBe(0);
+    expect(count(db, 'events')).toBe(e);
+    expect(count(db, 'observations')).toBe(o);
+  });
+
+  it('merges fields by the rules: earlier tier_since for equal tiers, streak and check from the later-checked row, NULL takes the other side', () => {
+    const db = openDb(':memory:');
+    const put = db.prepare(
+      "insert into memecoins (mint, company_id, name, symbol, origin_dex, first_pool_created_at, last_active_at, liquidity_usd, volume_24h_usd, price_usd, tier, tier_since, low_liquidity_streak, last_check_sweep) values ('M1',?,'n','s','d',?,?,1,1,1,?,?,?,?)",
+    );
+    db.prepare("insert into companies (id, unlisted) values ('unlisted:Q1', 1)").run();
+    put.run('unlisted:Q1', null, 500, 'moon', 100, 1, 900);
+    put.run('tesla', 50, null, 'moon', 300, 0, 400);
+    mapQ1x(db);
+    relinkPending(db);
+    expect(memecoin(db, 'M1')).toMatchObject({
+      company_id: 'tesla',
+      first_pool_created_at: 50,
+      last_active_at: 500,
+      tier: 'moon',
+      tier_since: 100,
+      low_liquidity_streak: 1,
+      last_check_sweep: 900,
+    });
+    expect(count(db, 'memecoins')).toBe(1);
+  });
+
+  it('with different tiers takes tier and tier_since together from the row with the later tier_since', () => {
+    const db = openDb(':memory:');
+    const put = db.prepare(
+      "insert into memecoins (mint, company_id, name, symbol, origin_dex, first_pool_created_at, last_active_at, liquidity_usd, volume_24h_usd, price_usd, tier, tier_since, low_liquidity_streak, last_check_sweep) values ('M1',?,'n','s','d',1,1,1,1,1,?,?,0,NULL)",
+    );
+    db.prepare("insert into companies (id, unlisted) values ('unlisted:Q1', 1)").run();
+    put.run('unlisted:Q1', 'moon', 700);
+    put.run('tesla', 'dust', 300);
+    mapQ1x(db);
+    relinkPending(db);
+    expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', tier_since: 700 });
   });
 });
 

@@ -1,6 +1,7 @@
 import { RULES, decideTier, type Tier } from '@solarsystem/shared';
 import type { Db } from './db.js';
 import type { PoolRow } from './megafilter.js';
+import { relinkPending } from './relink.js';
 
 export type SweepKind = 'partial' | 'active' | 'full';
 export interface IngestResult {
@@ -88,31 +89,6 @@ function prepareAll(db: Db) {
     ),
     zeroVolume: db.prepare('UPDATE pools SET volume_24h_usd = 0, updated_at = ? WHERE address = ?'),
     idleDust: db.prepare("SELECT mint, company_id FROM memecoins WHERE tier = 'dust' AND last_active_at < ?"),
-    unlistedCompanies: db.prepare(
-      `SELECT c.id AS unlisted_id, ct.company_id AS real_id FROM companies c
-       JOIN company_tokens ct ON ct.mint = substr(c.id, ?) WHERE substr(c.id, 1, ?) = ?`,
-    ),
-    unlistedCompany: db.prepare('SELECT 1 FROM companies WHERE id = ?'),
-    memecoinsOf: db.prepare('SELECT mint FROM memecoins WHERE company_id = ?'),
-    mergeMemecoin: db.prepare(
-      `UPDATE memecoins SET
-         first_pool_created_at = CASE WHEN ? < COALESCE(first_pool_created_at, ?) THEN ? ELSE first_pool_created_at END,
-         last_active_at = CASE WHEN ? > COALESCE(last_active_at, ?) THEN ? ELSE last_active_at END
-       WHERE mint = ? AND company_id = ?`,
-    ),
-    moveMemecoin: db.prepare('UPDATE memecoins SET company_id = ? WHERE mint = ? AND company_id = ?'),
-    moveObservations: db.prepare('UPDATE observations SET company_id = ? WHERE mint = ? AND company_id = ?'),
-    moveEvents: db.prepare('UPDATE events SET company_id = ? WHERE mint = ? AND company_id = ?'),
-    dropMemecoin: db.prepare('DELETE FROM memecoins WHERE mint = ? AND company_id = ?'),
-    dropLaunchDuplicates: db.prepare(
-      `DELETE FROM events WHERE kind = 'launch' AND mint = ? AND company_id = ? AND id NOT IN
-         (SELECT id FROM events WHERE kind = 'launch' AND mint = ? AND company_id = ? ORDER BY at, id LIMIT 1)`,
-    ),
-    dropStarDuplicates: db.prepare(
-      `DELETE FROM events WHERE kind = 'star_to_planet' AND company_id = ? AND id NOT IN
-         (SELECT id FROM events WHERE kind = 'star_to_planet' AND company_id = ? ORDER BY at, id LIMIT 1)`,
-    ),
-    dropCompany: db.prepare('DELETE FROM companies WHERE id = ?'),
   };
 }
 type Stmts = ReturnType<typeof prepareAll>;
@@ -124,14 +100,9 @@ function stmts(db: Db): Stmts {
   return s;
 }
 
-function companyIdFor(s: Stmts, row: PoolRow, now: number): string {
+function companyIdFor(s: Stmts, row: PoolRow): string {
   const found = s.companyOf.get(row.quoteMint) as { company_id: string } | undefined;
-  if (found) {
-    // The token is known now: fold any unlisted stand-in into the real company before anything resolves to it.
-    const unlistedId = UNLISTED + row.quoteMint;
-    if (s.unlistedCompany.get(unlistedId)) relinkCompany(s, unlistedId, found.company_id, now);
-    return found.company_id;
-  }
+  if (found) return found.company_id;
   const id = UNLISTED + row.quoteMint;
   s.insertCompany.run(id, row.quoteSymbol, row.quoteSymbol);
   return id;
@@ -142,6 +113,15 @@ function moved(was: number | null, now: number): boolean {
   if (w === 0) return now !== 0;
   return Math.abs(now - w) > OBSERVATION_MOVE * Math.abs(w);
 }
+
+interface Group {
+  mint: string;
+  companyId: string;
+  hints: Hint[];
+  /** False when the memecoin is only here because of a relink: no demotion check is counted for it. */
+  counted: boolean;
+}
+const groupKey = (companyId: string, mint: string) => `${companyId}\u0000${mint}`;
 
 interface Hint {
   name: string;
@@ -240,32 +220,6 @@ function recompute(
   return { created: !stored, events };
 }
 
-function relinkMemecoin(s: Stmts, mint: string, from: string, to: string, now: number): void {
-  const mine = s.memecoin.get(mint, from) as MemecoinStored | undefined;
-  const theirs = s.memecoin.get(mint, to) as MemecoinStored | undefined;
-  if (theirs && mine) {
-    // Keep the real row's tier state; take the earlier start and the later activity.
-    const first = mine.first_pool_created_at ?? theirs.first_pool_created_at ?? now;
-    const active = mine.last_active_at ?? 0;
-    s.mergeMemecoin.run(first, first, first, active, active, active, mint, to);
-    s.dropMemecoin.run(mint, from);
-  } else if (mine) {
-    s.moveMemecoin.run(to, mint, from);
-  }
-  s.moveObservations.run(to, mint, from);
-  s.moveEvents.run(to, mint, from);
-  s.dropLaunchDuplicates.run(mint, to, mint, to);
-  s.dropStarDuplicates.run(to, to);
-  recompute(s, mint, to, now, null, []);
-}
-
-function relinkCompany(s: Stmts, unlistedId: string, realId: string, now: number): number {
-  const mints = (s.memecoinsOf.all(unlistedId) as Array<{ mint: string }>).map((m) => m.mint);
-  for (const mint of mints) relinkMemecoin(s, mint, unlistedId, realId, now);
-  s.dropCompany.run(unlistedId);
-  return mints.length;
-}
-
 function requireSweepStart(sweep: SweepKind, at: number | undefined): number | null {
   if (sweep === 'partial') return null;
   if (typeof at !== 'number' || !Number.isFinite(at)) {
@@ -283,9 +237,11 @@ export function ingestPools(
   const s = stmts(db);
   return db.transaction((): IngestResult => {
     const out: IngestResult = { newPools: 0, newMemecoins: 0, events: 0 };
-    const groups = new Map<string, { mint: string; companyId: string; hints: Hint[] }>();
+    // First: fold known tokens' unlisted stand-ins into their companies, before anything resolves a company.
+    const groups = new Map<string, Group>();
+    for (const r of relinkPending(db)) groups.set(groupKey(r.companyId, r.mint), { ...r, hints: [], counted: false });
     for (const row of rows) {
-      const companyId = companyIdFor(s, row, o.now);
+      const companyId = companyIdFor(s, row);
       if (s.poolExists.get(row.address)) {
         s.updatePool.run(row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, row.address);
       } else {
@@ -295,13 +251,14 @@ export function ingestPools(
         );
         out.newPools++;
       }
-      const key = `${companyId}\u0000${row.baseMint}`;
+      const key = groupKey(companyId, row.baseMint);
       let g = groups.get(key);
-      if (!g) groups.set(key, (g = { mint: row.baseMint, companyId, hints: [] }));
+      if (!g) groups.set(key, (g = { mint: row.baseMint, companyId, hints: [], counted: true }));
+      g.counted = true;
       g.hints.push({ name: row.baseName, symbol: row.baseSymbol, poolAddress: row.address });
     }
     for (const g of groups.values()) {
-      const r = recompute(s, g.mint, g.companyId, o.now, sweepId, g.hints);
+      const r = recompute(s, g.mint, g.companyId, o.now, g.counted ? sweepId : null, g.hints);
       if (r.created) out.newMemecoins++;
       out.events += r.events;
     }
@@ -317,9 +274,9 @@ export function finishSweep(
   const s = stmts(db);
   return db.transaction((): IngestResult => {
     const out: IngestResult = { newPools: 0, newMemecoins: 0, events: 0 };
-    relinkAll(s, o.now);
-    const touched = new Map<string, { mint: string; companyId: string }>();
-    const add = (mint: string, companyId: string) => touched.set(`${companyId}\u0000${mint}`, { mint, companyId });
+    const touched = new Map<string, { mint: string; companyId: string; counted: boolean }>();
+    const add = (mint: string, companyId: string) => touched.set(groupKey(companyId, mint), { mint, companyId, counted: true });
+    for (const r of relinkPending(db)) touched.set(groupKey(r.companyId, r.mint), { ...r, counted: false });
 
     // Only a complete active sweep proves a pool fell off the list, and only pools nobody refreshed since it began.
     if (o.sweep === 'active' && o.complete) {
@@ -338,27 +295,20 @@ export function finishSweep(
     const cutoff = o.now - RULES.fadeAfterDays.value * DAY;
     for (const d of s.idleDust.all(cutoff) as Array<{ mint: string; company_id: string }>) add(d.mint, d.company_id);
 
-    for (const t of touched.values()) out.events += recompute(s, t.mint, t.companyId, o.now, sweepId, []).events;
+    for (const t of touched.values()) out.events += recompute(s, t.mint, t.companyId, o.now, t.counted ? sweepId : null, []).events;
     return out;
   })();
 }
 
-function relinkAll(s: Stmts, now: number): number {
-  const rows = s.unlistedCompanies.all(UNLISTED.length + 1, UNLISTED.length, UNLISTED) as Array<{
-    unlisted_id: string;
-    real_id: string;
-  }>;
-  let n = 0;
-  for (const r of rows) n += relinkCompany(s, r.unlisted_id, r.real_id, now);
-  return n;
-}
-
 /**
- * Moves memecoins from `unlisted:<mint>` to the real company once the token is known, merging with any
- * row already there. History is kept; only duplicate launch and star_to_planet events are dropped.
- * Returns the number of memecoins relinked.
+ * Public entry for the company-refresh job: folds unlisted stand-ins whose token is now known into their
+ * company and recomputes the affected memecoins (no demotion check counted). Returns how many were relinked.
  */
-export function relinkUnlisted(db: Db, now: number = Math.floor(Date.now() / 1000)): number {
+export function relinkUnlisted(db: Db, now: number): number {
   const s = stmts(db);
-  return db.transaction(() => relinkAll(s, now))();
+  return db.transaction((): number => {
+    const moved = relinkPending(db);
+    for (const r of moved) recompute(s, r.mint, r.companyId, now, null, []);
+    return moved.length;
+  })();
 }
