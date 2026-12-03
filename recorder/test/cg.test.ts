@@ -156,7 +156,7 @@ describe('cg client', () => {
     it('rejects with AbortedError after a retry sleep without sending another request', async () => {
       const ac = new AbortController();
       const t = withSignal([res(500), res(200)], ac, () => ac.abort());
-      const err = await t.cg.get('/x').catch((e) => e);
+      const err = (await t.cg.get('/x').catch((e: unknown) => e)) as Error;
       expect(err).toBeInstanceOf(AbortedError);
       expect(String(err.message)).not.toContain(KEY);
       expect(t.calls()).toBe(1);
