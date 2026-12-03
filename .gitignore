@@ -5,3 +5,16 @@
 
 # OS / editor
 .DS_Store
+
+# Build / deps
+node_modules/
+dist/
+data/
+*.db
+*.db-*
+cdk.out/
+cdk.context.json
+coverage/
+
+# Local build scratch (never commit)
+.superpowers/

@@ -1,0 +1,14 @@
+title = "SOLarSystem gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "coingecko-api-key"
+description = "CoinGecko API key"
+regex = '''\bCG-[A-Za-z0-9]{12,}\b'''
+keywords = ["cg-"]
+
+[allowlist]
+description = "Fake example values inside documentation"
+paths = ['''docs/superpowers/plans/.*\.md''']
