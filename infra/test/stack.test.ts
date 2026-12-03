@@ -118,6 +118,13 @@ describe('instance', () => {
       .join('');
     expect(Buffer.byteLength(text)).toBeLessThan(16 * 1024);
   });
+  it('assembled user data stays under 15,000 bytes, leaving headroom below the 16 KB limit', () => {
+    // Tokens (bucket name, volume id, region) are filled with the longest value they can take.
+    const text = (JSON.parse(userDataText(t)) as Json)['Fn::Base64']['Fn::Join'][1]
+      .map((x: unknown) => (typeof x === 'string' ? x : 'x'.repeat(63)))
+      .join('');
+    expect(Buffer.byteLength(text)).toBeLessThan(15000);
+  });
 });
 
 describe('data volume', () => {
@@ -365,19 +372,187 @@ describe('scripts', () => {
     expect(s).not.toContain('SOLARSYSTEM_UPDATE_EOF');
     // Order within the main flow: validate, clone, build, then switch (which stops the service).
     const validate = s.indexOf('validate_ref "$ref" || die');
-    const clone = s.indexOf('git clone');
+    const clone = s.indexOf('clone --quiet');
     const build = s.indexOf('npm ci');
-    const flow = s.indexOf('switch_to "$target"\nprune');
+    const flow = s.indexOf('switch_to "$target" "$SRC"\nprune');
+    expect(validate).toBeGreaterThan(-1);
     expect(validate).toBeLessThan(clone);
     expect(clone).toBeLessThan(build);
     expect(build).toBeLessThan(flow);
     // The service is stopped only inside switch_to, which the main flow calls after the build.
-    expect(s.match(/systemctl stop/g)).toHaveLength(1);
-    expect(s.indexOf('systemctl stop')).toBeLessThan(build);
-    expect(s.indexOf('systemctl stop')).toBeGreaterThan(s.indexOf('switch_to() {'));
+    expect(s.match(/systemctl stop solarsystem-recorder/g)).toHaveLength(1);
+    expect(s.indexOf('systemctl stop solarsystem-recorder')).toBeLessThan(build);
+    expect(s.indexOf('systemctl stop solarsystem-recorder')).toBeGreaterThan(s.indexOf('switch_to() {'));
     expect(s.indexOf('switch_to() {') + s.slice(s.indexOf('switch_to() {')).indexOf('}\n')).toBeLessThan(build);
     expect(s).toContain('--workspace shared --workspace recorder');
-    expect(s).toContain('npm_config_cache="$HOME_DIR/.npm"');
     expect(s).toContain('KEEP=3');
+  });
+});
+
+describe('update script hardening', () => {
+  const s = script('update-recorder.sh');
+  const fn = (name: string): string => {
+    const start = s.indexOf(`${name}() {`);
+    expect(start).toBeGreaterThan(-1);
+    return s.slice(start, s.indexOf('\n}\n', start) + 2);
+  };
+  const main = s.slice(s.indexOf('ref="${1:-}"'));
+  const runCmd = s.slice(s.indexOf('systemd-run'), s.indexOf('\n', s.indexOf("npm run build --workspace")));
+  const SCRIPT_FILES = [
+    'infra/lib/recorder-start.sh', 'infra/lib/backup.sh', 'infra/lib/update-recorder.sh', 'infra/lib/solarsystem-status.sh',
+    'infra/lib/systemd/solarsystem-recorder.service', 'infra/lib/systemd/solarsystem-backup.service',
+    'infra/lib/systemd/solarsystem-backup.timer',
+  ];
+
+  it('is strict and quiet', () => {
+    expect(s.startsWith('#!/bin/bash\n')).toBe(true);
+    expect(s).toContain('set -euo pipefail');
+    expect(s).not.toMatch(/set\s+-[a-z]*x/);
+  });
+
+  it('A1: lists every script and unit file a release must contain, plus the recorder build', () => {
+    const list = s.slice(s.indexOf('SCRIPTS=('), s.indexOf(')', s.indexOf('SCRIPTS=(')));
+    for (const f of SCRIPT_FILES) expect(list).toContain(f);
+    expect(fn('check_release')).toContain('recorder/dist/main.js');
+    expect(fn('check_release')).toContain('"${SCRIPTS[@]}"');
+  });
+  it('A1: every file install_units installs is one the release check requires', () => {
+    const installed = [...fn('install_units').matchAll(/"\$src"\/(\S+)/g)].map((m) => m[1]!);
+    expect(installed.length).toBeGreaterThanOrEqual(5);
+    for (const f of installed) expect(SCRIPT_FILES).toContain(f);
+  });
+  it('A1: a missing file fails with its name, and install_units never skips silently', () => {
+    expect(fn('check_files')).toMatch(/die "[^\n]*missing \$f/);
+    expect(fn('install_units')).not.toContain('return 0');
+  });
+  it('A1: the release is checked before the recorder is stopped', () => {
+    const sw = fn('switch_to');
+    expect(sw.indexOf('check_release')).toBeGreaterThan(-1);
+    expect(sw.indexOf('check_release')).toBeLessThan(sw.indexOf('systemctl stop'));
+  });
+
+  it('A2: the previous release is found with readlink -e, never readlink -f', () => {
+    expect(s).not.toMatch(/readlink -f/);
+    expect(fn('switch_to')).toContain('readlink -e "$CURRENT"');
+  });
+  it('A2: the rollback hint is printed before the stop and again after the start', () => {
+    const sw = fn('switch_to');
+    expect(fn('rollback_hint')).toContain('roll back with');
+    expect(sw.match(/rollback_hint/g)).toHaveLength(2);
+    expect(sw.indexOf('rollback_hint')).toBeLessThan(sw.indexOf('systemctl stop'));
+    expect(sw.lastIndexOf('rollback_hint')).toBeGreaterThan(sw.indexOf('systemctl start solarsystem-recorder'));
+  });
+
+  it('A3: prune never removes the active release nor the printed rollback target', () => {
+    const p = fn('prune');
+    expect(p).toContain('readlink -e "$CURRENT"');
+    expect(p).toMatch(/"\$dir" != "\$active"/);
+    expect(p).toMatch(/"\$dir" != "\$PREVIOUS"/);
+  });
+  it('A3: a rollback or a re-used release counts as recently used', () => {
+    const rb = s.slice(s.indexOf('if [ "${1:-}" = "--rollback" ]'));
+    expect(rb.indexOf('touch')).toBeGreaterThan(-1);
+    expect(rb.indexOf('touch')).toBeLessThan(rb.indexOf('switch_to'));
+  });
+
+  it('A4: --rollback rejects dot names and anything that is not a built direct child of the releases directory', () => {
+    const rd = fn('release_dir');
+    const pattern = /\[\[ "\$1" =~ (\S+) \]\]/.exec(rd)?.[1];
+    expect(pattern).toBeDefined();
+    const re = new RegExp(pattern!);
+    for (const bad of ['.', '..', '.staging-1', '.hidden', 'a/b', '../x', '', '-x']) expect(re.test(bad)).toBe(false);
+    for (const good of ['main-0123456789ab', 'v1.2.3-0123456789ab', 'feat_x-0123456789ab']) expect(re.test(good)).toBe(true);
+    expect(rd).toContain('readlink -e');
+    expect(rd).toMatch(/dirname/);
+    expect(rd).toContain('.built');
+    expect(s).toMatch(/--rollback[\s\S]*release_dir "\$\{2:-\}"/);
+  });
+
+  it('A5: releases and the staging root are root-owned; only the build directory belongs to the service user', () => {
+    expect(s).toMatch(/STAGE=\$ROOT\/\.staging-\$\$/);
+    expect(s).toContain('install -d -o root -g root -m 755 "$ROOT" "$RELEASES" "$STAGE"');
+    expect(s).toMatch(/install -d -o solarsystem -g solarsystem -m 700 [^\n]*"\$BUILD"/);
+    expect(s).not.toMatch(/install -d -o solarsystem[^\n]*"\$(RELEASES|STAGE|SRC)"/);
+  });
+  it('A5: the built tree is made root-owned and not group/other-writable before it is moved into place and switched to', () => {
+    const build = main.indexOf('npm ci');
+    const chown = main.indexOf('chown -R root:root "$BUILD/r"');
+    const chmod = main.indexOf('chmod -R u+rwX,go+rX,go-w "$BUILD/r"');
+    const move = main.indexOf('mv "$BUILD/r" "$target"');
+    const flow = main.indexOf('switch_to "$target" "$SRC"');
+    expect(build).toBeGreaterThan(-1);
+    expect(build).toBeLessThan(chown);
+    expect(chown).toBeLessThan(move);
+    expect(chmod).toBeGreaterThan(build);
+    expect(chmod).toBeLessThan(move);
+    expect(move).toBeLessThan(flow);
+  });
+
+  it('A6: refuses to run without the data volume, takes a lock, and clears stale staging before any work', () => {
+    const mount = s.indexOf('mountpoint -q "$DATA"');
+    const lock = s.indexOf('flock -n 9');
+    const stale = s.indexOf('rm -rf "$ROOT"/.staging-*');
+    for (const i of [mount, lock, stale]) {
+      expect(i).toBeGreaterThan(-1);
+      expect(i).toBeLessThan(s.indexOf('clone --quiet'));
+      expect(i).toBeLessThan(s.indexOf('if [ "${1:-}" = "--rollback" ]'));
+    }
+    expect(lock).toBeLessThan(stale);
+    expect(s).toContain('DATA=/var/lib/solarsystem');
+  });
+
+  // Fix round 1 (R40, R41)
+  it('R40a: root clones the ref itself with a neutral git configuration', () => {
+    const g = fn('root_git');
+    for (const x of ['env -i', 'GIT_CONFIG_NOSYSTEM=1', 'GIT_CONFIG_GLOBAL=/dev/null', 'HOME="$STAGE/gh"', 'protocol.file.allow=never', 'core.hooksPath=/dev/null']) {
+      expect(g).toContain(x);
+    }
+    expect(s).toContain('root_git clone --quiet --no-checkout "$REPO_URL" "$SRC"');
+    expect(s).toContain('SRC=$STAGE/src');
+    expect(s).not.toMatch(/runuser[^\n]*git|as_service git/);
+  });
+  it('R40b: everything root installs comes from the pristine clone, not the build tree', () => {
+    expect(fn('install_units')).not.toMatch(/\$BUILD|\$target/);
+    expect(fn('switch_to')).toContain('install_units "$src"');
+    expect(main).toContain('switch_to "$target" "$SRC"');
+    expect(main.indexOf('check_files "$SRC" "${SCRIPTS[@]}"')).toBeGreaterThan(-1);
+    expect(main.indexOf('check_files "$SRC" "${SCRIPTS[@]}"')).toBeLessThan(main.indexOf('npm ci'));
+  });
+  it('R40c: the build has a fresh HOME and npm cache inside staging, neutral git and npm config, and nothing on the data volume', () => {
+    for (const x of [
+      'HOME="$BUILD/home"', 'npm_config_cache="$BUILD/npm-cache"', 'npm_config_userconfig=/dev/null',
+      'npm_config_globalconfig=/dev/null', 'GIT_CONFIG_NOSYSTEM=1', 'GIT_CONFIG_GLOBAL=/dev/null', 'PATH=/usr/local/bin:/usr/bin:/bin',
+    ]) expect(runCmd).toContain(x);
+    // the data volume appears only to be hidden from the build
+    expect(runCmd).toContain('-p InaccessiblePaths="$DATA"');
+    expect(runCmd.replace('-p InaccessiblePaths="$DATA"', '')).not.toMatch(/\/var\/lib\/solarsystem|\$DATA|\$HOME_DIR/);
+    expect(runCmd).toContain('-p ProtectSystem=strict');
+    expect(runCmd).toContain('-p ReadWritePaths="$BUILD"');
+    expect(s).toContain('BUILD=$STAGE/build');
+  });
+  it('R40d: the build runs under systemd-run as the service user, its whole group killed, without the lock descriptor', () => {
+    for (const x of ['--wait --collect --pipe --quiet', '--unit=solarsystem-build', '-p User=solarsystem', '-p Group=solarsystem', '-p KillMode=control-group', '-p WorkingDirectory="$BUILD/r"']) {
+      expect(runCmd).toContain(x);
+    }
+    expect(runCmd).toContain('9>&-');
+  });
+  it('R40e: the built tree scripts must be byte-identical to the pristine clone before the switch', () => {
+    const cmp = main.indexOf('cmp_tree "$SRC/infra/lib" "$BUILD/r/infra/lib"');
+    expect(cmp).toBeGreaterThan(main.indexOf('chown -R root:root "$BUILD/r"'));
+    expect(cmp).toBeLessThan(main.indexOf('switch_to "$target" "$SRC"'));
+    expect(fn('cmp_tree')).toMatch(/cmp -s/);
+    expect(fn('cmp_tree')).toMatch(/die/);
+  });
+  it('R40f: an incomplete release is never marked built nor moved into the releases directory', () => {
+    const check = main.indexOf('check_release "$BUILD/r"');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(main.indexOf('touch "$BUILD/r/.built"'));
+    expect(main.indexOf('touch "$BUILD/r/.built"')).toBeLessThan(main.indexOf('mv "$BUILD/r" "$target"'));
+  });
+  it('R41: ignores SIGHUP from the start and announces the long stop', () => {
+    expect(s).toContain("trap '' HUP");
+    expect(s.indexOf("trap '' HUP")).toBeLessThan(s.indexOf('mountpoint -q'));
+    const sw = fn('switch_to');
+    expect(sw.indexOf('can take up to 5 minutes')).toBeLessThan(sw.indexOf('systemctl stop'));
   });
 });

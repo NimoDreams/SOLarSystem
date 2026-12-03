@@ -3,25 +3,59 @@
 # solarsystem-update --rollback <name>  switch back to a release already on disk
 #
 # Releases live in /opt/solarsystem/releases/<name>; /opt/solarsystem/current is a
-# symlink to the active one. A new release is cloned and built first; only if that
-# succeeds is the recorder stopped and the symlink switched, so a failed build
-# leaves the running recorder untouched. First boot uses this same script.
+# symlink to the active one. Root clones the ref into a root-owned staging area;
+# everything root installs comes from that clone. The service user builds a copy
+# in a throw-away directory with no access to its runtime home; root then makes the
+# result root-owned, checks its scripts match the clone, and moves it into place.
+# Only a complete, checked release stops the recorder. First boot uses this script.
 set -euo pipefail
+# A dropped Session Manager session must not kill a run half-way through a switch.
+trap '' HUP
 
 ROOT=/opt/solarsystem
 RELEASES=$ROOT/releases
 CURRENT=$ROOT/current
-HOME_DIR=/var/lib/solarsystem/home
+DATA=/var/lib/solarsystem
+HOME_DIR=$DATA/home
+STAGE=$ROOT/.staging-$$
+SRC=$STAGE/src
+BUILD=$STAGE/build
 KEEP=3
+PREVIOUS=""
+SAFE_PATH=/usr/local/bin:/usr/bin:/bin
+# Every script and unit a release must carry; root installs or runs only these.
+SCRIPTS=(infra/lib/recorder-start.sh infra/lib/backup.sh infra/lib/update-recorder.sh
+  infra/lib/solarsystem-status.sh infra/lib/systemd/solarsystem-recorder.service
+  infra/lib/systemd/solarsystem-backup.service infra/lib/systemd/solarsystem-backup.timer)
 
 die() { echo "solarsystem-update: $*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run as root"
+mountpoint -q "$DATA" || die "$DATA is not mounted (the data volume is missing); nothing was changed"
+
+# One run at a time; the lock is released when the script exits.
+exec 9>/run/solarsystem-update.lock
+flock -n 9 || die "another solarsystem-update is running"
+# Leftovers of interrupted runs (and of the older in-place layout).
+systemctl stop solarsystem-build.service >/dev/null 2>&1 || true
+rm -rf "$ROOT"/.staging-* "$RELEASES"/.new-*
 
 validate_ref() {
   [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]] || return 1
   [[ "$1" != -* ]] || return 1
   [[ "$1" != *..* ]] || return 1
+}
+
+# Prints the release directory for a name, or fails: no leading dot, a direct
+# child directory of $RELEASES, and fully built.
+release_dir() {
+  local dir
+  [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || return 1
+  dir="$(readlink -e "$RELEASES/$1")" || return 1
+  [ -d "$dir" ] || return 1
+  [ "$(dirname "$dir")" = "$(readlink -e "$RELEASES")" ] || return 1
+  [ -f "$dir/.built" ] || return 1
+  echo "$dir"
 }
 
 set -a
@@ -30,85 +64,134 @@ set -a
 set +a
 : "${REPO_URL:?REPO_URL missing from /etc/solarsystem/recorder.env}"
 
+check_files() {
+  local dir="$1" f
+  shift
+  for f in "$@"; do
+    [ -f "$dir/$f" ] && [ ! -L "$dir/$f" ] || die "release $(basename "$dir") is missing $f; the recorder was not touched"
+  done
+}
+
+check_release() {
+  check_files "$1" "${SCRIPTS[@]}" recorder/dist/main.js
+}
+
+# Fails unless directory $2 holds exactly the files of $1, byte for byte, with no links.
+cmp_tree() {
+  local a="$1" b="$2" f
+  [ "$(readlink -e "$b")" = "$b" ] || die "$b is not a plain directory"
+  [ -z "$(find "$b" -type l)" ] || die "the build left links in $b"
+  [ "$(cd "$a" && find . ! -type d | sort)" = "$(cd "$b" && find . ! -type d | sort)" ] || die "the build added or removed files in $b"
+  while IFS= read -r f; do
+    cmp -s "$a/$f" "$b/$f" || die "the build changed $b/$f"
+  done < <(cd "$a" && find . -type f)
+}
+
+# $src is a pristine root-owned clone (or, for a rollback, a release checked against one).
 install_units() {
-  local rel="$1"
-  [ -d "$rel/infra/lib/systemd" ] || return 0
-  install -m 644 "$rel"/infra/lib/systemd/solarsystem-recorder.service /etc/systemd/system/
-  install -m 644 "$rel"/infra/lib/systemd/solarsystem-backup.service /etc/systemd/system/
-  install -m 644 "$rel"/infra/lib/systemd/solarsystem-backup.timer /etc/systemd/system/
-  install -m 755 "$rel"/infra/lib/solarsystem-status.sh /usr/local/bin/solarsystem-status
-  install -m 755 "$rel"/infra/lib/update-recorder.sh /usr/local/sbin/solarsystem-update
+  local src="$1"
+  install -m 644 "$src"/infra/lib/systemd/solarsystem-recorder.service /etc/systemd/system/
+  install -m 644 "$src"/infra/lib/systemd/solarsystem-backup.service /etc/systemd/system/
+  install -m 644 "$src"/infra/lib/systemd/solarsystem-backup.timer /etc/systemd/system/
+  install -m 755 "$src"/infra/lib/solarsystem-status.sh /usr/local/bin/solarsystem-status
+  install -m 755 "$src"/infra/lib/update-recorder.sh /usr/local/sbin/solarsystem-update
   systemctl daemon-reload
 }
 
+rollback_hint() {
+  if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$1" ]; then
+    echo "previous release: $(basename "$PREVIOUS")"
+    echo "roll back with: sudo solarsystem-update --rollback $(basename "$PREVIOUS")"
+  fi
+}
+
 switch_to() {
-  local target="$1" previous=""
-  previous="$(readlink -f "$CURRENT" 2>/dev/null || true)"
+  local target="$1" src="$2"
+  check_release "$target"
+  check_files "$src" "${SCRIPTS[@]}"
+  PREVIOUS="$(readlink -e "$CURRENT" || true)"
+  rollback_hint "$target"
+  echo "stopping the recorder (can take up to 5 minutes while it finishes its current step)..."
   systemctl stop solarsystem-recorder.service || true
   ln -sfn "$target" "$CURRENT.new"
   mv -Tf "$CURRENT.new" "$CURRENT"
-  install_units "$target"
+  install_units "$src"
   systemctl enable solarsystem-recorder.service
   systemctl enable --now solarsystem-backup.timer
   systemctl start solarsystem-recorder.service
   echo "active release: $target"
-  if [ -n "$previous" ] && [ "$previous" != "$target" ]; then
-    echo "previous release: $previous"
-    echo "roll back with: solarsystem-update --rollback $(basename "$previous")"
-  fi
+  rollback_hint "$target"
 }
 
+# Keeps the newest $KEEP releases, and always the active one and the rollback target.
 prune() {
-  local active
-  active="$(readlink -f "$CURRENT" 2>/dev/null || true)"
+  local active dir
+  active="$(readlink -e "$CURRENT" || true)"
   find "$RELEASES" -mindepth 2 -maxdepth 2 -name .built -printf '%T@ %h\n' \
     | sort -rn | awk -v keep="$KEEP" 'NR > keep { print $2 }' \
     | while read -r dir; do
-        if [ "$dir" != "$active" ]; then rm -rf "$dir"; fi
+        if [ "$dir" != "$active" ] && [ "$dir" != "$PREVIOUS" ]; then rm -rf "$dir"; fi
       done
 }
 
 if [ "${1:-}" = "--rollback" ]; then
-  name="${2:-}"
-  [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid release name"
-  [ -f "$RELEASES/$name/.built" ] || die "no built release named $name"
-  switch_to "$RELEASES/$name"
+  target="$(release_dir "${2:-}")" || die "no built release named '${2:-}' in $RELEASES"
+  touch "$target/.built"
+  switch_to "$target" "$target"
   exit 0
 fi
+
+# Git as root with no system, user or repository configuration and no hooks.
+root_git() {
+  env -i PATH="$SAFE_PATH" HOME="$STAGE/gh" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    git -c protocol.file.allow=never -c core.hooksPath=/dev/null "$@"
+}
 
 ref="${1:-}"
 [ -n "$ref" ] || die "usage: solarsystem-update <git-ref> | --rollback <release-name>"
 validate_ref "$ref" || die "invalid ref"
 
-install -d -o solarsystem -g solarsystem -m 755 "$ROOT" "$RELEASES"
+install -d -o root -g root -m 755 "$ROOT" "$RELEASES" "$STAGE"
+install -d -o root -g root -m 700 "$STAGE/gh"
+# The runtime's home (the units set HOME to it); the build never uses it.
 install -d -o solarsystem -g solarsystem -m 700 "$HOME_DIR"
+trap 'rm -rf "$STAGE"' EXIT
 
-# Everything below the clone runs as the service user, with HOME and the npm
-# cache outside any release directory.
-as_service() {
-  runuser -u solarsystem -- env HOME="$HOME_DIR" npm_config_cache="$HOME_DIR/.npm" \
-    PATH="/usr/local/bin:/usr/bin:/bin" "$@"
-}
-
-tmp="$RELEASES/.new-$$"
-trap 'rm -rf "$tmp"' EXIT
-as_service git clone --quiet --no-checkout "$REPO_URL" "$tmp"
-sha="$(as_service git -C "$tmp" rev-parse --verify --quiet "origin/$ref^{commit}" \
-  || as_service git -C "$tmp" rev-parse --verify --quiet "$ref^{commit}")" || die "unknown ref"
-as_service git -C "$tmp" checkout --quiet --detach "$sha"
+root_git clone --quiet --no-checkout "$REPO_URL" "$SRC"
+sha="$(root_git -C "$SRC" rev-parse --verify --quiet "origin/$ref^{commit}" \
+  || root_git -C "$SRC" rev-parse --verify --quiet "$ref^{commit}")" || die "unknown ref"
+root_git -C "$SRC" checkout --quiet --detach "$sha"
+check_files "$SRC" "${SCRIPTS[@]}"
 
 name="$(echo "$ref" | tr '/' '_')-${sha:0:12}"
 target="$RELEASES/$name"
 if [ -f "$target/.built" ]; then
   echo "release $name is already built"
+  touch "$target/.built"
 else
+  echo "building release $name (this takes a few minutes)..."
+  install -d -o solarsystem -g solarsystem -m 700 "$BUILD" "$BUILD/home" "$BUILD/npm-cache"
+  cp -a "$SRC" "$BUILD/r"
+  rm -rf "$BUILD/r/.git"
+  chown -R solarsystem:solarsystem "$BUILD/r"
+  # Only what the recorder needs, as the service user, in a unit whose every
+  # process is killed when the build ends; the lock descriptor is not passed on.
+  # It can write only its build directory and cannot see the data volume at all.
+  systemd-run --unit=solarsystem-build --wait --collect --pipe --quiet -p User=solarsystem -p Group=solarsystem \
+    -p KillMode=control-group -p WorkingDirectory="$BUILD/r" -p NoNewPrivileges=yes -p PrivateTmp=yes \
+    -p ProtectSystem=strict -p ReadWritePaths="$BUILD" -p InaccessiblePaths="$DATA" \
+    -E HOME="$BUILD/home" -E npm_config_cache="$BUILD/npm-cache" -E npm_config_userconfig=/dev/null \
+    -E npm_config_globalconfig=/dev/null -E GIT_CONFIG_NOSYSTEM=1 -E GIT_CONFIG_GLOBAL=/dev/null -E PATH=/usr/local/bin:/usr/bin:/bin \
+    /bin/bash -euo pipefail -c 'npm ci --workspace shared --workspace recorder --include-workspace-root && npm run build --workspace shared --workspace recorder' 9>&-
+  # The recorder only reads its code: root owns it, nobody else can write it.
+  chown -R root:root "$BUILD/r"
+  chmod -R u+rwX,go+rX,go-w "$BUILD/r"
+  cmp_tree "$SRC/infra/lib" "$BUILD/r/infra/lib"
+  check_release "$BUILD/r"
+  touch "$BUILD/r/.built"
   rm -rf "$target"
-  mv "$tmp" "$target"
-  # Only what the recorder needs: no infra (CDK) dependencies on the instance.
-  # shellcheck disable=SC2016  # expands in the child shell, as the service user
-  as_service bash -euo pipefail -c 'cd "$1" && npm ci --workspace shared --workspace recorder --include-workspace-root && npm run build --workspace shared --workspace recorder' _ "$target"
-  as_service touch "$target/.built"
+  mv "$BUILD/r" "$target"
 fi
 
-switch_to "$target"
+switch_to "$target" "$SRC"
 prune
