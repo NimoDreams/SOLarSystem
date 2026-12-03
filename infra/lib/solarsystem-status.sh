@@ -6,5 +6,5 @@ exec runuser -u solarsystem -- bash -c '
   . /etc/solarsystem/recorder.env
   set +a
   cd /opt/solarsystem/current
-  exec node recorder/dist/status.js
+  exec /usr/local/bin/node recorder/dist/status.js
 '

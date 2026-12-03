@@ -361,7 +361,7 @@ describe('scripts', () => {
   it('status wrapper runs the status command as the service user', () => {
     const s = script('solarsystem-status.sh');
     expect(s).toContain('runuser -u solarsystem');
-    expect(s).toContain('recorder/dist/status.js');
+    expect(s).toContain('exec /usr/local/bin/node recorder/dist/status.js'); // sudo's path may lack /usr/local/bin
     expect(s).toContain('/etc/solarsystem/recorder.env');
   });
   it('update script validates its argument, builds before stopping, and can roll back', () => {
