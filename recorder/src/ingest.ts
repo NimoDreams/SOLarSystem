@@ -22,6 +22,7 @@ interface PoolStored {
   liquidity_usd: number | null;
   volume_24h_usd: number | null;
   price_usd: number | null;
+  updated_at: number;
 }
 interface MemecoinStored {
   last_active_at: number | null;
@@ -55,7 +56,7 @@ function prepareAll(db: Db) {
          price_usd = COALESCE(?, price_usd), updated_at = ? WHERE address = ?`,
     ),
     poolsOfMemecoin: db.prepare(
-      `SELECT address, dex, created_at, liquidity_usd, volume_24h_usd, price_usd FROM pools p
+      `SELECT address, dex, created_at, liquidity_usd, volume_24h_usd, price_usd, updated_at FROM pools p
        WHERE base_mint = ? AND COALESCE((SELECT company_id FROM company_tokens WHERE mint = p.quote_mint), ? || p.quote_mint) = ?`,
     ),
     memecoin: db.prepare(
@@ -132,7 +133,7 @@ interface Hint {
 /**
  * Recomputes one memecoin from its pools, decides its tier and writes the events and observation.
  * `sweepId` is null outside a sweep (partial calls never count a check); a memecoin is checked for demotion
- * at most once per moonDemoteMinGapSec of reading time.
+ * at most once per moonDemoteMinGapSec between fresh readings of its deepest pool.
  */
 function recompute(
   s: Stmts,
@@ -169,11 +170,15 @@ function recompute(
   const name = hint?.name ?? stored?.name ?? '';
   const symbol = hint?.symbol ?? stored?.symbol ?? '';
 
-  // `last_check_sweep` holds the time of the last counted reading. A check counts only when that reading was long
-  // enough ago, so two readings close together (even from different sweeps) count once.
+  // A demotion check is a fresh liquidity reading of the deepest pool. `last_check_sweep` holds the time that pool
+  // was read when the last check counted, so a call that did not refresh it (gap 0) can never count again, and
+  // two readings less than moonDemoteMinGapSec apart count once. Partial calls never count.
   const lastCheck = stored?.last_check_sweep ?? null;
-  const countsAsCheck = sweepId !== null && (lastCheck === null || now - lastCheck >= RULES.moonDemoteMinGapSec.value);
-  const checkSweep = countsAsCheck ? now : lastCheck;
+  const countsAsCheck =
+    sweepId !== null &&
+    deepest.liquidity_usd !== null &&
+    (lastCheck === null || deepest.updated_at - lastCheck >= RULES.moonDemoteMinGapSec.value);
+  const checkSweep = countsAsCheck ? deepest.updated_at : lastCheck;
   const active = volume >= RULES.activeVolumeUsd.value;
   const lastActive = active ? now : (stored?.last_active_at ?? firstCreated);
   const result = decideTier({

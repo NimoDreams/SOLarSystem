@@ -1,4 +1,5 @@
-import { AbortedError, type CgClient } from './cg.js';
+import { AbortedError } from './aborted.js';
+import type { CgClient } from './cg.js';
 import type { Db } from './db.js';
 import type { JobName } from './governor.js';
 import { finishSweep, ingestPools } from './ingest.js';
@@ -6,8 +7,6 @@ import { getMeta, setMeta } from './meta.js';
 import { fetchPage, fetchPageDetailed, type Sort } from './megafilter.js';
 import { refreshCompanies, refreshMarkets } from './rwa.js';
 import { RULES } from '@solarsystem/shared';
-
-export { AbortedError };
 
 export interface Job {
   name: JobName;

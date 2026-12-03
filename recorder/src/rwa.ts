@@ -1,4 +1,5 @@
-import { AbortedError, AccessEndedError, type CgClient } from './cg.js';
+import { AbortedError } from './aborted.js';
+import { AccessEndedError, type CgClient } from './cg.js';
 import type { Db } from './db.js';
 import { relinkUnlisted } from './ingest.js';
 

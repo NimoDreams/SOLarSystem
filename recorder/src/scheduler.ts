@@ -1,4 +1,5 @@
-import { AbortedError, AccessEndedError } from './cg.js';
+import { AbortedError } from './aborted.js';
+import { AccessEndedError } from './cg.js';
 import type { Db } from './db.js';
 import type { Governor, JobName } from './governor.js';
 import type { Job } from './jobs.js';
@@ -12,6 +13,8 @@ const PROBE_KEY = 'access_probe_last';
 const lastKey = (name: string): string => `job:${name}:last`;
 const failuresKey = (name: string): string => `job:${name}:failures`;
 const retryKey = (name: string): string => `job:${name}:retry_at`;
+/** Set while a job runs; still set at start means the process died mid-job. */
+const runningKey = (name: string): string => `job:${name}:running`;
 
 /** First retry delay after a failure; it doubles with each consecutive failure, up to the job's own interval. */
 const RETRY_BASE_SEC = 300;
@@ -42,6 +45,20 @@ export function createScheduler(o: {
 
   const start = state();
   if (start !== 'ok') o.log(`starting in state ${start}: CoinGecko access was refused, probing`);
+
+  function recordFailure(name: string, every: number, at: number): void {
+    // retry after 5, 10, 20 ... minutes, never later than the job's own interval
+    const failures = (getMeta(o.db, failuresKey(name)) ?? 0) + 1;
+    setMeta(o.db, failuresKey(name), failures);
+    setMeta(o.db, retryKey(name), at + Math.min(every, RETRY_BASE_SEC * 2 ** Math.min(failures - 1, 20)));
+  }
+
+  for (const job of o.jobs) {
+    if (getMeta(o.db, runningKey(job.name)) === undefined) continue;
+    recordFailure(job.name, everySec(job), o.now());
+    deleteMeta(o.db, runningKey(job.name));
+    o.log(`job ${job.name} was interrupted: backing off`);
+  }
 
   const sequence = (): Job[] => {
     const names = ORDER.filter((n) => byName.has(n));
@@ -82,7 +99,12 @@ export function createScheduler(o: {
           o.log('recording ended: CoinGecko access refused');
         }
       } else if (!(e instanceof AbortedError)) {
-        o.log(`probe failed: ${e instanceof Error ? e.message : String(e)}`);
+        // access is not what failed: go back to normal jobs; a real refusal shows up again at once
+        deleteMeta(o.db, REFUSED_KEY);
+        deleteMeta(o.db, ENDED_KEY);
+        deleteMeta(o.db, PROBE_KEY);
+        o.log(`probe inconclusive (${e instanceof Error ? e.message : String(e)}): resuming normal jobs`);
+        return 'ok';
       }
       return state();
     }
@@ -114,6 +136,7 @@ export function createScheduler(o: {
           continue;
         }
         const t0 = Date.now();
+        setMeta(o.db, runningKey(job.name), at);
         try {
           await job.run(at, o.signal);
           markSuccess(job.name, at);
@@ -124,11 +147,10 @@ export function createScheduler(o: {
             break;
           }
           if (e instanceof AccessEndedError) return refused(o.now());
-          // retry after 5, 10, 20 ... minutes, never later than the job's own interval
-          const failures = (getMeta(o.db, failuresKey(job.name)) ?? 0) + 1;
-          setMeta(o.db, failuresKey(job.name), failures);
-          setMeta(o.db, retryKey(job.name), o.now() + Math.min(every, RETRY_BASE_SEC * 2 ** Math.min(failures - 1, 20)));
+          recordFailure(job.name, every, o.now());
           o.log(`job ${job.name} failed: ${e instanceof Error ? e.message : String(e)}`);
+        } finally {
+          deleteMeta(o.db, runningKey(job.name));
         }
       }
       return 'ok';

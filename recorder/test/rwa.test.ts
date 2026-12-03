@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AbortedError, AccessEndedError, type CgClient } from '../src/cg.js';
+import { AbortedError } from '../src/aborted.js';
+import { AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
 import { refreshCompanies, refreshMarkets } from '../src/rwa.js';
 

@@ -1,3 +1,4 @@
+import { AbortedError } from './aborted.js';
 import type { Governor } from './governor.js';
 
 const BASE_URL = 'https://pro-api.coingecko.com/api/v3';
@@ -5,13 +6,6 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const RETRY_WAITS_MS = [2000, 4000, 8000, 16000];
 
 export class AccessEndedError extends Error {}
-
-/** A job stopped on request (shutdown), not because anything went wrong. */
-export class AbortedError extends Error {
-  constructor() {
-    super('aborted');
-  }
-}
 
 export interface CgClient {
   get(path: string, params?: Record<string, string | number>): Promise<unknown>;
@@ -23,6 +17,8 @@ export function createCgClient(o: {
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
+  /** Aborting stops retries at once and rejects with AbortedError. */
+  signal?: AbortSignal;
 }): CgClient {
   const doFetch = o.fetch ?? fetch;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -43,6 +39,7 @@ export function createCgClient(o: {
           log(`GET ${path} retry ${attempt} in ${wait}ms after ${lastFailure}`);
           await sleep(wait);
         }
+        if (o.signal?.aborted) throw new AbortedError();
         o.governor.record();
         let res: Response;
         try {
@@ -50,9 +47,10 @@ export function createCgClient(o: {
             headers: { 'x-cg-pro-api-key': o.apiKey, accept: 'application/json' },
             // never follow redirects: a custom header would be forwarded to another host
             redirect: 'error',
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            signal: o.signal ? AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), o.signal]) : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           });
         } catch (e) {
+          if (o.signal?.aborted) throw new AbortedError();
           lastFailure = `network error: ${redact(e instanceof Error ? e.message : String(e))}`;
           continue;
         }
@@ -75,6 +73,7 @@ export function createCgClient(o: {
         try {
           text = await res.text();
         } catch (e) {
+          if (o.signal?.aborted) throw new AbortedError();
           lastFailure = `network error: ${redact(e instanceof Error ? e.message : String(e))}`;
           continue;
         }

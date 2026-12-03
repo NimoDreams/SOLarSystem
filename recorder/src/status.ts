@@ -90,7 +90,7 @@ export function formatStatus(s: Status): string {
     ...Object.entries(s.jobLastRun).map(([j, t]) => {
       const f = s.jobFailures[j] ?? 0;
       const retry = s.jobNextRetry[j] ?? null;
-      const extra = [f > 0 ? `${f} failures` : '', retry !== null ? `next retry ${iso(retry)}` : ''].filter(Boolean).join(', ');
+      const extra = [f > 0 ? `${f} ${f === 1 ? 'failure' : 'failures'}` : '', retry !== null ? `next retry ${iso(retry)}` : ''].filter(Boolean).join(', ');
       return kv(`Last success ${j}`, extra ? `${iso(t)} (${extra})` : iso(t));
     }),
   ];

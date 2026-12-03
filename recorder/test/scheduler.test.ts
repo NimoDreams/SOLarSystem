@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AbortedError, AccessEndedError } from '../src/cg.js';
+import { AbortedError } from '../src/aborted.js';
+import { AccessEndedError } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
 import { createGovernor } from '../src/governor.js';
 import { buildJobs, type Job } from '../src/jobs.js';
@@ -127,6 +128,33 @@ describe('scheduler', () => {
     s.clock.advance(1);
     await s.scheduler.tick();
     expect(s.take()).toContain('activeSweep');
+  });
+
+  describe('interrupted jobs', () => {
+    it('counts a job found running at start as one failure, doubling on a second restart', async () => {
+      const db = openDb(':memory:');
+      db.prepare("insert into meta (key, value) values ('job:fullSweep:running', '1')").run();
+      const a = setup({ db });
+      expect(a.logs).toContain('job fullSweep was interrupted: backing off');
+      expect(meta(db, 'job:fullSweep:running')).toBeUndefined();
+      expect(meta(db, 'job:fullSweep:failures')).toBe('1');
+      expect(meta(db, 'job:fullSweep:retry_at')).toBe(String(T + 300));
+      await a.scheduler.tick();
+      const ran = a.take();
+      expect(ran).not.toContain('fullSweep');
+      expect(ran).toContain('newLaunches');
+      db.prepare("insert into meta (key, value) values ('job:fullSweep:running', '2')").run();
+      setup({ db });
+      expect(meta(db, 'job:fullSweep:failures')).toBe('2');
+      expect(meta(db, 'job:fullSweep:retry_at')).toBe(String(T + 600));
+    });
+
+    it('clears the running key on success, failure and abort', async () => {
+      const ac = new AbortController();
+      const s = setup({ throws: { mostActive: new Error('x'), stockMarkets: new AbortedError() }, signal: ac.signal });
+      await s.scheduler.tick();
+      for (const n of ['newLaunches', 'mostActive', 'stockMarkets']) expect(meta(s.db, `job:${n}:running`)).toBeUndefined();
+    });
   });
 
   describe('retry backoff', () => {
@@ -311,11 +339,30 @@ describe('scheduler', () => {
         db.prepare("insert into meta (key, value) values ('access_refused_since', ?)").run(String(T - 7200));
         return setup({ db, throws });
       };
-      it('does not end recording on a failure that is not a refusal', async () => {
-        const s = restart({ newLaunches: new Error('network down') });
-        expect(await s.scheduler.tick()).toBe('probing');
+      it('goes back to normal on a failure that is not a refusal, then probes again if a job is refused', async () => {
+        const s = restart({ newLaunches: new Error('shape changed') });
+        expect(await s.scheduler.tick()).toBe('ok');
         expect(meta(s.db, 'recording_ended_at')).toBeUndefined();
-        expect(s.logs).toContain('probe failed: network down');
+        expect(meta(s.db, 'access_refused_since')).toBeUndefined();
+        expect(meta(s.db, 'access_probe_last')).toBeUndefined();
+        expect(s.logs).toContain('probe inconclusive (shape changed): resuming normal jobs');
+        s.take();
+        s.clock.advance(60);
+        delete s.throws.newLaunches;
+        // use another job to show the refusal is noticed again
+        s.throws.stockMarkets = new AccessEndedError('refused');
+        s.clock.advance(1000);
+        expect(await s.scheduler.tick()).toBe('probing');
+        expect(meta(s.db, 'access_refused_since')).toBe(String(s.clock.now()));
+      });
+      it('a probe aborted by shutdown changes nothing', async () => {
+        const ac = new AbortController();
+        const db = openDb(':memory:');
+        db.prepare("insert into meta (key, value) values ('access_refused_since', ?)").run(String(T - 7200));
+        const s = setup({ db, throws: { newLaunches: new AbortedError() }, signal: ac.signal });
+        expect(await s.scheduler.tick()).toBe('probing');
+        expect(meta(db, 'access_refused_since')).toBe(String(T - 7200));
+        expect(meta(db, 'recording_ended_at')).toBeUndefined();
       });
       it('ends recording, dated at the first refusal, when the probe is refused', async () => {
         const s = restart({ newLaunches: refuse() });

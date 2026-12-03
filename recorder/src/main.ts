@@ -56,10 +56,11 @@ async function main(): Promise<number> {
     const ac = new AbortController();
     const sleep = (ms: number): Promise<void> =>
       new Promise((r) => {
+        if (ac.signal.aborted) return r();
         const t = setTimeout(r, ms);
         ac.signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
       });
-    const cg = createCgClient({ apiKey, governor, sleep, log });
+    const cg = createCgClient({ apiKey, governor, sleep, log, signal: ac.signal });
     const jobs = buildJobs(cg, db, { sleep, now, dailyCap: cap, log });
     const scheduler = createScheduler({ jobs, governor, db, now, log, signal: ac.signal });
     const stop = (): void => {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AbortedError, AccessEndedError, type CgClient } from '../src/cg.js';
+import { AbortedError } from '../src/aborted.js';
+import { AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
 import * as ingest from '../src/ingest.js';
 import { buildJobs, sweepInterval, type Job } from '../src/jobs.js';

@@ -38,6 +38,8 @@ describe('collectStatus', () => {
     expect(s.jobFailures['mostActive']).toBe(2);
     expect(s.jobNextRetry['mostActive']).toBe(900);
     expect(formatStatus(s)).toMatch(/Last success mostActive:.*2 failures, next retry/);
+    db.prepare("update meta set value = '1' where key = 'job:mostActive:failures'").run();
+    expect(formatStatus(collectStatus(db, { now: T, dailyCap: 1000 }))).toMatch(/\(1 failure, next retry/);
     expect(s.incompleteInARow).toEqual({ activeSweep: 3, fullSweep: 0 });
     expect(formatStatus(s)).toContain('RECORDING ENDED AT');
     expect(formatStatus(s)).toContain('ACCESS REFUSED SINCE');
