@@ -15,7 +15,9 @@
     "test": "vitest run",
     "build": "node scripts/run-workspaces.mjs build",
     "typecheck": "node scripts/run-workspaces.mjs typecheck",
-    "check:sensitive": "node scripts/check-sensitive.mjs"
+    "check:sensitive": "node scripts/check-sensitive.mjs",
+    "recorder": "node recorder/dist/main.js",
+    "recorder:status": "node recorder/dist/status.js"
   },
   "devDependencies": {
     "typescript": "^5.9.0",
