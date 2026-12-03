@@ -1,0 +1,381 @@
+# SOLarSystem: design
+
+Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Nothing is built yet.
+Repository: NimoDreams/SOLarSystem (public). Entry for the CoinGecko "Long Tail" hackathon, deadline 15 Dec 2026 23:59 UTC.
+
+Items marked **(call)** were decided by the design author, not by the owner. They can be changed without reopening the rest.
+
+## 1. Intent
+
+On Solana, people launch memecoins quoted in tokenized stocks (a coin called WARREN paired against BRK.Bx, for example). SOLarSystem shows that whole corner in one place, as a space scene backed by sortable tables.
+
+The user is a Solana trader. They want to see how much activity a tokenized stock has on Solana, discover new memecoins paired to it, and look up any tokenized stock on Solana.
+
+The bar is the old StonkFun tracker: useful and obvious within seconds, with the "everything in one place" view as the wow. The space scene is the presentation of the data, not a separate product. It has to be beautiful.
+
+## 2. Goals, non-goals, anti-goals
+
+Goals
+- Every tokenized stock on Solana and every memecoin paired against one, visible in one scene and in tables.
+- New launches appear within about a minute and are visible as events.
+- A time replay that shows belts forming and tokens growing.
+- Public, open source, and secure from the first commit.
+- Transparent: a user can find out why anything on screen looks the way it does (section 6a).
+- A three-minute demo that meets section 12.
+
+Non-goals
+- Trading, swaps, wallet connection, accounts or logins.
+- Tokens on any chain other than Solana.
+- The "Nursery" and "Graveyard" ideas.
+- The video commercial (separate work).
+- On-demand lookups, a public API, or WebSockets in the first version.
+
+Anti-goals (these make it a failure even if it works)
+- A secret in the repo, its git history, or anything a browser receives.
+- Any invented, staged or placeholder value presented as data.
+- A "clever number" product that needs explaining.
+- Looking like a re-skin of the Builder Kit `trading-screener` or `rwa-analytics` recipes.
+- A scene that is pretty but tells the trader nothing.
+- A rule, threshold or limitation that affects what the user sees but that the user cannot find.
+
+## 3. Constraints
+
+- CoinGecko Pro API, base `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`. 500 calls a minute. 500,000 calls in total; about 2,700 used as of 3 Dec. The site must stay live through at least 22 Dec (end of judging). The owner expects API access to end after the hackathon unless the entry wins, so budget the quota for 3 to 22 Dec and do not rely on a reset.
+- "Data by CoinGecko API" must be visible on every view.
+- Read-only. No transaction is ever built, signed or sent.
+- Hosting is AWS, region `us-east-1`. Build agents never hold AWS credentials; the owner runs every deploy.
+- The owner's Mac is short on resources. It may run the recorder for a short proving run (hours, not days) and nothing may accumulate on it: the recorder and its data move to AWS as soon as the first deploy is possible.
+- Node 24 LTS (already installed under nvm on the Mac), pinned in `.nvmrc`. The Mac's default Node is left alone.
+- The repository is already public. Everything pushed is visible at once.
+- The key is in `../.env` as `COINGECKO-API-KEY` (hyphenated; parse the file by hand, and also accept `COINGECKO_API_KEY`). Never print it, never commit it, send it only to CoinGecko.
+- All visual decisions come from `docs/visual-direction.md` (agreed 3 Dec). This document says what exists and how it behaves, not how it looks. Where the two disagree on look, layout or motion, the visual direction wins; where they disagree on data, rules or content, this document wins.
+
+## 4. What the data looks like (measured 2 to 3 Dec 2026)
+
+Sources: `../probes/p5_stock_universe.py`, `../probes/p6_rwa_stocks.py` and their outputs in `../probes/out/`. Re-run them rather than trusting these numbers later.
+
+- `GET /onchain/pools/megafilter?networks=solana&quote_token_preset=rwa_stock&include=quote_token,dex,base_token&sort=…&page=N` returns the universe, 20 pools a page. Sorts verified: `pool_created_at_desc`, `h24_volume_usd_desc`.
+- 6,442 pools, 6,188 distinct memecoins, quoted in 45 stock tokens. 130 memecoins have more than one pool.
+- Launch rate was about 35 a day until 22 Nov, then 500 to 900 a day. Expect the universe to roughly triple by the deadline.
+- 87% of pools have $1k to $5k liquidity. 67% had under $1 of 24h volume.
+- `market_cap_usd` is null on 98% of pools. `fdv_usd` is unreliable (40 tokens over $1M with under $10k liquidity). Neither may drive any tier or size.
+- Zero-volume pools back to July 2025 are still returned, so megafilter does retain dead pools in this corner. This is observed, not guaranteed.
+- A newest-first sweep missed 10 of the 1,200 pools found by a volume-sorted sweep. Always take the union of sweeps.
+- DEX ids seen: pump-fun 4,093, stonkfun 751, raydium 316, raydium-clmm 305, pumpswap 291, letsbonk-fun 246, meteora-damm-v2 127, raydium-launchlab 119, orca 89, meteora-dbc 66, meteora 26, others under 10.
+- `GET /rwas/list` returns 1,909 assets on all chains. `GET /rwas/{id}?tokens=true` gives each asset's tokens with `platforms.solana` (the mint) and `issuer_details`. 1,117 assets have a Solana mint (950 stocks, 166 ETFs, 1 commodity), as 1,432 tokens. 252 assets have two or more Solana tokens.
+- Issuers on Solana: xStocks 844, Ondo Finance 481, Backpack Securities 78, Securitize 9, PreStocks 8, nine others 12.
+- 44 of those tokens have a paired memecoin (42 xStocks, 2 Ondo). `CHADx` has 11 paired pools but is not in the RWA list.
+- `GET /rwas/markets?per_page=250&page=N` gives price, market cap and volume, aggregated across all chains. 359 of the Solana assets have no market cap there.
+- Per pool by address: OHLCV down to 1-second candles (1,000 per call), trades (30-day window, 300 a page). Token info gives holders, mint and freeze authority, launchpad details. Pool detail gives `locked_liquidity_percentage`.
+
+## 5. The model
+
+These definitions are the product. Thresholds live in one config file.
+
+**Company.** One tokenized asset from the RWA list (stock, ETF or commodity) with at least one Solana mint. Identified by its CoinGecko RWA id. A company has one or more Solana tokens, each with an issuer. Quote tokens not in the RWA list (CHADx today) become a company with only the fields megafilter supplies, flagged `unlisted`.
+
+**Memecoin.** A base token with at least one pool quoted in a company's Solana token. Identified by mint. If a memecoin has pools against two companies, it is one memecoin per company.
+- Liquidity = `reserve_in_usd` of its deepest pool against that company **(call)**.
+- Volume = sum of `volume_usd.h24` across its pools against that company **(call)**.
+- Origin = the DEX id of its earliest pool.
+- `last_active_at` = the latest time the recorder saw its 24h volume at $1 or more. If never seen, its earliest pool creation time **(call)**.
+
+**Tiers of a memecoin.**
+
+| Tier | Rule |
+|---|---|
+| Moon | Liquidity ≥ $25,000 |
+| Asteroid | Not a moon, and 24h volume ≥ $1 |
+| Dust | Not a moon, and 24h volume < $1 |
+| Faded | Dust whose `last_active_at` is more than 30 days ago |
+
+- To stop flicker, a moon is demoted only after its liquidity has been under $20,000 on two consecutive active sweeps **(call)**.
+- Faded memecoins are not drawn in the scene. They stay in the tables forever. A faded memecoin that trades again returns to the belt.
+
+**Planet.** A company with at least one memecoin ever recorded. It stays a planet even if all its memecoins have faded **(call)**.
+- The viewer stands at the centre of a sky and planets sit in a band around them (visual direction, section 2). Two separate signals place a planet:
+- **Size = weight**, how substantial its corner is overall **(call on the formula)**. `W = 0.4 × log10(1 + L) + 0.4 × log10(1 + V7) + 0.2 × log10(1 + N)`, where L is the combined liquidity of its non-faded memecoins, V7 is their average daily volume over the trailing seven days, and N is how many there are. Radius maps linearly from the smallest W to the largest W onto the visual direction's radius range. Until seven days are recorded, V7 is the average of the days available.
+- **Direction = heat**, how unusual its activity is right now **(call on the formula)**. Activity `A = 24h memecoin volume + $1,000 × launches in 24h`. Norm `M` = the trailing seven-day daily average of A (the launch part is known from pool creation times from day one; the volume part uses the days recorded). `ratio = min(20, (A + 10,000) / (M + 10,000))`. `heat = log10(1 + A) × ratio`. Rank 1 faces the viewer on arrival. The $10,000 term stops a tiny planet from ranking first on a few hundred dollars.
+- **Surging** (the gold halo): ratio ≥ 3 and A ≥ $25,000 **(call)**.
+- The recorder publishes weight, heat, ratio and rank each minute. The browser applies rank changes on the slow beat in the visual direction (section 2.4).
+- Its issuers show as rings in the issuer colours, one per issuer.
+- The stock's own Solana price, liquidity and volume are shown in the panel and tables but no longer drive size. Use Solana on-chain figures for these, not the cross-chain RWA figure.
+
+**Star.** A company with no memecoin recorded. Tinted by issuer. Dimmer when CoinGecko has no market data for it. A star becomes a planet when its first memecoin is recorded; that is an event in the arrivals feed.
+
+**Asteroid belt.** All of a planet's asteroids and dust.
+- Radial position is age: new launches enter at the outer edge and drift inward as they age.
+- Brightness is activity (24h volume, log scale).
+- Asteroids are visibly larger than dust.
+- From the system view a belt must read as one continuous structure.
+
+**Moon.** Leaves the belt and orbits alone. Volume drives its brightness or size. Promotion and demotion are animated when they happen while the user is watching or replaying.
+
+**Asteroid Factory.** A launchpad, drawn as a structure that fires each new memecoin toward its planet. Five factories: `pump-fun`, `stonkfun`, `letsbonk-fun`, `raydium-launchlab`, `meteora-dbc`. A memecoin from any other origin has no factory and no flight: it appears at the outer edge of its belt with the same gold arrival ring **(call)**. Factories fire on first launch only; a later migration to another DEX shows on the token card.
+
+**Constellation.** A hand-authored shape made of stars, defined in `web/src/content/constellations.json`: id, name, a short story, the member companies, and the shape as ordered 2D points with line segments. Stars outside any constellation form the background field.
+- Launch set: three, evoking the CoinGecko, Superteam and Solana logos. Real logo artwork is not used.
+- Members are the largest stars by market cap **(call)**. If a member becomes a planet, the constellation keeps the point and draws it as a marker.
+- Hovering or selecting a constellation traces its lines through the stars with a brief glow and shows its name and story.
+- Adding a constellation is an edit to that file only.
+
+## 6. What is on screen
+
+Layout and styling come from `docs/visual-direction.md`. Behaviour:
+
+**System view (landing).** The sky facing the hottest planet: planets with their moons and belts in a band the user can turn through, stars and constellations above and around, factories below, the arrivals feed, the compass strip, the replay scrubber, search, a Sky/Tables switch, a freshness indicator and the CoinGecko attribution. Nothing has to be clicked to understand it.
+
+**Planet view.** Selecting a planet moves the camera to it and opens a panel: the stock's Solana price, liquidity and 24h volume; cross-chain market cap labelled as such; issuers and Solana tokens with mints; count of paired memecoins by tier; their combined 24h volume; launches in the last 24 hours; its moons by name; a "see all in table" link. More detail appears as the user zooms in. There is no free flight.
+
+**Token card.** Opens from a moon, an asteroid, a piece of dust, an arrivals entry or a table row. Price, liquidity, 24h volume, age, origin launchpad, current DEXes, the stock token it is quoted in. Moons and asteroids also show holders, mint authority, freeze authority and locked liquidity percentage, with the time those were last refreshed. Links to CoinGecko/GeckoTerminal, the DEX and a Solana explorer. No trade button.
+
+**Star card.** Company, issuers, Solana tokens, market data where it exists.
+
+**New arrivals feed.** The latest launches across all planets, newest first, with time, name, planet and factory. Clicking one moves the camera to its planet and opens the token card. Also lists "star became a planet" and "became a moon" events.
+
+**Tables.** A drawer with four tabs, as in the visual direction (section 7.7). Every column sorts.
+- Planets: name, ticker, type, issuers, heat rank, Solana price, Solana 24h volume, market cap (all chains), paired memecoins, moons, launches in 24h.
+- Moons: name, planet, liquidity, 24h volume, 24h change, age, origin, moon since.
+- Asteroids: every memecoin that is not a moon, **including dust and faded**, so the full record is here **(call)**. Columns: name, planet, tier, liquidity, 24h volume, age, origin, last active. Filters: planet, tier (default hides faded), origin, age range, minimum liquidity.
+- Stars: name, ticker, type, issuers, Solana price, market cap (all chains).
+- Clicking a row goes to that body in the sky. Tab, sort and filters are part of the URL.
+
+**Search.** Company name, ticker, memecoin name or mint. Selecting a result goes to the body.
+
+**Links.** Each company and memecoin has its own URL **(call)**.
+
+**Freshness.** Shows the age of the data. If the newest data file is more than five minutes old, say so plainly **(call)**.
+
+**Replay.** The scrubber in the visual direction (section 7.6): a 30-day ruler.
+- Launches replay from pool creation times across all 30 days.
+- Tiers, liquidity and volume replay from recorded snapshots, from the day the recorder started. Before that date, tokens appear at their present state and the ruler marks the period "launches only".
+- While replaying, belts, launches and moons reflect the replay time. Planets keep today's size and direction; the scrubber says so.
+- **Coin life replay (call).** A token card has "replay this coin's life". It sets the ruler to that coin's own lifetime, however long ago, turns to its planet, and plays from its launch to now. This is how the demo follows one memecoin to moon, and how a reconstructed case older than 30 days is shown.
+
+**Reconstructed history (fallback, section 11).** For a hand-picked memecoin, its past can be rebuilt from candles so replay can follow it from launch to moon before the recorder existed. Anything rebuilt is labelled "reconstructed" on screen.
+
+**Small screens.** Below about 900 px wide the app opens on the tables, with the sky as a draggable strip above, as the visual direction suggests **(call)**.
+
+**Where the visual direction is silent (calls).** It was written before some of this document, so these are placed in its style:
+- Search sits top right.
+- A "How it works" link sits beside the attribution, and the page is a full-screen panel in the atlas style.
+- The "LIVE" label doubles as the freshness indicator: it shows the data's age on hover and changes to a non-gold "delayed" with the age when data is over five minutes old.
+- The planet panel and token card carry everything listed in this section and in 6a, which is more than the mockups showed. A long card scrolls inside itself.
+- Tier badges and event rows open their reason in place (6a).
+- Planet body colours are authored by the builder as a data file and reviewed by the owner.
+- **Constellation shapes need the owner's explicit approval, one by one.** The Solana shape from the visual session's mockup is approved and is to be reused as it was. The CoinGecko and Superteam mockup shapes were rejected as placeholders. The builder proposes new shapes for those two (several candidates each, shown as images) and ships none without the owner's yes. An unapproved constellation is not shown on the public site.
+- Factory coverage is deliberately the popular launchpads only; gaps are accepted. Adding a factory is a config entry.
+
+## 6a. Transparency
+
+Owner requirement: the decisions and constraints behind the app are shown to users, and that applies throughout, not on one page only.
+
+**One source of truth.** Every rule and threshold in section 5 lives in `shared/` as data: its value, a plain-language statement of the rule, and the reason for it. The recorder applies the rule from that data, and the interface prints its explanations from the same data. A threshold changed in config changes the explanation with it. No explanatory number is typed by hand into interface text. A test fails if a rule has no statement or no reason.
+
+**A "How it works" page**, linked from every view. It contains:
+- What a planet, star, moon, asteroid, dust, faded token, belt, factory and constellation each are, with the exact rule and current threshold.
+- Why each rule is what it is. For example: why liquidity and not market cap decides a moon (market cap is missing on 98% of pools and FDV is misleading); why a moon is demoted only after two checks under $20,000 (to stop flicker); why dust fades after 30 days.
+- What sizes, positions, brightness, colours and pulses mean.
+- Where the data comes from: each CoinGecko endpoint used, what it supplies, and how often it is refreshed.
+- Known limits, stated plainly: data is up to a minute old; token details refresh every 6 or 24 hours and not for dust; the pool listing may omit pools; replay before the recorder's start date shows launches only; cross-chain market cap is not Solana-only; unlisted quote tokens have thinner data; constellations are hand-made tributes, not data.
+- What the app does not do: no trading, no wallet, no advice, no affiliation.
+- Live figures that affect what the user sees: recorder start date, time of the last update, and counts by tier.
+
+Scope of transparency: anything that shapes what a user sees or how they should read it. Internal operating metrics (API call counts, quota, the budget cap, infrastructure details) are not shown in the app. CoinGecko is credited as the data source.
+
+**In context, everywhere.**
+- Every tier badge can be opened to show why this token has that tier, with its own numbers: "Moon: liquidity $31,200, at or above the $25,000 bar since 2 Dec 14:00 UTC."
+- Every event carries its reason and the values at the time: "Demoted to asteroid: liquidity under $20,000 on two checks ($18,400, then $17,900)." This is stored in the `events` table when the event happens, not worked out later.
+- A demotion that is pending says so: "Liquidity is under $20,000; will be demoted if still under at the next check."
+- Every number shows its source and its age on hover or tap.
+- A value CoinGecko did not supply is shown as "not available", never as zero or a guess.
+- Reconstructed history, the sample snapshot, "launches only" replay periods and all-chains figures are each labelled where they appear.
+- Each explanation links to its section of the "How it works" page.
+
+## 7. Approaches considered
+
+A. **Static site plus a private recorder (chosen).** Site and data files in S3 behind CloudFront. One small EC2 instance with no inbound access polls CoinGecko, keeps history in SQLite and publishes data files to S3 every minute. Browsers re-fetch the files. About $10 a month. Nothing is fetched on demand, and data is up to a minute old.
+
+B. **EC2 app server behind an ALB.** Allows on-demand lookups and instant push. Costs more, exposes a server that must be hardened and rate-limited, and lets visitors spend the API quota.
+
+C. **Serverless (Lambda, DynamoDB, API Gateway).** No server to patch, but the most wiring, the hardest to run locally and the riskiest to assemble unattended in two weeks.
+
+A was chosen because every visitor sees the same data, it has the smallest public footprint, and it can be built and tested locally. An on-demand API can be added later without redoing anything.
+
+## 8. Architecture
+
+One repository, TypeScript throughout **(call)**, npm workspaces:
+
+```
+recorder/   Node 24 service: poll CoinGecko, store, publish
+web/        Vite + React (panels, tables, cards) + three.js (scene)
+shared/     types and the model rules of section 5, used by both
+infra/      AWS CDK app
+docs/       this design, visual direction, runbook
+```
+
+### 8.1 Recorder
+
+A single long-running process. Storage is one SQLite file (`better-sqlite3`) **(call)**.
+
+Tables (minimum):
+- `pools`: address, base mint, quote mint, dex, created_at, first_seen_at.
+- `memecoins`: mint, company id, name, symbol, origin dex, first_pool_created_at, last_active_at, current tier, tier_since.
+- `observations`: mint, company id, observed_at, liquidity, volume_h24, price, tier. A row is written only when a value changed by more than 1% or the tier changed.
+- `events`: time, kind (`launch`, `star_to_planet`, `promoted`, `demoted`, `faded`, `revived`), subject ids, the rule that fired and the values that triggered it (section 6a).
+- `companies`, `company_tokens`: from the RWA endpoints, with issuer.
+- `token_details`: holders, authorities, locked liquidity, fetched_at.
+- `api_calls`: per-day counter.
+
+Polling schedule, sized to just under 16,000 calls a day at today's universe size. The cap is 22,000 a day, which lasts through 22 Dec with a reserve; the headroom absorbs the sweeps growing as the universe grows:
+
+| Job | Every | What | Calls a day |
+|---|---|---|---|
+| New launches | 60 s | megafilter newest-first, page 1, plus page 2 if page 1 was all new | ~1,500 |
+| Most active | 60 s | megafilter volume-sorted, pages 1 to 3 | ~4,300 |
+| Active sweep | 30 min | megafilter volume-sorted until a page's volume falls under $1 | ~5,300 |
+| Full sweep | 12 h | megafilter newest-first until empty; union with the above | ~1,800 |
+| Stock markets | 15 min | `/rwas/markets`, all pages | ~800 |
+| Stock tokens on Solana | 15 min for planets, 6 h for stars | on-chain token data for the Solana mints, batched where the API allows | ~500 |
+| Company list | 24 h | `/rwas/list`, then `/rwas/{id}?tokens=true` only for new or changed ids. Full refresh weekly | ~300 |
+| Token details | 6 h for moons, 24 h for asteroids (cap 1,000 a day) | token info and pool detail | ~1,200 |
+
+- A budget governor counts calls. At a configurable daily cap (default 22,000) it suspends the lower rows first and never suspends "new launches". It logs when it does.
+- On 429 or a network error, back off and retry; never crash the loop.
+- If the key stops working (401 or 403) or the quota runs out, the recorder keeps publishing what it has with a `recording_ended_at` time in `meta.json`. The site then shows "Recording ended on <date>" in place of "LIVE", and everything recorded stays browsable and replayable **(call)**.
+- The first run does a full sweep and the full company refresh (about 2,300 calls).
+- The whole-universe sweep grows with the launch rate. If the daily total would pass the cap, lengthen the sweep intervals rather than drop coverage.
+- Batched token endpoints and megafilter volume filters are not yet verified on this key. Verify first; fall back to one call per token on the slower cadence.
+
+### 8.2 Published data
+
+The recorder writes JSON (gzip, with cache headers) to the bucket's `data/v1/` prefix. Field names are the builder's choice; define them once in `shared/`.
+
+| File | Contents | Written | Cache |
+|---|---|---|---|
+| `meta.json` | generated-at time, recorder start date, counts, schema version | 60 s | 15 s |
+| `system.json` | all companies (planet or star, issuers, market fields, position inputs), and per planet a compact array of its moons and belt members (id, tier, age, liquidity, volume) | 60 s | 30 s |
+| `arrivals.json` | the latest 200 events | 60 s | 15 s |
+| `planets/{id}.json` | full rows for that planet's non-faded memecoins, with token details | when changed, at most every 60 s | 30 s |
+| `tables/memecoins-{n}.json` | every memecoin, faded included, in chunks | 30 min | 5 min |
+| `replay/launches/{YYYY-MM-DD}.json` | launches that day with exact times, company and origin | once; today's file every 60 s | 1 day (today: 30 s) |
+| `replay/state/{YYYY-MM-DDTHH}.json` | tier, liquidity and volume changes in that hour | hourly | 1 day |
+| `replay/index.json` | which days and hours exist; which memecoins have reconstructed history | hourly | 60 s |
+
+The browser never calls CoinGecko and never receives anything but these files and the site's own assets.
+
+### 8.3 Web
+
+- Vite, React for interface chrome, three.js for the scene, written directly against three.js rather than through a wrapper **(call)**. The look needs no lighting, shadows or post-processing: follow the visual direction's section 9 (instanced additive points, pre-drawn planet textures, one background image, shared glow sprites, a 2D canvas overlay for thin lines if quicker). Fonts are self-hosted.
+- Positions are computed in the browser from `system.json` using the rules in `shared/`, and must be deterministic: the same data gives the same picture.
+- Target: the system view is interactive within 3 seconds on a mid-range laptop on a normal connection, and holds 50 frames a second or better with 20,000 belt members.
+- If WebGL is unavailable, show the tables with a notice.
+- Poll `meta.json` every 30 seconds and re-fetch what changed. New launches animate from factory to planet.
+
+### 8.4 Infrastructure
+
+AWS CDK, one stack, parameterised by region and an optional domain.
+
+- S3 bucket, private, reached only through CloudFront (origin access control). Two prefixes: site assets and `data/`.
+- CloudFront: HTTPS only, compression, a response-headers policy with a strict Content-Security-Policy, HSTS, `X-Content-Type-Options`, `Referrer-Policy` and frame denial.
+- EC2: one small ARM instance (`t4g.small`) in a public subnet with a security group that has **no inbound rules**. Shell access is through SSM Session Manager only; no SSH key exists. Outbound HTTPS only.
+- Instance role, least privilege: write to the bucket's `data/` prefix and a private backup prefix; read one SSM parameter; SSM agent permissions. Nothing else.
+- The API key is an SSM Parameter Store SecureString that the owner creates by hand. CDK refers to it by name and never contains its value.
+- The recorder runs under systemd as an unprivileged user, restarts on failure, and logs to CloudWatch without ever logging the key or request headers.
+- The SQLite file is on an EBS volume and is copied to the private backup prefix nightly. It is the one thing that cannot be recreated.
+- A CloudWatch alarm fires if `meta.json` has not been written for 10 minutes.
+- Optional: a Route 53 domain with an ACM certificate, enabled by one CDK parameter.
+- No ALB, no public API, no database server.
+
+Deploys are run by the owner from `docs/runbook.md`: bootstrap, create the key parameter, `cdk deploy`, upload the site, move the recorder database from the Mac to the instance, update the recorder, roll back. Every step lists the exact command and what to check afterwards.
+
+## 9. Security and open-source hygiene
+
+- `.gitignore` covers `.env` and variants before any other commit. A `.env.example` holds names only.
+- Secret scanning (gitleaks) runs as a pre-commit hook and in CI over the full history. CI fails on a finding.
+- The key is read from the environment locally and from SSM on the instance. It is never written to disk in the repo, logs, error messages, data files or the web bundle. A test asserts that no published file and no built asset contains the key value or the header name.
+- Everything from the API is untrusted text. Token names and symbols are attacker-controlled: render them as text only, never as HTML, and cap their length. Never build a link from API text other than a known address in a fixed URL pattern.
+- Images load only from an allow-list of CoinGecko image hosts, enforced by the CSP; anything else gets a placeholder.
+- Outbound links use `rel="noopener noreferrer"`.
+- Dependencies are pinned by lockfile; `npm audit` runs in CI; keep the dependency count low.
+- CI (GitHub Actions) needs no secrets: lint, type-check, unit tests, build, secret scan.
+- MIT licence **(call)**. The README states the project is a hackathon entry and is not affiliated with CoinGecko, Superteam, Solana or any issuer or launchpad, and that nothing in it is financial advice.
+
+### 9.1 Nothing sensitive reaches the repository
+
+The owner's rule: no secret and no personal or sensitive data in the repo, by any route, unless the owner has approved that specific item.
+
+- Not allowed in any file, commit message, branch name, pull request, fixture or log: API keys or tokens; real names, email addresses or usernames of the owner; local paths that reveal a user name (`/Users/...`); AWS account ids, ARNs containing them, instance ids, IP addresses or bucket names from the real deployment; anything from `../` (the parent folder's report, probes and outputs stay out).
+- Deployment-specific values come from the owner's environment or CDK context at deploy time and are never committed. Examples use obvious placeholders.
+- Commits are authored with a GitHub no-reply address. The plan's first step checks the git identity and stops if it would publish a personal email.
+- Test fixtures are captured API responses of public market data only, checked for the above before commit.
+- CI and the pre-commit hook run the secret scan plus a pattern check for emails, `/Users/` paths, 12-digit AWS account ids and IP addresses, with a small reviewed allow-list. A hit fails the build.
+- Work happens on feature branches. Nothing reaches `main` except by a pull request whose checks pass. Agents may merge their own pull requests when checks pass. Branch protection on `main` enforces this (the owner switches it on; it is a repository setting).
+- If something sensitive is ever pushed, stop all work and tell the owner at once; a later commit that deletes it does not remove it from history.
+
+### 9.2 Where the owner is in the loop
+
+Only here; everything else the builder decides within the two documents.
+- Starting the short proving run of the recorder on the Mac.
+- Every AWS deploy.
+- The first look at the sky with real data.
+- Constellation shapes, one by one.
+- Planet body colours.
+- The 9 Dec fallback decision.
+- A final review before the 13 Dec freeze.
+
+## 10. Testing
+
+- The rules in section 5 (tiers, demotion delay, fading, planet/star, pulse, positions) are pure functions in `shared/` with unit tests written first.
+- The recorder is tested against saved real API responses in `recorder/test/fixtures/`, captured by a script, with the budget governor, back-off and union-of-sweeps covered. Fixtures are for tests only and are never served.
+- The publisher is tested for schema, for size limits, and for the absence of secrets.
+- The web app has component tests for tables, filters, cards and URL state, and a smoke test that loads a recorded snapshot and checks the scene initialises.
+- Local development: the recorder writes to a local folder and the web dev server reads from it. A contributor without a key can run the web app against a dated real snapshot clearly labelled as a sample in the UI.
+
+## 11. Order of work and dates
+
+1. **Recorder and its home (first, together).** Repo hygiene from section 9, `shared/` rules, the recorder with storage and the "new launches", sweep and company jobs, and the minimum infrastructure to host it: the CDK stack with the bucket, the instance, the key parameter reference and the nightly backup, plus the runbook. The owner does a short proving run on the Mac (about an hour: the database holds the full universe and the call counter matches the schedule), then deploys, and the recorder runs on EC2 from then on. The Mac run's database is discarded or uploaded, the owner's choice; launch history is recoverable from the API either way.
+2. **Publisher and CloudFront.** Published files and the public distribution. Done when `meta.json` on CloudFront updates every minute.
+3. **Tables and cards.** The product is already useful at this point, with no scene.
+4. **Scene.** The sky, planet view, belts, moons, stars, factories, arrivals, compass strip.
+5. **Replay.** Launch replay, then recorded-state replay.
+6. **Constellations, search, links, small-screen mode, polish.**
+
+Dates
+- **9 Dec:** if the recorder has not captured a real asteroid-to-moon promotion good enough for the demo, build reconstructed history: for memecoins the owner names, fetch candles and trades by pool address, derive hourly price and volume, estimate liquidity from price for constant-product pools, write `observations` flagged `reconstructed`, and label them in the UI. The storage flag and the `replay/index.json` field exist from step 1 so this is an addition, not a redesign.
+- **13 Dec:** feature freeze. The last two days are polish, the video and submission.
+
+## 12. Done, for the demo
+
+Storyboard (three minutes):
+
+| Time | On screen | Point |
+|---|---|---|
+| 0:00 to 0:20 | System view, live | Everything in one place |
+| 0:20 to 0:45 | A factory fires; the feed ticks; click an arrival, camera goes to its planet | Live, and discovery is one click |
+| 0:45 to 1:15 | Planet view, panel, moons, belt; open a moon's card | Useful numbers from CoinGecko |
+| 1:15 to 1:50 | Replay the Berkshire burst of 1 Dec, about 23:00 UTC; the belt thickens | The corner reacts to news |
+| 1:50 to 2:15 | Replay follows one memecoin from launch to asteroid to moon | The life of a memecoin |
+| 2:15 to 2:40 | Tables: sort, filter, click a row back into space; trace a constellation | Same data, second way in; every tokenized stock is here |
+| 2:40 to 3:00 | Architecture and repo | Key never in the browser; open source; attribution |
+
+Done means all of these are true:
+- The public site loads the system view within 3 seconds on an ordinary laptop and animates smoothly with the whole universe.
+- Every storyboard step works on live or recorded data. No value anywhere is invented.
+- The recorder has run on EC2 continuously since its first deploy and replay covers that whole period.
+- The moon story exists: recorded, or reconstructed and labelled.
+- No secret is in the repo, its history, the data files or the bundle, and CI proves it.
+- The README covers setup, architecture, every CoinGecko endpoint used and what it is used for, how the project differs from the two Builder Kit recipes, and the deploy runbook.
+- "Data by CoinGecko API" is visible on every view.
+- The "How it works" page exists, is generated from the same rule data the recorder runs on, and every tier badge and event on screen can be opened to show its reason.
+
+## 13. Left to the builder
+
+File and field names, the SQLite schema beyond the minimum, component structure, the exact position maths (within the rules of section 5), state management, test tooling, and the CDK construct layout.
+
+## 14. Open items (owner)
+
+- Review the builder's planet body colours and constellation shapes when they exist.
+- The historical memecoins to reconstruct, only if the 9 Dec fallback triggers.
+- A domain, whenever convenient.
+- Approve the CoinGecko and Superteam constellation shapes when candidates are shown. The approved Solana shape's coordinates are in `docs/visual-direction.md`, section 5.7.
