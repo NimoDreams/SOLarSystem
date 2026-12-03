@@ -11,4 +11,8 @@ keywords = ["cg-"]
 
 [allowlist]
 description = "Fake example values inside documentation"
-paths = ['''docs/superpowers/plans/.*\.md''']
+paths = [
+  '''docs/superpowers/plans/.*\.md''',
+  '''scripts/check-sensitive\.test\.mjs''',
+  '''scripts/check-sensitive\.allow\.json''',
+]
