@@ -43,7 +43,7 @@ describe('ingestPools', () => {
       ['star_to_planet', T - 600],
     ]);
     expect(events(db)[0]).toMatchObject({ rule_id: null, mint: 'M1', company_id: 'unlisted:Q1' });
-    expect(JSON.parse(events(db)[0].detail_json)).toEqual({ dex: 'pump-fun', liquidityUsd: 3000 });
+    expect(JSON.parse(events(db)[0]!.detail_json)).toEqual({ dex: 'pump-fun', liquidityUsd: 3000 });
     expect(memecoin(db, 'M1')).toMatchObject({
       tier: 'asteroid',
       company_id: 'unlisted:Q1',
@@ -90,7 +90,7 @@ describe('ingestPools', () => {
       origin_dex: 'pump-fun',
       first_pool_created_at: T - 900,
     });
-    expect(events(db)[0].at).toBe(T - 900);
+    expect(events(db)[0]!.at).toBe(T - 900);
   });
 
   it('gives each paired company its own memecoin and star_to_planet only for a company first memecoin', () => {
