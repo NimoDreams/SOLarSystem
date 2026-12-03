@@ -1,0 +1,97 @@
+[
+ {
+  "id": "gold",
+  "symbol": "xau",
+  "name": "Gold",
+  "asset_type": "commodity",
+  "image": "https://coin-images.coingecko.com/coins/images/10481/large/logo.png?1774627372",
+  "tokenized_market_data": {
+   "current_price": 3735.26,
+   "market_cap": 5374648968,
+   "total_volume": 589439235,
+   "high_24h": 3758.32,
+   "low_24h": 3628,
+   "price_change_24h": 82.4,
+   "price_change_percentage_24h": 2.25577,
+   "market_cap_change_24h": 188306125,
+   "market_cap_change_percentage_24h": 3.63081,
+   "last_updated": "2026-12-03T20:21:30Z"
+  }
+ },
+ {
+  "id": "nvidia",
+  "symbol": "nvda",
+  "name": "Nvidia",
+  "asset_type": "stock",
+  "image": "https://coin-images.coingecko.com/coins/images/102173743/large/nvidia-tokenized-bStocks-nvdab.png?1781196662",
+  "tokenized_market_data": {
+   "current_price": 149.65,
+   "market_cap": 413762791,
+   "total_volume": 206464895,
+   "high_24h": 152.92,
+   "low_24h": 145.17,
+   "price_change_24h": -2.961551469518156,
+   "price_change_percentage_24h": -1.94062,
+   "market_cap_change_24h": -23103357.52017963,
+   "market_cap_change_percentage_24h": -5.28843,
+   "last_updated": "2026-12-03T20:21:30Z"
+  }
+ },
+ {
+  "id": "circle-internet-group",
+  "symbol": "crcl",
+  "name": "Circle Internet Group",
+  "asset_type": "stock",
+  "image": "https://coin-images.coingecko.com/coins/images/102173742/large/circle-internet-group-tokenized-bStocks-crclb.png?1781196448",
+  "tokenized_market_data": {
+   "current_price": 46.03,
+   "market_cap": 289655707,
+   "total_volume": 60209244,
+   "high_24h": 50.52,
+   "low_24h": 43.17,
+   "price_change_24h": -4.44096679135302,
+   "price_change_percentage_24h": -8.79889,
+   "market_cap_change_24h": -21362033.07523352,
+   "market_cap_change_percentage_24h": -6.86843,
+   "last_updated": "2026-12-03T20:21:30Z"
+  }
+ },
+ {
+  "id": "spacex",
+  "symbol": "spcx",
+  "name": "SpaceX",
+  "asset_type": "stock",
+  "image": "https://coin-images.coingecko.com/coins/images/102173888/large/bstocks_spacex.png?1781280362",
+  "tokenized_market_data": {
+   "current_price": 139.83,
+   "market_cap": 275928606,
+   "total_volume": 91125232,
+   "high_24h": 141.09,
+   "low_24h": 136.98,
+   "price_change_24h": -0.008456107796348533,
+   "price_change_percentage_24h": -0.00605,
+   "market_cap_change_24h": -2429022.451657772,
+   "market_cap_change_percentage_24h": -0.87263,
+   "last_updated": "2026-12-03T20:21:30Z"
+  }
+ },
+ {
+  "id": "alphabet-class-a",
+  "symbol": "googl",
+  "name": "Alphabet Class A",
+  "asset_type": "stock",
+  "image": "https://coin-images.coingecko.com/coins/images/102174363/large/googlb-bstocks.png?1783451303",
+  "tokenized_market_data": {
+   "current_price": 291.14,
+   "market_cap": 211037551,
+   "total_volume": 46021640,
+   "high_24h": 292.53,
+   "low_24h": 285.62,
+   "price_change_24h": -0.848425641879544,
+   "price_change_percentage_24h": -0.29056,
+   "market_cap_change_24h": -2026671.7321736515,
+   "market_cap_change_percentage_24h": -0.9512,
+   "last_updated": "2026-12-03T20:21:30Z"
+  }
+ }
+]
