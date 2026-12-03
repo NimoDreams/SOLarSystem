@@ -118,6 +118,13 @@ describe('instance', () => {
       .join('');
     expect(Buffer.byteLength(text)).toBeLessThan(16 * 1024);
   });
+  it('assembled user data stays under 15,000 bytes, leaving headroom below the 16 KB limit', () => {
+    // Tokens (bucket name, volume id, region) are filled with the longest value they can take.
+    const text = (JSON.parse(userDataText(t)) as Json)['Fn::Base64']['Fn::Join'][1]
+      .map((x: unknown) => (typeof x === 'string' ? x : 'x'.repeat(63)))
+      .join('');
+    expect(Buffer.byteLength(text)).toBeLessThan(15000);
+  });
 });
 
 describe('data volume', () => {
@@ -379,5 +386,114 @@ describe('scripts', () => {
     expect(s).toContain('--workspace shared --workspace recorder');
     expect(s).toContain('npm_config_cache="$HOME_DIR/.npm"');
     expect(s).toContain('KEEP=3');
+  });
+});
+
+describe('update script hardening', () => {
+  const s = script('update-recorder.sh');
+  const fn = (name: string): string => {
+    const start = s.indexOf(`${name}() {`);
+    expect(start).toBeGreaterThan(-1);
+    return s.slice(start, s.indexOf('\n}\n', start) + 2);
+  };
+
+  it('is strict and quiet', () => {
+    expect(s.startsWith('#!/bin/bash\n')).toBe(true);
+    expect(s).toContain('set -euo pipefail');
+    expect(s).not.toMatch(/set\s+-[a-z]*x/);
+  });
+
+  it('A1: lists every file a release must contain', () => {
+    for (const f of [
+      'recorder/dist/main.js', 'infra/lib/recorder-start.sh', 'infra/lib/backup.sh', 'infra/lib/update-recorder.sh',
+      'infra/lib/solarsystem-status.sh', 'infra/lib/systemd/solarsystem-recorder.service',
+      'infra/lib/systemd/solarsystem-backup.service', 'infra/lib/systemd/solarsystem-backup.timer',
+    ]) expect(fn('check_release')).toContain(f);
+  });
+  it('A1: every file install_units installs is one check_release requires', () => {
+    const installed = [...fn('install_units').matchAll(/"\$rel"\/(\S+)/g)].map((m) => m[1]!);
+    expect(installed.length).toBeGreaterThanOrEqual(5);
+    for (const f of installed) expect(fn('check_release')).toContain(f);
+  });
+  it('A1: a missing file fails with its name, and install_units no longer skips silently', () => {
+    expect(fn('check_release')).toMatch(/die "[^\n]*missing \$f/);
+    expect(fn('install_units')).not.toContain('return 0');
+  });
+  it('A1: the release is checked before the recorder is stopped', () => {
+    const sw = fn('switch_to');
+    expect(sw.indexOf('check_release')).toBeGreaterThan(-1);
+    expect(sw.indexOf('check_release')).toBeLessThan(sw.indexOf('systemctl stop'));
+  });
+
+  it('A2: the previous release is found with readlink -e, never readlink -f', () => {
+    expect(s).not.toMatch(/readlink -f/);
+    expect(fn('switch_to')).toContain('readlink -e "$CURRENT"');
+  });
+  it('A2: the rollback hint is printed before the stop and again after the start', () => {
+    const sw = fn('switch_to');
+    expect(fn('rollback_hint')).toContain('roll back with');
+    expect(sw.match(/rollback_hint/g)).toHaveLength(2);
+    expect(sw.indexOf('rollback_hint')).toBeLessThan(sw.indexOf('systemctl stop'));
+    expect(sw.lastIndexOf('rollback_hint')).toBeGreaterThan(sw.indexOf('systemctl start solarsystem-recorder'));
+  });
+
+  it('A3: prune never removes the active release nor the printed rollback target', () => {
+    const p = fn('prune');
+    expect(p).toContain('readlink -e "$CURRENT"');
+    expect(p).toMatch(/"\$dir" != "\$active"/);
+    expect(p).toMatch(/"\$dir" != "\$PREVIOUS"/);
+  });
+  it('A3: a rollback or a re-used release counts as recently used', () => {
+    const rb = s.slice(s.indexOf('if [ "${1:-}" = "--rollback" ]'));
+    expect(rb.indexOf('touch')).toBeGreaterThan(-1);
+    expect(rb.indexOf('touch')).toBeLessThan(rb.indexOf('switch_to'));
+  });
+
+  it('A4: --rollback rejects dot names and anything that is not a built direct child of the releases directory', () => {
+    const rd = fn('release_dir');
+    // the name pattern cannot start with a dot, so ".", ".." and hidden names fail
+    const pattern = /\[\[ "\$1" =~ (\S+) \]\]/.exec(rd)?.[1];
+    expect(pattern).toBeDefined();
+    const re = new RegExp(pattern!);
+    for (const bad of ['.', '..', '.staging-1', '.hidden', 'a/b', '../x', '', '-x']) expect(re.test(bad)).toBe(false);
+    for (const good of ['main-0123456789ab', 'v1.2.3-0123456789ab', 'feat_x-0123456789ab']) expect(re.test(good)).toBe(true);
+    expect(rd).toContain('readlink -e');
+    expect(rd).toMatch(/dirname/);
+    expect(rd).toContain('.built');
+    expect(s).toMatch(/--rollback[\s\S]*release_dir "\$\{2:-\}"/);
+  });
+
+  it('A5: the service user builds in a staging directory outside the releases directory', () => {
+    expect(s).toMatch(/STAGE=\$ROOT\/\.staging-\$\$/);
+    expect(s).toMatch(/install -d -o solarsystem -g solarsystem -m 700 [^\n]*"\$STAGE"/);
+    expect(s).not.toMatch(/install -d -o solarsystem[^\n]*"\$RELEASES"/);
+    expect(s).toContain('install -d -o root -g root -m 755 "$ROOT" "$RELEASES"');
+  });
+  it('A5: the built tree is made root-owned and not group/other-writable before it is moved into place and switched to', () => {
+    const build = s.indexOf('npm ci');
+    const chown = s.indexOf('chown -R root:root');
+    const chmod = s.indexOf('chmod -R u+rwX,go+rX,go-w');
+    const move = s.indexOf('mv "$STAGE/r" "$target"');
+    const flow = s.indexOf('switch_to "$target"\nprune');
+    expect(build).toBeGreaterThan(-1);
+    expect(build).toBeLessThan(chown);
+    expect(chown).toBeLessThan(move);
+    expect(chmod).toBeGreaterThan(build);
+    expect(chmod).toBeLessThan(move);
+    expect(move).toBeLessThan(flow);
+  });
+
+  it('A6: refuses to run without the data volume, takes a lock, and clears stale staging before any work', () => {
+    const mount = s.indexOf('mountpoint -q "$DATA"');
+    const lock = s.indexOf('flock -n 9');
+    const stale = s.indexOf('rm -rf "$ROOT"/.staging-*');
+    const clone = s.indexOf('git clone');
+    for (const i of [mount, lock, stale]) {
+      expect(i).toBeGreaterThan(-1);
+      expect(i).toBeLessThan(clone);
+      expect(i).toBeLessThan(s.indexOf('if [ "${1:-}" = "--rollback" ]'));
+    }
+    expect(lock).toBeLessThan(stale);
+    expect(s).toContain('DATA=/var/lib/solarsystem');
   });
 });
