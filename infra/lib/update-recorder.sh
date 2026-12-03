@@ -143,7 +143,7 @@ fi
 
 # Git as root with no system, user or repository configuration and no hooks.
 root_git() {
-  env -i PATH="$SAFE_PATH" HOME="$STAGE/gh" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+  env -i PATH="$SAFE_PATH" HOME="$STAGE/gh" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
     git -c protocol.file.allow=never -c core.hooksPath=/dev/null "$@"
 }
 

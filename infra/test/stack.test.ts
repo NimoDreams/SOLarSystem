@@ -504,7 +504,7 @@ describe('update script hardening', () => {
   // Fix round 1 (R40, R41)
   it('R40a: root clones the ref itself with a neutral git configuration', () => {
     const g = fn('root_git');
-    for (const x of ['env -i', 'GIT_CONFIG_NOSYSTEM=1', 'GIT_CONFIG_GLOBAL=/dev/null', 'HOME="$STAGE/gh"', 'protocol.file.allow=never', 'core.hooksPath=/dev/null']) {
+    for (const x of ['env -i', 'GIT_CONFIG_NOSYSTEM=1', 'GIT_CONFIG_GLOBAL=/dev/null', 'GIT_TERMINAL_PROMPT=0', 'HOME="$STAGE/gh"', 'protocol.file.allow=never', 'core.hooksPath=/dev/null']) {
       expect(g).toContain(x);
     }
     expect(s).toContain('root_git clone --quiet --no-checkout "$REPO_URL" "$SRC"');
