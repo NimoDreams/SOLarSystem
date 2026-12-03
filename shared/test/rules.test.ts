@@ -15,6 +15,8 @@ describe('RULES', () => {
     expect(RULES.moonLiquidityUsd.value).toBe(25000);
     expect(RULES.moonDemoteLiquidityUsd.value).toBe(20000);
     expect(RULES.moonDemoteChecks.value).toBe(2);
+    expect(RULES.moonDemoteMinGapSec.value).toBe(1200);
+    expect(RULES.moonDemoteMinGapSec.unit).toBe('seconds');
     expect(RULES.activeVolumeUsd.value).toBe(1);
     expect(RULES.fadeAfterDays.value).toBe(30);
     expect(RULES.heatLaunchUsd.value).toBe(1000);

@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { CgClient } from '../src/cg.js';
-import { fetchPage, parseMegafilterPage } from '../src/megafilter.js';
+import { fetchPage, fetchPageDetailed, parseMegafilterPage } from '../src/megafilter.js';
 
 const dir = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -108,5 +108,22 @@ describe('fetchPage', () => {
         },
       },
     ]);
+  });
+});
+
+describe('fetchPageDetailed', () => {
+  const clientOf = (body: unknown) => ({ get: async () => body });
+  it('reports the raw data length next to the parsed rows', async () => {
+    const r = await fetchPageDetailed(clientOf(fixture('megafilter-volume')), 'h24_volume_usd_desc', 1);
+    expect(r.rows).toHaveLength(20);
+    expect(r.rawCount).toBe(20);
+  });
+  it('reports 0 for an empty list and null when the body has no data array', async () => {
+    expect((await fetchPageDetailed(clientOf({ data: [] }), 'h24_volume_usd_desc', 1)).rawCount).toBe(0);
+    expect(await fetchPageDetailed(clientOf({ error: 'x' }), 'h24_volume_usd_desc', 1)).toEqual({ rows: [], rawCount: null });
+    expect((await fetchPageDetailed(clientOf('nope'), 'h24_volume_usd_desc', 1)).rawCount).toBeNull();
+  });
+  it('keeps the raw count when every row is malformed', async () => {
+    expect(await fetchPageDetailed(clientOf({ data: [{}, {}, {}] }), 'h24_volume_usd_desc', 1)).toEqual({ rows: [], rawCount: 3 });
   });
 });

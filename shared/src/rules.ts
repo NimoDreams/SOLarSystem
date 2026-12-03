@@ -6,6 +6,7 @@ export type RuleId =
   | 'moonLiquidityUsd'
   | 'moonDemoteLiquidityUsd'
   | 'moonDemoteChecks'
+  | 'moonDemoteMinGapSec'
   | 'activeVolumeUsd'
   | 'fadeAfterDays'
   | 'heatLaunchUsd'
@@ -18,7 +19,7 @@ export type RuleId =
 export interface Rule {
   id: RuleId;
   value: number;
-  unit: 'usd' | 'days' | 'checks' | 'ratio' | 'count';
+  unit: 'usd' | 'days' | 'checks' | 'ratio' | 'count' | 'seconds';
   /** The rule in plain words, quoting its current value. */
   statement: string;
   /** Why the rule is what it is. */
@@ -31,6 +32,7 @@ const V = {
   moonLiquidityUsd: 25000,
   moonDemoteLiquidityUsd: 20000,
   moonDemoteChecks: 2,
+  moonDemoteMinGapSec: 1200,
   activeVolumeUsd: 1,
   fadeAfterDays: 30,
   heatLaunchUsd: 1000,
@@ -64,6 +66,13 @@ export const RULES: Record<RuleId, Rule> = {
     unit: 'checks',
     statement: `A moon is demoted after its liquidity has been under ${usd(V.moonDemoteLiquidityUsd)} on ${V.moonDemoteChecks} consecutive active checks.`,
     reason: 'Waiting for more than one low reading stops a single bad reading from making a moon flicker in and out.',
+  },
+  moonDemoteMinGapSec: {
+    id: 'moonDemoteMinGapSec',
+    value: V.moonDemoteMinGapSec,
+    unit: 'seconds',
+    statement: `A moon's two low-liquidity checks must be at least ${V.moonDemoteMinGapSec / 60} minutes apart.`,
+    reason: "A moon's two low-liquidity checks must be at least 20 minutes apart, so a brief dip does not demote it.",
   },
   activeVolumeUsd: {
     id: 'activeVolumeUsd',

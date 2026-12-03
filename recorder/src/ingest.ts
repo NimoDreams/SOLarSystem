@@ -132,7 +132,7 @@ interface Hint {
 /**
  * Recomputes one memecoin from its pools, decides its tier and writes the events and observation.
  * `sweepId` (the sweep's start time) is null outside a counted sweep; a memecoin is checked for demotion
- * at most once per sweep id.
+ * at most once per moonDemoteMinGapSec.
  */
 function recompute(
   s: Stmts,
@@ -169,7 +169,9 @@ function recompute(
   const name = hint?.name ?? stored?.name ?? '';
   const symbol = hint?.symbol ?? stored?.symbol ?? '';
 
-  const countsAsCheck = sweepId !== null && stored?.last_check_sweep !== sweepId;
+  // a check counts only when the last one was long enough ago, so two sweeps run back to back count once
+  const lastCheck = stored?.last_check_sweep ?? null;
+  const countsAsCheck = sweepId !== null && (lastCheck === null || sweepId - lastCheck >= RULES.moonDemoteMinGapSec.value);
   const checkSweep = countsAsCheck ? sweepId : (stored?.last_check_sweep ?? null);
   const active = volume >= RULES.activeVolumeUsd.value;
   const lastActive = active ? now : (stored?.last_active_at ?? firstCreated);
@@ -268,7 +270,15 @@ export function ingestPools(
 
 export function finishSweep(
   db: Db,
-  o: { now: number; sweep: 'active' | 'full'; seen: Set<string>; sweepStartedAt: number; complete: boolean },
+  o: {
+    now: number;
+    sweep: 'active' | 'full';
+    seen: Set<string>;
+    sweepStartedAt: number;
+    complete: boolean;
+    /** Start of the previous complete active sweep: only pools nothing refreshed since then may be zeroed. */
+    zeroOlderThan?: number;
+  },
 ): IngestResult {
   const sweepId = requireSweepStart(o.sweep, o.sweepStartedAt) as number;
   const s = stmts(db);
@@ -278,9 +288,9 @@ export function finishSweep(
     const add = (mint: string, companyId: string) => touched.set(groupKey(companyId, mint), { mint, companyId, counted: true });
     for (const r of relinkPending(db)) touched.set(groupKey(r.companyId, r.mint), { ...r, counted: false });
 
-    // Only a complete active sweep proves a pool fell off the list, and only pools nobody refreshed since it began.
-    if (o.sweep === 'active' && o.complete) {
-      const live = s.activePools.all(RULES.activeVolumeUsd.value, sweepId) as Array<{
+    // Only a complete active sweep proves a pool fell off the list, and only pools nobody refreshed since the previous complete one began (the order shifts while a sweep reads).
+    if (o.sweep === 'active' && o.complete && typeof o.zeroOlderThan === 'number') {
+      const live = s.activePools.all(RULES.activeVolumeUsd.value, o.zeroOlderThan) as Array<{
         address: string;
         base_mint: string;
         quote_mint: string;
