@@ -99,18 +99,23 @@ function issuersOf(s: Snapshot, companyId: string): Issuer[] {
   });
 }
 
+/** A planet's liquidity and 24h volume: the sums over its memecoins that have not faded. */
+export function liveTotals(coins: SnapshotMemecoin[]): { liquidityUsd: number; volume24hUsd: number } {
+  let liquidityUsd = 0;
+  let volume24hUsd = 0;
+  for (const m of coins) {
+    if (m.tier === 'faded') continue;
+    liquidityUsd += zero(m.liquidityUsd);
+    volume24hUsd += zero(m.volume24hUsd);
+  }
+  return { liquidityUsd, volume24hUsd };
+}
+
 function planetEntry(s: Snapshot, companyId: string, coins: SnapshotMemecoin[], norms: Map<string, PlanetNorm>): PlanetEntry {
   const counts: Record<Tier, number> = { moon: 0, asteroid: 0, dust: 0, faded: 0 };
-  let liquidity = 0;
-  let volume = 0;
-  const live: SnapshotMemecoin[] = [];
-  for (const m of coins) {
-    counts[m.tier]++;
-    if (m.tier === 'faded') continue;
-    live.push(m);
-    liquidity += zero(m.liquidityUsd);
-    volume += zero(m.volume24hUsd);
-  }
+  for (const m of coins) counts[m.tier]++;
+  const live = coins.filter((m) => m.tier !== 'faded');
+  const { liquidityUsd: liquidity, volume24hUsd: volume } = liveTotals(coins);
   const launches24h = s.launches24h.get(companyId) ?? 0;
   const norm = norms.get(companyId) ?? { avgDailyVolume7dUsd: volume, usualActivityUsd: activity(volume, launches24h), daysRecorded: 0 };
   // creation time, a missing one last, then mint
