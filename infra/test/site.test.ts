@@ -21,6 +21,34 @@ function loadStatus(): StatusApi {
   return api;
 }
 
+type El = { textContent: string; className: string };
+type FetchCall = { url: unknown; init: unknown };
+
+/** Runs status.js with a stub document and fetch (the browser path). `respond` makes each fetch's answer. */
+function runInPage(respond: () => Promise<unknown>): { line: El; counts: El; calls: FetchCall[]; intervals: number[]; tick: () => void } {
+  const line: El = { textContent: '', className: '' };
+  const counts: El = { textContent: 'stale', className: '' };
+  const calls: FetchCall[] = [];
+  const intervals: number[] = [];
+  const callbacks: (() => void)[] = [];
+  const document = { getElementById: (id: string) => (id === 'status-line' ? line : id === 'status-counts' ? counts : null) };
+  const fetch = (url: unknown, init: unknown): Promise<unknown> => {
+    calls.push({ url, init });
+    return respond();
+  };
+  const setInterval = (fn: () => void, ms: number): number => {
+    callbacks.push(fn);
+    intervals.push(ms);
+    return 1;
+  };
+  runInNewContext(site('status.js'), { document, fetch, setInterval, Date, Number, Error });
+  return { line, counts, calls, intervals, tick: () => callbacks[0]!() };
+}
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+const ok = (body: () => Promise<unknown>): Promise<unknown> => Promise.resolve({ ok: true, status: 200, json: body });
+
 const NOW = 1_765_000_000;
 const meta = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   version: 1,
@@ -152,8 +180,13 @@ describe('status line', () => {
       meta({ generatedAt: 'soon' }),
       meta({ generatedAt: null }),
       meta({ generatedAt: Number.NaN }),
+      meta({ generatedAt: '' }),
+      meta({ generatedAt: String(NOW - 42) }),
+      meta({ generatedAt: true }),
       meta({ state: 'ended', recordingEndedAt: null }),
       meta({ state: 'ended', recordingEndedAt: 1e20 }),
+      meta({ state: 'ended', recordingEndedAt: '' }),
+      meta({ state: 'ended', recordingEndedAt: '1797809400' }),
     ];
     for (const m of bad) {
       const s = api.describeStatus(m, NOW);
@@ -170,5 +203,95 @@ describe('status line', () => {
     expect(api.describeStatus(odd, NOW).counts).toBeNull();
     const text = meta({ counts: { planets: 2, stars: 3, memecoins: { moon: '<b>1</b>', asteroid: 0, dust: 0, faded: 0 } } });
     expect(api.describeStatus(text, NOW).counts).toBeNull();
+  });
+
+  it('counts must be non-negative whole numbers: strings, blanks, negatives and fractions leave the counts out', () => {
+    const api = loadStatus();
+    const tiers = { moon: 1, asteroid: 2, dust: 3, faded: 4 };
+    const bad: unknown[] = ['', ' ', '7', -1, 1.5, Number.POSITIVE_INFINITY, true, null];
+    for (const v of bad) {
+      expect(api.describeStatus(meta({ counts: { planets: v, stars: 3, memecoins: tiers } }), NOW).counts, `planets ${String(v)}`).toBeNull();
+      expect(api.describeStatus(meta({ counts: { planets: 2, stars: 3, memecoins: { ...tiers, moon: v } } }), NOW).counts, `moon ${String(v)}`).toBeNull();
+    }
+    expect(api.describeStatus(meta({ counts: { planets: 0, stars: 0, memecoins: { moon: 0, asteroid: 0, dust: 0, faded: 0 } } }), NOW).counts).toBe(
+      '0 planets, 0 stars, 0 memecoins, 0 moons',
+    );
+  });
+});
+
+describe('status line in the page (stub document and fetch)', () => {
+  it('starts with "Checking status..." and fetches meta.json without cookies or cache', async () => {
+    const page = runInPage(() => new Promise(() => {}));
+    expect(page.line.textContent).toBe('Checking status...');
+    expect(page.calls).toEqual([{ url: '/data/v1/meta.json', init: { cache: 'no-store', credentials: 'omit' } }]);
+    expect(page.intervals).toEqual([30000]);
+  });
+
+  it('writes the line, its class and the counts as text', async () => {
+    const body = meta({ generatedAt: Math.floor(Date.now() / 1000) - 5 });
+    const page = runInPage(() => ok(() => Promise.resolve(body)));
+    await settle();
+    expect(page.line.textContent).toMatch(/^LIVE, updated \d+ seconds? ago$/);
+    expect(page.line.className).toBe('status-line status-live');
+    expect(page.counts.textContent).toBe('45 planets, 1,055 stars, 6,622 memecoins, 22 moons');
+  });
+
+  it('clears the counts when the body has none', async () => {
+    const page = runInPage(() => ok(() => Promise.resolve(meta({ state: 'paused', counts: null }))));
+    await settle();
+    expect(page.line.textContent).toBe('Paused');
+    expect(page.line.className).toBe('status-line status-paused');
+    expect(page.counts.textContent).toBe('');
+  });
+
+  it('a rejected fetch reads as unavailable', async () => {
+    const page = runInPage(() => Promise.reject(new Error('offline')));
+    await settle();
+    expect(page.line.textContent).toBe('Status unavailable');
+    expect(page.line.className).toBe('status-line status-unavailable');
+    expect(page.counts.textContent).toBe('');
+  });
+
+  it('a non-OK status reads as unavailable and does not parse the body', async () => {
+    let parsed = false;
+    const page = runInPage(() =>
+      Promise.resolve({
+        ok: false,
+        status: 404,
+        json: () => {
+          parsed = true;
+          return Promise.resolve({});
+        },
+      }),
+    );
+    await settle();
+    expect(parsed).toBe(false);
+    expect(page.line.textContent).toBe('Status unavailable');
+    expect(page.line.className).toBe('status-line status-unavailable');
+  });
+
+  it('a body that is not JSON reads as unavailable', async () => {
+    const page = runInPage(() => ok(() => Promise.reject(new SyntaxError('Unexpected token'))));
+    await settle();
+    expect(page.line.textContent).toBe('Status unavailable');
+    expect(page.line.className).toBe('status-line status-unavailable');
+  });
+
+  it('markup in a body is shown as text, never interpreted', async () => {
+    const page = runInPage(() => ok(() => Promise.resolve(meta({ state: '<img src=x onerror=alert(1)>' }))));
+    await settle();
+    expect(page.line.textContent).toBe('Status unavailable');
+    expect(page.counts.textContent).toBe('');
+  });
+
+  it('the timer fetches again and shows the new answer', async () => {
+    let n = 0;
+    const page = runInPage(() => (n++ === 0 ? Promise.reject(new Error('x')) : ok(() => Promise.resolve(meta({ state: 'paused' })))));
+    await settle();
+    expect(page.line.textContent).toBe('Status unavailable');
+    page.tick();
+    await settle();
+    expect(page.calls).toHaveLength(2);
+    expect(page.line.textContent).toBe('Paused');
   });
 });

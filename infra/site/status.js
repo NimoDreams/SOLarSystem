@@ -1,5 +1,5 @@
 // Fills the placeholder page's status line from /data/v1/meta.json, every 30 seconds.
-// Text only: every value goes through textContent, and numbers pass Number() and Number.isFinite first.
+// Text only: every value goes through textContent, and numbers must be real JSON numbers (counts: non-negative whole numbers) first.
 // Without a document (the infra tests run it that way) it only exposes describeStatus.
 (function () {
   'use strict';
@@ -8,10 +8,14 @@
   var REFRESH_MS = 30000;
   var UNAVAILABLE = { line: 'Status unavailable', tone: 'unavailable', counts: null };
 
+  // Only a real JSON number counts: a string (including "") is never converted.
   function finite(value) {
-    if (typeof value !== 'number' && typeof value !== 'string') return null;
-    var n = Number(value);
-    return Number.isFinite(n) ? n : null;
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  }
+
+  function count(value) {
+    var n = finite(value);
+    return n !== null && n >= 0 && Number.isInteger(n) ? n : null;
   }
 
   function plural(n, one, many) {
@@ -20,14 +24,14 @@
 
   function describeCounts(counts) {
     if (!counts || typeof counts !== 'object') return null;
-    var planets = finite(counts.planets);
-    var stars = finite(counts.stars);
+    var planets = count(counts.planets);
+    var stars = count(counts.stars);
     var tiers = counts.memecoins;
     if (planets === null || stars === null || !tiers || typeof tiers !== 'object') return null;
-    var moon = finite(tiers.moon);
-    var asteroid = finite(tiers.asteroid);
-    var dust = finite(tiers.dust);
-    var faded = finite(tiers.faded);
+    var moon = count(tiers.moon);
+    var asteroid = count(tiers.asteroid);
+    var dust = count(tiers.dust);
+    var faded = count(tiers.faded);
     if (moon === null || asteroid === null || dust === null || faded === null) return null;
     return [
       plural(planets, 'planet', 'planets'),

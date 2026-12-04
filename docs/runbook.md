@@ -19,7 +19,7 @@ How to read the commands:
 5. The CoinGecko API key, stored encrypted in AWS Parameter Store. It never appears in the code, the stack or the logs.
 6. The publisher: a second background service on the same server. Every minute it reads the recorder's database (it never changes it) and writes the public data files to the bucket's `data/` folder. It has no API key and never calls CoinGecko.
 7. A public address (Amazon CloudFront, an address like `https://<letters-and-digits>.cloudfront.net`; the stack calls it `SiteUrl`). It serves the bucket's `site/` folder as the web page and `data/` as `/data/...`. Nothing else in the bucket can be reached through it; the backups cannot.
-8. Two alarms that email you once you subscribe (section 9.4): one when nothing has been published for about 10 to 15 minutes, one when the recorder has made no API call for about 20 to 25 minutes.
+8. Two alarms that email you once you subscribe (section 9.5): one when nothing has been published for about 10 to 15 minutes, one when the recorder has made no API call for about 20 to 25 minutes.
 9. A copy of the recorder's, publisher's and backup's log lines in CloudWatch Logs, kept 30 days (section 7, "Logs in CloudWatch").
 
 What it costs, about $21 to $24 a month in `us-east-1`:
@@ -239,7 +239,7 @@ This section is for a deploy into an account where the stack does not exist yet.
    npm ci
    ```
 
-   Expect `HEAD is now at ...` (git also explains "detached HEAD"; that is fine). Stay on the tag for the whole of section 5 and while you upload the placeholder page (section 9.3); the end of 5.4 says when to switch back to `main`.
+   Expect `HEAD is now at ...` (git also explains "detached HEAD"; that is fine). Stay on the tag for the whole of section 5 and while you upload the placeholder page (section 9.4); the end of 5.4 says when to switch back to `main`.
 
 3. **The key parameter exists** (section 3). Without it the recorder restarts every 30 seconds until it exists.
 
@@ -324,7 +324,7 @@ SolarSystemStack.InstanceId = <instance-id>
 SolarSystemStack.SiteUrl = https://<letters-and-digits>.cloudfront.net
 ```
 
-(the order of the five lines may differ) and a `Stack ARN` line. Write `<bucket-name>` and `<instance-id>` in your notes (they are needed below). The other three are read straight from the stack when needed (section 9.3). All five are private: keep them out of the repository. They are private: keep them out of the repository. If you lose them:
+(the order of the five lines may differ) and a `Stack ARN` line. Write `<bucket-name>` and `<instance-id>` in your notes (they are needed below). The other three are read straight from the stack when needed (section 9.4). All five are private: keep them out of the repository. If you lose them:
 
 ```
 aws cloudformation describe-stacks --region us-east-1 --stack-name SolarSystemStack --query 'Stacks[0].Outputs' --output table
@@ -336,7 +336,7 @@ If the terminal shows an error part-way through (for example your credentials ex
 
 "Deploy finished" only means AWS created the resources. The server is now booting and setting itself up, which takes several more minutes. One deploy sets up everything: first boot installs the update script from the tag, builds the release, and starts the recorder, the publisher and the log shipping. Nothing needs to be run twice. Go to section 6.
 
-Stay on the tag until you have uploaded the placeholder page (section 9.3, which you reach from Check 12 after section 6): the page is uploaded from this checkout, and that step says when to go back to the main branch.
+Stay on the tag until you have uploaded the placeholder page (section 9.4, which you reach from Check 12 after section 6): the page is uploaded from this checkout, and that step says when to go back to the main branch.
 
 ## 6. Check the server
 
@@ -569,7 +569,7 @@ Only when you change the image on purpose: follow section 11, then repeat Checks
 
 ### Check 12. After a first deploy: the public side
 
-On a first deploy (section 5), the stack has made the public address, but the placeholder page is not uploaded and nobody receives the alarm emails yet. Do sections 9.3, 9.4 and 9.5 now, still on the tag you deployed. Skip 9.1 and 9.2: they are only for adding `recorder-v4` to a server that runs `recorder-v3`.
+On a first deploy (section 5), the stack has made the public address, but the placeholder page is not uploaded and nobody receives the alarm emails yet. Do sections 9.4, 9.5 and 9.6 now, still on the tag you deployed. Skip 9.1 to 9.3: they are only for adding `recorder-v4` to a server that runs `recorder-v3`.
 
 ## 7. Day to day
 
@@ -638,16 +638,16 @@ The first shows the last 50 lines: normally one line a minute like `published <n
 
 **The publisher's own small database.** The publisher keeps one sample per planet per hour in `/var/lib/solarsystem/publisher.db`, beside the recorder's database, to work out each planet's "usual activity". It is **not** backed up, on purpose: everything in it can be lost without harm. If it is ever lost, the publisher starts a new one by itself, and "usual activity" simply counts from that day. If it is damaged, the publisher logs `could not open the planet history, publishing without it` and carries on publishing everything else; tell the agents. Never delete or move `solarsystem.db`; `publisher.db` is the only file there that is safe to lose.
 
-**Alarm emails.** Once you have subscribed (section 9.4), AWS emails you whenever an alarm changes state: once when it goes into alarm (`ALARM`) and once when it recovers (`OK`). The email's subject names the alarm; its name contains `PublishedOk` or `RecorderIdle`. Both alarms are measured by the publisher, which sends two numbers to CloudWatch every minute; if it sends nothing, both alarms count that as bad.
+**Alarm emails.** Once you have subscribed (section 9.5), AWS emails you whenever an alarm changes state: once when it goes into alarm (`ALARM`) and once when it recovers (`OK`). The email's subject names the alarm; its name contains `PublishedOk` or `RecorderIdle`. Both alarms are measured by the publisher, which sends two numbers to CloudWatch every minute; if it sends nothing, both alarms count that as bad.
 
 | Email | What it means | What to do |
 |---|---|---|
 | `ALARM` for `PublishedOk` | Nothing has been published successfully for about 10 to 15 minutes. The site keeps showing the last files, and its status line turns to "Stale". | On the server: `sudo solarsystem-status` (first line) and the publisher's log (above). If the publisher is not active, see "Publisher not active" in section 12. If it is active and the log shows `publish cycle failed`, tell the agents with the message. If the log shows normal `published` lines but also `heartbeat failed`, the files are fine and only the alarm metric is failing: tell the agents. |
-| `ALARM` for `RecorderIdle` | The recorder has made no API call for about 20 to 25 minutes. Also expected when CoinGecko refuses the key or the recording has ended. | On the server: `sudo solarsystem-status`. `ACCESS REFUSED SINCE` or `RECORDING ENDED AT`: see those entries above. Otherwise check Check 7 (is the recorder running?) and its log with `failed`. If the recorder looks healthy, tell the agents. |
+| `ALARM` for `RecorderIdle` | The recorder has made no API call for about 20 to 25 minutes. Also expected once the recording has ended. (While CoinGecko refuses the key and the recorder is only probing, every request still counts, so this alarm stays quiet.) | On the server: `sudo solarsystem-status`. `ACCESS REFUSED SINCE` or `RECORDING ENDED AT`: see those entries above. Otherwise check Check 7 (is the recorder running?) and its log with `failed`. If the recorder looks healthy, tell the agents. |
 | Both `ALARM` emails at about the same time | Most likely the publisher itself has stopped (it measures both). | As for `PublishedOk`, first. |
 | `OK` for either | That alarm has recovered. | Nothing. |
 
-Right after a deploy that creates the alarms, both are in `ALARM` until the publisher has run for a few minutes (section 9.5 explains the emails you may get then). After a rollback to a release from before the publisher, both go into `ALARM` within about 15 minutes; that is intended (section 9.7).
+Right after a deploy that creates the alarms, both are in `ALARM` until the publisher has run for a few minutes (section 9.6 explains the emails you may get then). After a rollback to a release from before the publisher, both go into `ALARM` within about 15 minutes; that is intended (section 9.8).
 
 **Logs in CloudWatch.** The recorder's, publisher's and backup's log lines are also copied to CloudWatch Logs, log group `/solarsystem/recorder`, kept 30 days. This lets you read them without a session, and keeps them if the server is lost. Lines are copied from the moment the copying was set up; nothing older. To read them, in the AWS console: CloudWatch, Logs, Log groups, `/solarsystem/recorder`, then the one log stream (it is named after the instance). Or on the Mac:
 
@@ -667,7 +667,7 @@ When the agents tell you there is a new version `<tag>`, **on the server:**
 sudo solarsystem-update <tag>
 ```
 
-**One run is enough** (from `recorder-v4` on; the one-time exception, the move from `recorder-v3` to `recorder-v4`, is in section 9.2). The update script updates itself: if the new version carries a newer copy of `solarsystem-update`, the command installs that copy, says `updating solarsystem-update itself...` (before `building release`), and carries on with the new copy in the same run.
+**One run is enough** (from `recorder-v4` on; the one-time exception, the move from `recorder-v3` to `recorder-v4`, is in section 9.3). The update script updates itself: if the new version carries a newer copy of `solarsystem-update`, the command installs that copy, says `updating solarsystem-update itself...` (before `building release`), and carries on with the new copy in the same run.
 
 It checks the data disk is mounted and no other update is running, downloads the new version, builds a copy of it as the recorder's user (in a sealed-off build that cannot see the data disk) while the old one keeps recording, makes the result read-only, checks its scripts are exactly the downloaded ones and that it has every file it needs, and only then stops the publisher and the recorder and switches. Then it starts both again and refreshes the log shipping. Expect, after a few minutes of build output:
 
@@ -711,7 +711,7 @@ Possible messages and what they mean:
 sudo install -m 755 /opt/solarsystem/current/infra/lib/update-recorder.sh /usr/local/sbin/solarsystem-update
 ```
 
-This prints nothing when it works. Then tell the agents.
+This prints nothing when it works. Use this command only while a `recorder-v4` or later release is active (`readlink /opt/solarsystem/current`): after a rollback to a `recorder-v3-` release it would put back the old two-run update script. Then tell the agents.
 
 **Roll back** to the version you had before:
 
@@ -721,17 +721,37 @@ sudo solarsystem-update --rollback <old-release-name>
 
 It switches to a version already on the server, without downloading anything. To see which versions are on the server: `ls /opt/solarsystem/releases`. The three newest are kept, plus always the active one and the last rollback target.
 
-A rollback keeps the newest `solarsystem-update`: it never puts back an older copy of the update script. Rolling back to a release from before the publisher (a name starting `recorder-v3-`) stops and disables the publisher; section 9.7 says what that means for the site and the alarms. To go forward again, run `sudo solarsystem-update <tag>` with the newer tag (one run; it reuses the release already built).
+A rollback keeps the newest `solarsystem-update`: it never puts back an older copy of the update script. Rolling back to a release from before the publisher (a name starting `recorder-v3-`) stops and disables the publisher; section 9.8 says what that means for the site and the alarms. To go forward again, run `sudo solarsystem-update <tag>` with the newer tag (one run; it reuses the release already built).
 
 ## 9. Publisher and public address (release recorder-v4)
 
 This section adds the publisher, the public address, the two alarms and the log copying to the stack and server you already have, which run `recorder-v3`. Do it once, top to bottom. It takes about an hour, most of it waiting.
 
-If you are deploying from scratch instead (no stack yet), section 5 sets all of this up in one deploy: skip 9.1 and 9.2, and do 9.3 to 9.5 after section 6 (Check 12 sends you here).
+If you are deploying from scratch instead (no stack yet), section 5 sets all of this up in one deploy: skip 9.1 to 9.3, and do 9.4 to 9.6 after section 6 (Check 12 sends you here).
 
-What happens to the recording: the deploy in 9.1 stops and starts the server once (a minute or two without recording), and each update run in 9.2 stops the recorder for up to 5 minutes while it switches. Nothing recorded is lost; the recorder carries on where it stopped.
+What happens to the recording: the deploy in 9.2 stops and starts the server once (a minute or two without recording), and each update run in 9.3 stops the recorder for up to 5 minutes while it switches. Nothing recorded is lost; the recorder carries on where it stopped.
 
-### 9.1 Preview and deploy
+### 9.1 Before you deploy: check the server and take a backup
+
+This is the first time the server will be stopped and started on purpose (by the deploy in 9.2). Check that it will come back by itself, and take a fresh backup first. Do not deploy anything until this step is done.
+
+Open a session (section 6, Check 2) with the `<instance-id>` from your notes. **On the server:**
+
+```
+grep solarsystem /etc/fstab
+systemctl is-enabled solarsystem-recorder
+sudo systemctl start solarsystem-backup.service
+sudo systemctl status solarsystem-backup.service --no-pager
+```
+
+Expect:
+- `grep`: exactly one line, `UUID=<uuid> /var/lib/solarsystem xfs defaults,nofail 0 2`. This line is what mounts the data disk again after the server is stopped and started. Without it the recorder would not come back.
+- `is-enabled`: `enabled`.
+- the third command is the "Take one now" backup of section 10; it prints nothing and returns in a few seconds. The status must show `status=0/SUCCESS`.
+
+If the `grep` prints nothing, or `is-enabled` says anything other than `enabled`, or the backup failed: **do not deploy.** Tell the agents what you saw (in words; no ids). Then type `exit` to leave the session.
+
+### 9.2 Preview and deploy
 
 **On the Mac**, in a terminal where you have set `AWS_PROFILE` and the region (section 1), from the repository folder:
 
@@ -739,10 +759,11 @@ What happens to the recording: the deploy in 9.1 stops and starts the server onc
 git fetch --tags
 git ls-remote --tags origin recorder-v4
 git checkout recorder-v4
+source ~/.nvm/nvm.sh && nvm use
 npm ci
 ```
 
-The second command must print one or two lines ending in `refs/tags/recorder-v4`; if it prints nothing, the tag is not on GitHub yet: stop and ask the agents. Expect `HEAD is now at ...` from the checkout. Stay on this tag until 9.3 says to go back to the main branch.
+The second command must print one or two lines ending in `refs/tags/recorder-v4`; if it prints nothing, the tag is not on GitHub yet: stop and ask the agents. Expect `HEAD is now at ...` from the checkout. Stay on this tag until 9.4 says to go back to the main branch.
 
 Preview the changes. Use the same `<ami-id>` as always (section 4); a different one would replace the server.
 
@@ -784,9 +805,18 @@ If the terminal stops with an error part-way, do not run the deploy again while 
 
 The deploy does **not** change the code running on the server: it still runs `recorder-v3`, without a publisher. That is the next step.
 
-### 9.2 Update the server: run the update twice, this one time
+### 9.3 Update the server: run the update twice, this one time
 
-Open a session (section 6, Check 2) with the `<instance-id>` from your notes. Wait two or three minutes after the deploy finished, so the server has started again. **On the server:**
+Open a session (section 6, Check 2) with the `<instance-id>` from your notes. Wait two or three minutes after the deploy finished, so the server has started again. **On the server**, first check that it came back properly (this is section 6, Check 10):
+
+```
+findmnt /var/lib/solarsystem
+sudo systemctl status solarsystem-recorder --no-pager
+```
+
+Expect `findmnt` to print one line with `/var/lib/solarsystem`, the 10G device and `xfs`, and the status to show `Active: active (running)`. There is no publisher yet, so `sudo solarsystem-status` shows no `Publisher:` line or says `Publisher: inactive`; that is right at this point. If `findmnt` prints nothing, the data disk did not mount: do not run the update; see "`solarsystem-update` says the data disk is not mounted" in section 12 and tell the agents.
+
+Then, still **on the server**:
 
 ```
 sudo /usr/local/sbin/solarsystem-update recorder-v4
@@ -854,7 +884,7 @@ sudo tail -n 20 /opt/aws/amazon-cloudwatch-agent/logs/amazon-cloudwatch-agent.lo
 
 Expect, in order: `active`; three recent lines from the recorder or publisher (each with today's date and time); `enabled`; and agent lines with no `AccessDenied` in them. If `logrotate.timer` is not `enabled`, or the agent log shows `AccessDenied`, tell the agents (the recorder and publisher are unaffected either way). In a few minutes the lines also appear in the console: CloudWatch, Logs, Log groups, `/solarsystem/recorder`, with one log stream holding recent lines.
 
-### 9.3 Upload the placeholder page
+### 9.4 Upload the placeholder page
 
 The public address shows whatever is in the bucket's `site/` folder. Until you upload the page, it answers "not found".
 
@@ -873,7 +903,7 @@ Then a dry run, which changes nothing and lists what the upload would do:
 aws s3 sync infra/site "s3://$BUCKET/site/" --delete --cache-control "max-age=60" --region us-east-1 --dryrun
 ```
 
-Expect exactly four lines starting `(dryrun) upload: infra/site/`, for `404.html`, `index.html`, `site.css` and `status.js`, and **no** line with `delete`. Check that the command says `/site/` after the bucket: `--delete` removes anything in the target folder that is not in `infra/site`, so pointed at the whole bucket it would delete the backups and data files. If you see any `delete` line, stop and ask the agents.
+Expect exactly four lines starting `(dryrun) upload: infra/site/`, for `404.html`, `index.html`, `site.css` and `status.js`, and **no** line with `delete`. Check that the command says `/site/` after the bucket: `--delete` removes anything in the target folder that is not in `infra/site`, so pointed at the whole bucket it would delete the backups and data files. If you see a `delete` line whose path is not under `/site/`, stop and ask the agents.
 
 Now the same command without `--dryrun`:
 
@@ -885,9 +915,9 @@ Expect the same four lines without `(dryrun)`. `max-age=60` means a later upload
 
 Now you can go back to the main branch: `git checkout main`.
 
-### 9.4 Subscribe to the alarm emails
+### 9.5 Subscribe to the alarm emails
 
-Do this after the publisher is running (9.2), so you do not start with a pile of alarm emails. The alarms send nothing until an address is subscribed and confirmed. Run these in your terminal only; never paste the topic ARN or your email address anywhere shared.
+Do this after the publisher is running (9.3), so you do not start with a pile of alarm emails. The alarms send nothing until an address is subscribed and confirmed. Run these in your terminal only; never paste the topic ARN or your email address anywhere shared.
 
 **On the Mac:**
 
@@ -902,12 +932,12 @@ Expect `AlarmTopicArn is set`, then `{"SubscriptionArn": "pending confirmation"}
 Check it:
 
 ```
-aws sns list-subscriptions-by-topic --region us-east-1 --topic-arn "$TOPIC" --query 'Subscriptions[].SubscriptionArn' --output text
+aws sns list-subscriptions-by-topic --region us-east-1 --topic-arn "$TOPIC" --query "length(Subscriptions[?SubscriptionArn!='PendingConfirmation'])" --output text
 ```
 
-Expect one long value starting `arn:aws:sns:us-east-1:`. `PendingConfirmation` means the link was not clicked yet. If no email arrives within 10 minutes, look in the spam folder; if it is not there, run the `subscribe` command again (check the address). The confirmation link stops working after a few days; then also run `subscribe` again.
+Expect `1`. `0` means the link in the email was not clicked yet (AWS lists an unconfirmed subscription as `PendingConfirmation`). This prints a count only, never the ARN. If no email arrives within 10 minutes, look in the spam folder; if it is not there, run the `subscribe` command again (check the address). The confirmation link stops working after a few days; then also run `subscribe` again.
 
-### 9.5 Checks, from the Mac
+### 9.6 Checks, from the Mac
 
 Wait until the publisher has run for at least five minutes. **On the Mac**, put the site address into a variable without printing it:
 
@@ -937,7 +967,7 @@ referrer-policy: strict-origin-when-cross-origin
 content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 ```
 
-If the first line says `404`: the publisher has not published yet, or is not running; go back to "Check the publisher" in 9.2, wait a minute (a "not found" answer is remembered for 10 seconds) and try again. If any of the five security headers (the last five lines) is missing, tell the agents which.
+If the first line says `404`: the publisher has not published yet, or is not running; go back to "Check the publisher" in 9.3, wait a minute (a "not found" answer is remembered for 10 seconds) and try again. If any of the five security headers (the last five lines) is missing, tell the agents which.
 
 **2. It updates every minute:**
 
@@ -966,7 +996,7 @@ curl -sI "$SITE/status.js" | grep -i '^cache-control\|^content-type'
 curl -sI "$SITE/no-such-page" | grep -i '^HTTP\|^content-type'
 ```
 
-Expect `HTTP/2 200`; then `cache-control: max-age=60` and a `content-type` of `text/javascript` or `application/javascript`; then `HTTP/2 404` with `content-type: text/html`. If the last one shows `application/xml` instead, the `404.html` page is missing: do 9.3 again.
+Expect `HTTP/2 200`; then `cache-control: max-age=60` and a `content-type` of `text/javascript` or `application/javascript`; then `HTTP/2 404` with `content-type: text/html`. If the last one shows `application/xml` instead, the `404.html` page is missing: do 9.4 again.
 
 **5. In a browser:**
 
@@ -981,7 +1011,7 @@ If not:
 - `Status unavailable`: the page could not read `/data/v1/meta.json`; repeat check 1.
 - `Paused` or `Recording ended on <date>`: CoinGecko is refusing the key (section 7).
 - `Live status needs JavaScript.` stays: the browser did not run the page's script. Reload once. If it stays, tell the agents which browser you use.
-- "not found": do 9.3 again.
+- "not found": do 9.4 again.
 
 **6. Both alarms read OK.** Within 15 minutes of the publisher starting:
 
@@ -991,11 +1021,11 @@ aws cloudwatch describe-alarms --region us-east-1 --query 'MetricAlarms[].[Metri
 
 Expect two rows, `PublishedOk | OK` and `RecorderIdleSec | OK` (if the account has other alarms, they are listed too). The same is in the console under CloudWatch, Alarms, All alarms. Both alarms are in `ALARM` from the moment the deploy created them until the publisher has reported for a few minutes, so depending on when you confirmed the subscription you get either nothing, one `OK` email per alarm, or one `ALARM` and then one `OK` email per alarm. All three are fine. If either still says `ALARM` 15 minutes after the publisher started, look in the publisher's log for `heartbeat failed` (section 7) and tell the agents what it says.
 
-### 9.6 Day to day from now on
+### 9.7 Day to day from now on
 
 Section 7 now covers the publisher too. Read its new parts once: "Alarm emails" (what each email means and what to do), "The publisher" (where its log is: `sudo journalctl -u solarsystem-publisher -n 50 --no-pager`), "The publisher's own small database" (`publisher.db` is not backed up, and why that is fine), and "Logs in CloudWatch".
 
-### 9.7 Rolling back
+### 9.8 Rolling back
 
 If `recorder-v4` misbehaves, roll back with the line you noted in run 1, **on the server**:
 
@@ -1007,15 +1037,16 @@ Expect `this release has no log shipping files; log shipping is left as it is`, 
 
 - the public files stay exactly as last written, so the page shows `Stale: last update <n> minutes ago`;
 - both alarms go into `ALARM` within about 10 to 15 minutes (the publisher sends both measurements, and nothing sent counts as bad). That is intended: the alarms are telling you the public data has stopped;
-- the log copying keeps running, and the update script stays the new one.
+- the log copying keeps running, and the update script stays the new one;
+- `solarsystem-status` on `recorder-v3` has no `Publisher:` line, so Check 7 and the "Publisher not active" row in section 12, which look for that line, do not apply until you go forward again. Its absence is expected here.
 
 Tell the agents what went wrong. To go forward again later: `sudo solarsystem-update recorder-v4` (or the newer tag the agents give you), once; the update script is already the new one.
 
-### 9.8 Cost
+### 9.9 Cost
 
 About $21 to $24 a month in all, up from $17 to $18: the publisher's uploads to the bucket, two metrics, two alarms and a little log storage. CloudFront itself stays within the free tier at hackathon traffic. Section 0 has the breakdown.
 
-### 9.9 Tear down
+### 9.10 Tear down
 
 `cdk destroy` (section 13) now also deletes the distribution, the alarm topic with its subscription, both alarms and the log group with its logs. The bucket and the data disk stay, as before; the bucket then still holds the last public files and the page (section 13 says how to find and delete it).
 
@@ -1170,12 +1201,12 @@ From now on use the new image id on every deploy. If the new server's first boot
 | Disk filling (`df -h` over 70%) | The database grows with the universe; on `/`, old releases or logs. | Tell the agents with the `df -h` output and the database size from the status. Do not delete files under `/var/lib/solarsystem` by hand. |
 | Backup unit failed (`systemctl status solarsystem-backup.service` shows `failed`) | Upload refused, the database busy for over 30 seconds, or the disk full. | `sudo journalctl -u solarsystem-backup -n 50 --no-pager`. `AccessDenied`: the bucket name in `/etc/solarsystem/recorder.env` does not match the stack's bucket; tell the agents. Otherwise run it again with `sudo systemctl start solarsystem-backup.service`; if it fails twice, tell the agents. |
 | `solarsystem-update` says the data disk is not mounted | The disk was detached or did not mount at boot (`nofail` lets the server boot without it). | `lsblk` to see whether the disk is there. If it is: `sudo mount /var/lib/solarsystem`, then `sudo systemctl start solarsystem-recorder solarsystem-publisher`. If it is not: check in the EC2 console that the volume is attached to the instance. |
-| `solarsystem-status` says `Publisher: inactive`, `failed` or `activating`, or the page says "Stale" ("Publisher not active") | The publisher stopped, keeps crashing, or was never installed on this server. | Restarting the publisher never affects the recorder, so the steps below are always safe. `sudo systemctl status solarsystem-publisher --no-pager` and `sudo journalctl -u solarsystem-publisher -n 50 --no-pager`. `Unit solarsystem-publisher.service could not be found`: the second update run of section 9.2 was not done; run `sudo solarsystem-update recorder-v4` once. `inactive` and `disabled` right after a rollback to a `recorder-v3-...` release: expected (section 9.7). `activating (auto-restart)` with `fatal: ...` in the log: it crashes and restarts every 30 seconds; tell the agents the message. `publish cycle failed: ...` every minute: the uploads fail (for example `AccessDenied`); tell the agents the message. Otherwise: `sudo systemctl restart solarsystem-publisher`, wait two minutes and look at the log again; if it stopped again, tell the agents. |
+| `solarsystem-status` says `Publisher: inactive`, `failed` or `activating`, or the page says "Stale" ("Publisher not active") | The publisher stopped, keeps crashing, or was never installed on this server. | Restarting the publisher never affects the recorder, so the steps below are always safe. `sudo systemctl status solarsystem-publisher --no-pager` and `sudo journalctl -u solarsystem-publisher -n 50 --no-pager`. `Unit solarsystem-publisher.service could not be found`: the second update run of section 9.3 was not done; run `sudo solarsystem-update recorder-v4` once. `inactive` and `disabled` right after a rollback to a `recorder-v3-...` release: expected (section 9.8). `activating (auto-restart)` with `fatal: ...` in the log: it crashes and restarts every 30 seconds; tell the agents the message. `publish cycle failed: ...` every minute: the uploads fail (for example `AccessDenied`); tell the agents the message. Otherwise: `sudo systemctl restart solarsystem-publisher`, wait two minutes and look at the log again; if it stopped again, tell the agents. |
 | An alarm email | See the table under "Alarm emails" in section 7. | Section 7. |
-| The page shows `Status unavailable`, or `curl` on `/data/v1/meta.json` answers 404 | `meta.json` has not been published yet, or cannot be read. | Run section 9.5 check 1. If it answers 404, check the publisher (row above). If it answers 200 but the page still says `Status unavailable`, tell the agents. |
-| A "not found" answer comes back as a short XML text (`AccessDenied`) instead of the not-found page | `404.html` is missing from the bucket's `site/` folder. | Upload the page again (section 9.3). |
+| The page shows `Status unavailable`, or `curl` on `/data/v1/meta.json` answers 404 | `meta.json` has not been published yet, or cannot be read. | Run section 9.6 check 1. If it answers 404, check the publisher (row above). If it answers 200 but the page still says `Status unavailable`, tell the agents. |
+| A "not found" answer comes back as a short XML text (`AccessDenied`) instead of the not-found page | `404.html` is missing from the bucket's `site/` folder. | Upload the page again (section 9.4). |
 | `curl` reaches anything under `/backups/` (an answer `200`) | It must never happen: the bucket policy should allow CloudFront `site/*` and `data/*` only. | Stop and tell the agents at once. |
-| `cdk diff` shows a replacement (`requires replacement`, `may be replaced`, `[-/+]`) or a removal (`[-] AWS::...`) | Something in the change would recreate or delete a resource. | Do not deploy. Tell the agents what you saw, with account ids and names replaced by placeholders (section 9.1). |
+| `cdk diff` shows a replacement (`requires replacement`, `may be replaced`, `[-/+]`) or a removal (`[-] AWS::...`) | Something in the change would recreate or delete a resource. | Do not deploy. Tell the agents what you saw, with account ids and names replaced by placeholders (section 9.2). |
 | Logs do not reach CloudWatch ("Logs in CloudWatch" in section 7 shows nothing new) | The copying is not set up, or the agent cannot write. | On the server: `systemctl is-active solarsystem-logship` (must say `active`), `sudo tail -n 3 /var/log/solarsystem/services.log` (recent lines?), `sudo tail -n 20 /opt/aws/amazon-cloudwatch-agent/logs/amazon-cloudwatch-agent.log`. If the logship unit is not active, run `sudo solarsystem-update <tag>` with the running tag once, and read any `warning: log shipping:` line. If the agent log shows `AccessDenied`, tell the agents. The recorder and publisher are not affected either way. |
 
 ## 13. Tear down
