@@ -186,7 +186,7 @@ describe('refreshTokenDetails', () => {
     db.prepare('insert into company_tokens (mint, company_id) values (?, ?)').run('QuoteC1', 'c1');
     memecoin(db, 1, 'moon'); poolRow(db, pool(1), 1, 'QuoteC1', 1);
     db.prepare("insert into memecoins (mint, company_id, tier, tier_since) values ('bad/mint', 'c1', 'moon', 1)").run();
-    db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, liquidity_usd) values ('bad/pool', ?, 'QuoteC1', 1, 1, 99)").run(mint(1));
+    db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, liquidity_usd) values ('bad/pool', ?, 'QuoteC1', 1, 1, 0.5)").run(mint(1));
     db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, liquidity_usd) values (?, 'bad/mint', 'QuoteC1', 1, 1, 9)").run(pool(9));
     expect(dueForDetails(db, T, 10)).toEqual([mint(1)]);
     expect(duePools(db, T, 40)).toEqual([pool(1)]);
