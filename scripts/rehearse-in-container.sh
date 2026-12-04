@@ -167,14 +167,14 @@ for u in "${units[@]}"; do
   case "$cmd" in
     is-active) if [ -e "$STATE/active/$u" ]; then echo active; else echo inactive; rc=3; fi ;;
     is-enabled) if [ -e "$STATE/enabled/$u" ]; then echo enabled; else echo disabled; rc=1; fi ;;
-    stop | start | enable | disable)
+    stop | start | restart | enable | disable)
       if [ ! -f "/etc/systemd/system/$u" ]; then
         echo "Failed to $cmd $u: Unit $u not found." >&2
         rc=5
         continue
       fi
       case "$cmd" in
-        start) touch "$STATE/active/$u" ;;
+        start | restart) touch "$STATE/active/$u" ;;
         stop) rm -f "$STATE/active/$u" ;;
         enable) touch "$STATE/enabled/$u"; [ "$now" = 0 ] || touch "$STATE/active/$u" ;;
         disable) rm -f "$STATE/enabled/$u"; [ "$now" = 0 ] || rm -f "$STATE/active/$u" ;;
@@ -207,7 +207,24 @@ done
 cd "$wd"
 exec runuser -u "$user" -- env -i "${envs[@]}" "$@"
 STUB
-chmod +x "$STUBS/systemctl" "$STUBS/systemd-run"
+cat > "$STUBS/amazon-cloudwatch-agent-ctl" <<'STUB'
+#!/bin/bash
+# The real ctl loads the config and starts the agent service, which needs systemd and the instance
+# metadata service. This stub records the call and runs the package's own config translator on the
+# very file it is given, so a config the agent would reject fails the update here. "onPremise" mode
+# replaces "ec2" only because there is no metadata service in the container; the region is given.
+echo "amazon-cloudwatch-agent-ctl $*" >> /rehearsal/calls.log
+cfg=""
+for a in "$@"; do
+  case "$a" in file:*) cfg="${a#file:}" ;; esac
+done
+[ -f "$cfg" ] || { echo "amazon-cloudwatch-agent-ctl stub: no config file '$cfg'" >&2; exit 1; }
+install -d /rehearsal/cwa-in /rehearsal/cwa-out
+AWS_REGION=us-east-1 /opt/aws/amazon-cloudwatch-agent/bin/config-translator -input "$cfg" -input-dir /rehearsal/cwa-in \
+  -output /rehearsal/cwa-out/agent.toml -mode onPremise -config /opt/aws/amazon-cloudwatch-agent/etc/common-config.toml > /rehearsal/cwa-translator.log 2>&1 \
+  || { cat /rehearsal/cwa-translator.log >&2; exit 1; }
+STUB
+chmod +x "$STUBS/systemctl" "$STUBS/systemd-run" "$STUBS/amazon-cloudwatch-agent-ctl"
 # The environment file, written by the same lines user-data.sh uses (placeholder names).
 KEY_PARAM_NAME=placeholder-key-parameter BACKUP_BUCKET=placeholder-bucket AWS_REGION_NAME=us-east-1 \
   REPO_URL="$REPO_URL_TEST" DATA_DIR=/var/lib/solarsystem bash -c "$(sed -n '/^cat > \/etc\/solarsystem\/recorder.env <<EOF$/,/^chmod 644 \/etc\/solarsystem\/recorder.env$/p' "$USER_DATA")"
@@ -275,6 +292,8 @@ lock_free() { flock -n /run/solarsystem-update.lock true; }
 PUB_UNIT=/etc/systemd/system/solarsystem-publisher.service
 PUB=solarsystem-publisher.service
 REC=solarsystem-recorder.service
+LOGSHIP=solarsystem-logship.service
+CTL_CALL="amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:/etc/solarsystem/cloudwatch-agent.json -s"
 
 step "the update script through the server's whole life (real scripts, as root)"
 
@@ -317,6 +336,18 @@ assert_final_state() { # the state after the publisher is adopted
   expect_call "systemctl enable --now solarsystem-backup.timer"
   expect_before "systemctl stop $PUB" "systemctl stop $REC"
   expect "the status script was not installed" [ -x /usr/local/bin/solarsystem-status ]
+  # log shipping: the three files, the shipper running, the agent config loaded, all after the services started
+  expect "the shipper unit is not the release's" same_as_ref rehearsal infra/lib/systemd/solarsystem-logship.service "/etc/systemd/system/$LOGSHIP"
+  expect "the logrotate config is not the release's" same_as_ref rehearsal infra/lib/logrotate-solarsystem.conf /etc/logrotate.d/solarsystem
+  expect "the agent config is not the release's" same_as_ref rehearsal infra/lib/cloudwatch-agent.json /etc/solarsystem/cloudwatch-agent.json
+  expect "the log directory is missing" [ -d /var/log/solarsystem ]
+  expect "the shipper is not enabled" has_state is-enabled "$LOGSHIP" enabled
+  expect "the shipper is not active" has_state is-active "$LOGSHIP" active
+  expect_call "systemctl enable $LOGSHIP"
+  expect_call "$CTL_CALL"
+  expect_before "systemctl start $REC" "$CTL_CALL"
+  expect_before "systemctl start $PUB" "$CTL_CALL"
+  expect_before "systemctl start $PUB" "systemctl restart $LOGSHIP"
 }
 
 begin_step "3 (run 2: the new script, same commit)"
@@ -327,7 +358,9 @@ expect "the release was rebuilt" out_lacks "building release"
 expect_no_call "systemd-run"
 assert_final_state
 expect "a staging directory is left" no_staging
-pass "no self-update, release reused, publisher enabled and started, recorder started, timer enabled"
+expect "the update did not install the CloudWatch agent package" rpm -q amazon-cloudwatch-agent
+expect "the agent package is not for arm64" [ "$(rpm -q --qf '%{ARCH}' amazon-cloudwatch-agent)" = aarch64 ]
+pass "no self-update, release reused, publisher enabled and started, recorder started, timer enabled, agent package installed"
 
 begin_step "4 (self-update: a comment-only commit changes the update script)"
 git clone --quiet "$BARE" "$WORK/work"
@@ -363,7 +396,12 @@ expect "the publisher is still active" has_state is-active "$PUB" inactive
 # The unit file stays installed, stopped and disabled: a release without a publisher has none to install.
 expect "the publisher unit file was removed" [ -f "$PUB_UNIT" ]
 expect "the rollback replaced the newest update script with the older release copy" same_as_ref rehearsal-comment infra/lib/update-recorder.sh "$UPDATE_BIN"
-pass "recorder started, publisher stopped and disabled, unit file kept, update script kept"
+expect "the rollback did not say shipping is left alone" out_has "log shipping is left as it is"
+expect_no_call "$LOGSHIP"
+expect_no_call "amazon-cloudwatch-agent-ctl"
+expect "the shipper stopped with the rollback" has_state is-active "$LOGSHIP" active
+expect "the shipper unit file was removed" [ -f "/etc/systemd/system/$LOGSHIP" ]
+pass "recorder started, publisher stopped and disabled, unit file kept, update script kept, log shipping untouched"
 
 begin_step "5b (roll forward to the release of step 3)"
 run_update "$UPDATE_BIN" --rollback "$new_release"
@@ -384,8 +422,68 @@ assert_final_state
 expect "a staging directory is left" no_staging
 pass "first install ended in the same state as step 3"
 
-step "unit files parse"
+step "log shipping: the config, the unit and logrotate, checked by the real tools"
 dnf install -y systemd
+expect_json() { node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$1"; }
+expect_json /etc/solarsystem/cloudwatch-agent.json || fail "the agent config is not valid JSON"
+echo "cloudwatch-agent.json: valid JSON"
+[ -x /opt/aws/amazon-cloudwatch-agent/bin/config-translator ] || fail "the agent package has no config-translator"
+[ -x /usr/bin/amazon-cloudwatch-agent-ctl ] || fail "the agent package has no amazon-cloudwatch-agent-ctl"
+# The translator needs no systemd and no AWS access. A bad config must be rejected, or it proves nothing.
+install -d "$WORK/cwa-bad-in"
+echo '{"logs":{"logs_collected":{"files":{"collect_list":[{"log_group_name":"x"}]}}}}' > "$WORK/cwa-bad.json"
+if AWS_REGION=us-east-1 /opt/aws/amazon-cloudwatch-agent/bin/config-translator -input "$WORK/cwa-bad.json" -input-dir "$WORK/cwa-bad-in" \
+  -output "$WORK/cwa-bad.toml" -mode onPremise -config /opt/aws/amazon-cloudwatch-agent/etc/common-config.toml > /dev/null 2>&1; then
+  fail "the config translator accepted a config with no file_path, so its verdict on our config means nothing"
+fi
+echo "config-translator: rejects a bad config, accepted ours during the update (see the stub's call above)"
+[ -s /rehearsal/cwa-out/agent.toml ] || fail "the translator wrote no output for our config"
+grep -q '/var/log/solarsystem/services.log' /rehearsal/cwa-out/agent.toml || fail "the translated config does not tail services.log"
+grep -q '/solarsystem/recorder' /rehearsal/cwa-out/agent.toml || fail "the translated config does not name the log group"
+echo "translated config tails services.log into /solarsystem/recorder"
+# The flags the unit passes exist in this systemd's journalctl.
+exec_line="$(sed -n 's/^ExecStart=//p' "$BUILD/r/infra/lib/systemd/solarsystem-logship.service")"
+[ -n "$exec_line" ] || fail "no ExecStart in solarsystem-logship.service"
+journalctl --help > "$WORK/journalctl-help.txt" 2>&1 || true
+for tok in $exec_line; do
+  case "$tok" in
+    --*) flag="${tok%%=*}"; grep -q -- "$flag" "$WORK/journalctl-help.txt" || fail "journalctl has no $flag in this systemd"; echo "journalctl $flag: ok" ;;
+  esac
+done
+# logrotate's debug mode parses the config and reports what it would do.
+dnf install -y logrotate > /dev/null
+: > /var/log/solarsystem/services.log
+rc=0
+report="$(logrotate -d /etc/logrotate.d/solarsystem 2>&1)" || rc=$?
+printf '  | %s\n' "${report//$'\n'/$'\n'  | }"
+[ "$rc" = 0 ] || fail "logrotate -d rejected the config (exit $rc)"
+grep -qi '^error' <<< "$report" && fail "logrotate -d reported an error"
+grep -q 'services.log' <<< "$report" || fail "logrotate -d did not consider services.log"
+echo "logrotate -d: ok"
+
+begin_step "7 (log shipping is optional: a failing dnf leaves the update successful)"
+rpm -e --nodeps --noscripts amazon-cloudwatch-agent # its scriptlets need a running systemd
+expect "the agent package is still installed" [ "$(rpm -q amazon-cloudwatch-agent > /dev/null 2>&1; echo $?)" != 0 ]
+cat > "$STUBS/dnf" <<'STUB'
+#!/bin/bash
+echo "dnf $*" >> /rehearsal/calls.log
+echo "Error: Failed to download metadata for repo (the stub always fails)" >&2
+exit 1
+STUB
+chmod +x "$STUBS/dnf"
+run_update "$UPDATE_BIN" --rollback "$new_release" # run_update fails the rehearsal on a non-zero exit
+rm -f "$STUBS/dnf"
+expect "no warning was printed" out_has "warning: log shipping: could not install amazon-cloudwatch-agent"
+expect_call "dnf install -y amazon-cloudwatch-agent"
+expect_no_call "amazon-cloudwatch-agent-ctl"
+expect "the recorder is not active" has_state is-active "$REC" active
+expect "the publisher is not active" has_state is-active "$PUB" active
+expect "current does not point at $new_release" [ "$(current_release)" = "$new_release" ]
+expect_call "systemctl start $REC"
+expect_call "systemctl start $PUB"
+pass "dnf failed, one warning, update exit 0, recorder and publisher running"
+
+step "unit files parse"
 # The executables the units name exist only on a real server; those are reported as warnings and shown.
 # systemd-analyze verify exits 0 even for an unknown key or section, so any other output fails too.
 for unit in "$BUILD"/r/infra/lib/systemd/*.service "$BUILD"/r/infra/lib/systemd/*.timer; do

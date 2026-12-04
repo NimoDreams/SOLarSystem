@@ -1,0 +1,14 @@
+[Unit]
+Description=SOLarSystem service logs, copied from the journal to a file for the CloudWatch agent
+After=systemd-journald.service
+
+[Service]
+# Root, so it can read every unit's journal entries. It only reads the journal and appends to one file.
+# The cursor file remembers where it stopped, so a restart neither repeats nor skips lines.
+ExecStart=/usr/bin/journalctl --follow --cursor-file=/var/log/solarsystem/cursor --output=short-iso --unit=solarsystem-recorder --unit=solarsystem-publisher --unit=solarsystem-backup
+StandardOutput=append:/var/log/solarsystem/services.log
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
