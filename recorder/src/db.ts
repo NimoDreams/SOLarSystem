@@ -46,6 +46,10 @@ function setupSchema(db: Db): void {
       company_id TEXT NOT NULL, rule_id TEXT, detail_json TEXT
     );
     CREATE INDEX IF NOT EXISTS events_memecoin ON events (company_id, mint, kind);
+    CREATE TABLE IF NOT EXISTS stock_tokens (
+      mint TEXT PRIMARY KEY, price_usd REAL, liquidity_usd REAL, volume_24h_usd REAL,
+      price_change_24h_pct REAL, fetched_at INTEGER NOT NULL
+    );
   `);
   // A pools table created by an earlier build lacks this column; its rows stay NULL until really read.
   const poolColumns = db.prepare('SELECT name FROM pragma_table_info(?)').all('pools') as Array<{ name: string }>;

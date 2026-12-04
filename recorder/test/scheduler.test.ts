@@ -9,7 +9,8 @@ import { createScheduler, resumeRecording } from '../src/scheduler.js';
 import type { JobName } from '../src/governor.js';
 
 const T = Date.parse('2026-12-04T10:00:00Z') / 1000;
-const EVERY: Record<JobName, number> = {
+// The six jobs these tests run; the stock token jobs have their own tests.
+const EVERY: Partial<Record<JobName, number>> = {
   newLaunches: 60, mostActive: 60, activeSweep: 1800, fullSweep: 43200, stockMarkets: 900, companyList: 86400,
 };
 
@@ -24,7 +25,7 @@ function setup(
   const throws: Partial<Record<JobName, unknown>> = { ...o.throws };
   const jobs: Job[] = (Object.keys(EVERY) as JobName[]).map((name) => ({
     name,
-    everySec: EVERY[name],
+    everySec: EVERY[name]!,
     run: async () => {
       ran.push(name);
       if (name in throws) throw throws[name];

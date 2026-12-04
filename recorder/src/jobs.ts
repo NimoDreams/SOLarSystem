@@ -6,7 +6,8 @@ import { finishSweep, ingestPools } from './ingest.js';
 import { getMeta, setMeta } from './meta.js';
 import { fetchPage, fetchPageDetailed, type Sort } from './megafilter.js';
 import { refreshCompanies, refreshMarkets } from './rwa.js';
-import { RULES } from '@solarsystem/shared';
+import { refreshStockTokens, planetMints, starMints } from './stock-tokens.js';
+import { RULES, SCHEDULE } from '@solarsystem/shared';
 
 export interface Job {
   name: JobName;
@@ -17,12 +18,12 @@ export interface Job {
 const PAGE_PAUSE_MS = 150;
 const ACTIVE_SWEEP_MAX_PAGES = 400;
 const FULL_SWEEP_MAX_PAGES = 2000;
-const FULL_REFRESH_AFTER_SEC = 7 * 86400;
+const FULL_REFRESH_AFTER_SEC = SCHEDULE.companyFullRefreshSec;
 const DAY = 86400;
 const LAST_FULL_REFRESH_KEY = 'companyList:last_full';
 const PREV_COMPLETE_ACTIVE_KEY = 'activeSweep:prev_complete_start';
 
-const MIN_EVERY = { activeSweep: 1800, fullSweep: 43200 } as const;
+const MIN_EVERY = { activeSweep: SCHEDULE.activeSweepMinSec, fullSweep: SCHEDULE.fullSweepMinSec } as const;
 /** Share of the daily cap a sweep may use on average, in percent. */
 const BUDGET_PERCENT = { activeSweep: 45, fullSweep: 12 } as const;
 
@@ -139,8 +140,8 @@ export function buildJobs(
   const sweepEvery = (name: 'activeSweep' | 'fullSweep') => (): number => sweepInterval(name, getMeta(db, pagesKey(name)), dailyCap);
 
   return [
-    { name: 'newLaunches', everySec: 60, run: (now) => partial(now, 'pool_created_at_desc', 2, true) },
-    { name: 'mostActive', everySec: 60, run: (now) => partial(now, 'h24_volume_usd_desc', 3, false) },
+    { name: 'newLaunches', everySec: SCHEDULE.newLaunchesSec, run: (now) => partial(now, 'pool_created_at_desc', 2, true) },
+    { name: 'mostActive', everySec: SCHEDULE.mostActiveSec, run: (now) => partial(now, 'h24_volume_usd_desc', 3, false) },
     {
       name: 'activeSweep',
       everySec: sweepEvery('activeSweep'),
@@ -153,19 +154,33 @@ export function buildJobs(
     },
     {
       name: 'stockMarkets',
-      everySec: 900,
+      everySec: SCHEDULE.stockMarketsSec,
       run: async (now) => {
         await refreshMarkets(cg, db, now);
       },
     },
     {
       name: 'companyList',
-      everySec: 86400,
+      everySec: SCHEDULE.companyListSec,
       run: async (now, signal) => {
         const lastFull = getMeta(db, LAST_FULL_REFRESH_KEY);
         const full = lastFull === undefined || now - lastFull > FULL_REFRESH_AFTER_SEC;
         await refreshCompanies(cg, db, { now, full, sleep, log, ...(signal ? { signal } : {}) });
         if (full) setMeta(db, LAST_FULL_REFRESH_KEY, now);
+      },
+    },
+    {
+      name: 'stockTokensPlanets',
+      everySec: SCHEDULE.stockTokensPlanetsSec,
+      run: async (now, signal) => {
+        await refreshStockTokens(cg, db, { now, mints: planetMints(db), sleep, log, ...(signal ? { signal } : {}) });
+      },
+    },
+    {
+      name: 'stockTokensStars',
+      everySec: SCHEDULE.stockTokensStarsSec,
+      run: async (now, signal) => {
+        await refreshStockTokens(cg, db, { now, mints: starMints(db), sleep, log, ...(signal ? { signal } : {}) });
       },
     },
   ];
