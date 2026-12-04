@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { describeError, failureStreak } from '../src/publish/errors.js';
 
@@ -26,6 +27,20 @@ describe('describeError', () => {
   it('a file system error shows its code, not the path in its message', () => {
     const e = Object.assign(new Error("EACCES: permission denied, open '/srv/private/out/data/v1/meta.json'"), { code: 'EACCES' });
     expect(describeError(e)).toBe('Error EACCES');
+  });
+  it('a SqliteError keeps its name, code and message; an AWS error does not', () => {
+    const db = new Database(':memory:');
+    let err: unknown;
+    try {
+      db.prepare('SELECT * FROM no_such_table').all();
+    } catch (e) {
+      err = e;
+    } finally {
+      db.close();
+    }
+    expect((err as Error).name).toBe('SqliteError');
+    expect(describeError(err)).toBe('SqliteError SQLITE_ERROR: no such table: no_such_table');
+    expect(describeError(sdkError())).toBe('AccessDenied (403)');
   });
   it('keeps the message of an error this code wrote, and describes non-errors', () => {
     expect(describeError(new Error('refusing a key outside the publish folder'))).toBe('refusing a key outside the publish folder');

@@ -1,11 +1,12 @@
 import { dirname, join, resolve } from 'node:path';
+import { SCHEDULE } from '@solarsystem/shared';
 import { CloudWatchClient, PutMetricDataCommand, type PutMetricDataCommandInput } from '@aws-sdk/client-cloudwatch';
 import { PutObjectCommand, S3Client, type PutObjectCommandInput } from '@aws-sdk/client-s3';
 import { openDbReadOnly, type Db } from './db.js';
 import { withTimeout } from './publish/aws-call.js';
-import { describeError, failureStreak } from './publish/errors.js';
+import { describeError } from './publish/errors.js';
 import { displayPath, resolveDbPath } from './paths.js';
-import { createPublisher } from './publish/cycle.js';
+import { createPublisher, runCycles } from './publish/cycle.js';
 import { cloudWatchHeartbeat, noHeartbeat, type Heartbeat } from './publish/heartbeat.js';
 import { openSampleStore, type SampleStore } from './publish/samples.js';
 import { dirSink, s3Sink, type Sink } from './publish/sink.js';
@@ -14,7 +15,7 @@ import { abortableSleep } from './sleep.js';
 const USAGE =
   'Usage: publisher [--once]\n' +
   '  env: SOLARSYSTEM_PUBLISH_DIR or SOLARSYSTEM_PUBLISH_BUCKET (exactly one), SOLARSYSTEM_DB, SOLARSYSTEM_PUBLISHER_DB';
-const CYCLE_MS = 60_000;
+const CYCLE_MS = SCHEDULE.publishSec * 1000;
 const RETRY_OPEN_MS = 30_000;
 const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
 const now = (): number => Math.floor(Date.now() / 1000);
@@ -117,24 +118,9 @@ async function main(): Promise<number> {
         return 1;
       }
     }
-    const streak = failureStreak(MAX_FAILED_CYCLES);
-    while (!ac.signal.aborted) {
-      const started = Date.now();
-      try {
-        await publisher.cycle(now());
-        streak.ok();
-      } catch (e) {
-        if (!ac.signal.aborted) log(`publish cycle failed: ${describeError(e)}`);
-        // Systemd restarts the unit, which gives the next cycle a fresh database handle and credentials.
-        if (streak.fail()) {
-          log(`${MAX_FAILED_CYCLES} publish cycles failed in a row, exiting so that systemd restarts the publisher`);
-          return 1;
-        }
-      }
-      await abortableSleep(Math.max(0, started + CYCLE_MS - Date.now()), ac.signal);
-    }
-    log('publisher stopped');
-    return 0;
+    const code = await runCycles({ publisher, signal: ac.signal, now, log, intervalMs: CYCLE_MS, maxFailed: MAX_FAILED_CYCLES, sleep: abortableSleep });
+    if (code === 0) log('publisher stopped');
+    return code;
   } finally {
     try {
       samples.close();

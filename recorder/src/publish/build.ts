@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
+  ARRIVALS_LIMIT,
+  ARRIVAL_KINDS,
   RULES,
   TABLE_CHUNK_ROWS,
   TIER_CODES,
@@ -11,12 +13,15 @@ import {
   type Issuer,
   type MemecoinRow,
   type MetaFile,
+  type MoonsFile,
   type PlanetEntry,
   type PlanetFile,
   type RuleId,
   type SystemFile,
   type TableChunk,
+  type TableRow,
   type Tier,
+  type TokenDetails,
 } from '@solarsystem/shared';
 import { publishText } from './text.js';
 import type { Snapshot } from './snapshot.js';
@@ -37,6 +42,37 @@ const finite = (n: number | null | undefined): number | null => (typeof n === 'n
 const zero = (n: number | null | undefined): number => finite(n) ?? 0;
 const dollars = (n: number | null | undefined): number => Math.round(zero(n));
 
+const MAX_DEXES = 8;
+
+/** Whole dollars, or null when the figure is unknown (a known zero stays 0). */
+const dollarsOrNull = (n: number | null | undefined): number | null => {
+  const v = finite(n);
+  return v === null ? null : Math.round(v);
+};
+
+function detailsRow(d: TokenDetails | null): TokenDetails | null {
+  if (d === null) return null;
+  return {
+    holders: finite(d.holders),
+    top10Pct: finite(d.top10Pct),
+    mintAuthority: d.mintAuthority,
+    freezeAuthority: d.freezeAuthority,
+    detailsFetchedAt: finite(d.detailsFetchedAt),
+    lockedLiquidityPct: finite(d.lockedLiquidityPct),
+    lockedFetchedAt: finite(d.lockedFetchedAt),
+  };
+}
+
+/** Distinct, cleaned, sorted by code unit, at most MAX_DEXES. */
+function dexList(dexes: string[]): string[] {
+  const cleaned = new Set<string>();
+  for (const d of dexes) {
+    const c = publishText(d);
+    if (c !== null) cleaned.add(c);
+  }
+  return [...cleaned].sort(byCodeUnit).slice(0, MAX_DEXES);
+}
+
 const TIERS: Tier[] = ['moon', 'asteroid', 'dust', 'faded'];
 
 function memecoinRow(m: SnapshotMemecoin): MemecoinRow {
@@ -55,8 +91,14 @@ function memecoinRow(m: SnapshotMemecoin): MemecoinRow {
     lowSince: finite(m.lowSince),
     poolCount: zero(m.poolCount),
     topPool: m.topPool,
+    change24hPct: finite(m.change24hPct),
+    quoteMint: m.quoteMint,
+    dexes: dexList(m.dexes),
+    details: detailsRow(m.details),
   };
 }
+
+const tableRow = (m: SnapshotMemecoin): TableRow => ({ companyId: m.companyId, ...memecoinRow(m) });
 
 function groupBy<T>(items: T[], key: (t: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
@@ -92,10 +134,19 @@ function issuersOf(s: Snapshot, companyId: string): Issuer[] {
   const groups = groupBy(tokens, (t) => t.issuerId ?? 'unknown');
   return [...groups.keys()].sort(byCodeUnit).map((id) => {
     const group = groups.get(id) ?? [];
-    const mints = group.map((t) => t.mint).sort(byCodeUnit);
+    const ordered = [...group].sort((a, b) => byCodeUnit(a.mint, b.mint));
     // the name of the first token (by mint) that has a publishable one
-    const named = [...group].sort((a, b) => byCodeUnit(a.mint, b.mint)).map((t) => publishText(t.issuerName)).find((n) => n !== null);
-    return { id, name: named ?? null, mints };
+    const named = ordered.map((t) => publishText(t.issuerName)).find((n) => n !== null);
+    const tokens = ordered.map((t) => ({
+      mint: t.mint,
+      symbol: publishText(t.symbol),
+      priceUsd: finite(t.priceUsd),
+      liquidityUsd: finite(t.liquidityUsd),
+      volume24hUsd: finite(t.volume24hUsd),
+      change24hPct: finite(t.change24hPct),
+      fetchedAt: finite(t.fetchedAt),
+    }));
+    return { id, name: named ?? null, tokens };
   });
 }
 
@@ -129,8 +180,8 @@ function planetEntry(s: Snapshot, companyId: string, coins: SnapshotMemecoin[], 
     m.mint,
     TIER_CODES[m.tier as 'moon' | 'asteroid' | 'dust'],
     finite(m.firstPoolCreatedAt),
-    dollars(m.liquidityUsd),
-    dollars(m.volume24hUsd),
+    dollarsOrNull(m.liquidityUsd),
+    dollarsOrNull(m.volume24hUsd),
   ]);
   return {
     becamePlanetAt: finite(s.becamePlanetAt.get(companyId)),
@@ -151,6 +202,7 @@ export function buildSystem(s: Snapshot, norms: Map<string, PlanetNorm>): System
       id: company.id,
       symbol: publishText(company.symbol),
       name: publishText(company.name),
+      assetType: publishText(company.assetType),
       kind,
       unlisted: company.unlisted,
       issuers: issuersOf(s, company.id),
@@ -196,7 +248,9 @@ function detailOf(json: string | null): Record<string, number> {
 export function buildArrivals(s: Snapshot): ArrivalsFile {
   const byKey = new Map<string, SnapshotMemecoin>();
   for (const m of s.memecoins) byKey.set(`${m.companyId}\u0000${m.mint}`, m);
-  const events: ArrivalEvent[] = s.latestEvents.map((e) => {
+  // the snapshot query already filters; this keeps the file right for any snapshot
+  const shown = s.latestEvents.filter((e) => (ARRIVAL_KINDS as readonly string[]).includes(e.kind)).slice(0, ARRIVALS_LIMIT);
+  const events: ArrivalEvent[] = shown.map((e) => {
     const m = byKey.get(`${e.companyId}\u0000${e.mint}`);
     return {
       at: zero(e.at),
@@ -219,10 +273,19 @@ export function buildTables(s: Snapshot, tableVersion: number): TableChunk[] {
   const chunks = Math.max(1, Math.ceil(sorted.length / TABLE_CHUNK_ROWS));
   const out: TableChunk[] = [];
   for (let i = 0; i < chunks; i++) {
-    const rows = sorted.slice(i * TABLE_CHUNK_ROWS, (i + 1) * TABLE_CHUNK_ROWS).map((m) => ({ companyId: m.companyId, ...memecoinRow(m) }));
+    const rows = sorted.slice(i * TABLE_CHUNK_ROWS, (i + 1) * TABLE_CHUNK_ROWS).map(tableRow);
     out.push({ version: 1, tableVersion, chunk: i, chunks, rows });
   }
   return out;
+}
+
+/** Every moon, as table rows, by company id then mint. */
+export function buildMoons(s: Snapshot): MoonsFile {
+  const moons = s.memecoins
+    .filter((m) => m.tier === 'moon')
+    .sort((a, b) => byCodeUnit(a.companyId, b.companyId) || byCodeUnit(a.mint, b.mint))
+    .map(tableRow);
+  return { version: 1, moons };
 }
 
 export function buildMeta(s: Snapshot, files: MetaFile['files']): MetaFile {
@@ -251,6 +314,7 @@ export function buildMeta(s: Snapshot, files: MetaFile['files']): MetaFile {
     files: {
       system: files.system,
       arrivals: files.arrivals,
+      moons: files.moons,
       planets,
       tables: files.tables === null ? null : { version: files.tables.version, chunks: files.tables.chunks },
     },

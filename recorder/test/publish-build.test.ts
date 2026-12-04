@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { RULES, activity } from '@solarsystem/shared';
+import { ARRIVALS_LIMIT, RULES, activity } from '@solarsystem/shared';
 import {
-  buildArrivals, buildMeta, buildPlanets, buildSystem, buildTables, contentHash, encode, type PlanetNorm,
+  buildArrivals, buildMeta, buildMoons, buildPlanets, buildSystem, buildTables, contentHash, encode, type PlanetNorm,
 } from '../src/publish/build.js';
 import type { Snapshot } from '../src/publish/snapshot.js';
 
@@ -11,12 +11,18 @@ type Co = Snapshot['companies'][number];
 
 const co = (id: string, o: Partial<Co> = {}): Co => ({
   id, symbol: id.toUpperCase(), name: `Company ${id}`, unlisted: false, hasSolana: true,
-  priceUsd: 10, marketCapUsd: 1000, volumeUsd: 100, marketsUpdatedAt: T - 60, ...o,
+  priceUsd: 10, marketCapUsd: 1000, volumeUsd: 100, marketsUpdatedAt: T - 60, assetType: null, ...o,
+});
+type Tok = Snapshot['tokens'][number];
+const tok = (mint: string, companyId: string, o: Partial<Tok> = {}): Tok => ({
+  mint, companyId, issuerId: null, issuerName: null, symbol: null, priceUsd: null, liquidityUsd: null, volume24hUsd: null,
+  change24hPct: null, fetchedAt: null, ...o,
 });
 const coin = (mint: string, companyId: string, o: Partial<Coin> = {}): Coin => ({
   mint, companyId, name: `Coin ${mint}`, symbol: mint, originDex: 'pump-fun', tier: 'dust', tierSince: T - 100,
   firstPoolCreatedAt: T - 1000, lastActiveAt: T - 10, liquidityUsd: 10, volume24hUsd: 5, priceUsd: 1,
-  lowLiquidityStreak: 0, lowSince: null, poolCount: 1, topPool: `P-${mint}`, ...o,
+  lowLiquidityStreak: 0, lowSince: null, poolCount: 1, topPool: `P-${mint}`,
+  change24hPct: null, quoteMint: 'Q1', dexes: [], details: null, ...o,
 });
 function snap(o: Partial<Snapshot> = {}): Snapshot {
   return {
@@ -51,17 +57,18 @@ describe('buildSystem', () => {
     const s = snap({
       companies: [co('c1')],
       tokens: [
-        { mint: 'T3', companyId: 'c1', issuerId: null, issuerName: null },
-        { mint: 'T2', companyId: 'c1', issuerId: 'zeta', issuerName: 'Zeta' },
-        { mint: 'T1', companyId: 'c1', issuerId: 'zeta', issuerName: 'Zeta' },
-        { mint: 'T0', companyId: 'c1', issuerId: 'alpha', issuerName: 'Alpha' },
-        { mint: 'X', companyId: 'other', issuerId: 'alpha', issuerName: 'Nope' },
+        tok('T3', 'c1'),
+        tok('T2', 'c1', { issuerId: 'zeta', issuerName: 'Zeta' }),
+        tok('T1', 'c1', { issuerId: 'zeta', issuerName: 'Zeta' }),
+        tok('T0', 'c1', { issuerId: 'alpha', issuerName: 'Alpha' }),
+        tok('X', 'other', { issuerId: 'alpha', issuerName: 'Nope' }),
       ],
     });
+    const bare = (mint: string) => ({ mint, symbol: null, priceUsd: null, liquidityUsd: null, volume24hUsd: null, change24hPct: null, fetchedAt: null });
     expect(buildSystem(s, noNorms).companies[0]?.issuers).toEqual([
-      { id: 'alpha', name: 'Alpha', mints: ['T0'] },
-      { id: 'unknown', name: null, mints: ['T3'] },
-      { id: 'zeta', name: 'Zeta', mints: ['T1', 'T2'] },
+      { id: 'alpha', name: 'Alpha', tokens: [bare('T0')] },
+      { id: 'unknown', name: null, tokens: [bare('T3')] },
+      { id: 'zeta', name: 'Zeta', tokens: [bare('T1'), bare('T2')] },
     ]);
   });
 
@@ -111,7 +118,7 @@ describe('buildSystem', () => {
 describe('determinism', () => {
   const a = snap({
     companies: [co('c2'), co('c1')],
-    tokens: [{ mint: 'T1', companyId: 'c1', issuerId: 'i', issuerName: 'I' }],
+    tokens: [tok('T1', 'c1', { issuerId: 'i', issuerName: 'I' })],
     memecoins: [coin('M2', 'c2'), coin('M1', 'c1'), coin('M0', 'c1')],
     latestEvents: [{ at: T - 5, kind: 'launch', mint: 'M1', companyId: 'c1', ruleId: null, detailJson: '{"x":1}' }],
   });
@@ -161,7 +168,7 @@ describe('sanitising', () => {
     const bad = 'Ev\u202Eil';
     const s = snap({
       companies: [co('c1', { name: bad, symbol: '' })],
-      tokens: [{ mint: 'T1', companyId: 'c1', issuerId: 'i', issuerName: bad }],
+      tokens: [tok('T1', 'c1', { issuerId: 'i', issuerName: bad })],
       memecoins: [coin('M1', 'c1', { name: bad, symbol: '', originDex: '\u202E' })],
       latestEvents: [{ at: T, kind: 'launch', mint: 'M1', companyId: 'c1', ruleId: null, detailJson: null }],
     });
@@ -186,7 +193,7 @@ describe('buildArrivals', () => {
       companies: [co('c1')],
       memecoins: [coin('M1', 'c1', { name: 'One', symbol: 'ONE', originDex: 'raydium' })],
       latestEvents: [
-        { at: T - 1, kind: 'tier_change', mint: 'M1', companyId: 'c1', ruleId: 'moonLiquidityUsd', detailJson: '{"liquidityUsd":60000,"s":"x","n":null,"o":{"a":1}}' },
+        { at: T - 1, kind: 'promoted', mint: 'M1', companyId: 'c1', ruleId: 'moonLiquidityUsd', detailJson: '{"liquidityUsd":60000,"s":"x","n":null,"o":{"a":1}}' },
         { at: T - 2, kind: 'launch', mint: 'M1', companyId: 'c1', ruleId: null, detailJson: '{not json' },
         { at: T - 3, kind: 'launch', mint: 'M1', companyId: 'c1', ruleId: null, detailJson: '[1,2]' },
         { at: T - 4, kind: 'launch', mint: 'M1', companyId: 'c1', ruleId: null, detailJson: null },
@@ -195,7 +202,7 @@ describe('buildArrivals', () => {
     const ev = buildArrivals(s).events;
     expect(ev.map((e) => e.at)).toEqual([T - 1, T - 2, T - 3, T - 4]);
     expect(ev[0]).toEqual({
-      at: T - 1, kind: 'tier_change', mint: 'M1', companyId: 'c1', symbol: 'ONE', name: 'One', originDex: 'raydium',
+      at: T - 1, kind: 'promoted', mint: 'M1', companyId: 'c1', symbol: 'ONE', name: 'One', originDex: 'raydium',
       ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 60000 },
     });
     expect(ev.slice(1).map((e) => e.detail)).toEqual([{}, {}, {}]);
@@ -249,11 +256,11 @@ describe('buildMeta', () => {
       companies: [co('b'), co('a', { hasSolana: false }), co('x', { hasSolana: false })],
       memecoins: [coin('M1', 'a', { tier: 'moon' }), coin('M2', 'a', { tier: 'faded' })],
     });
-    const meta = buildMeta(s, { system: 'h1', arrivals: 'h2', planets: { b: 'p2', a: 'p1' }, tables: { version: 7, chunks: 1 } });
+    const meta = buildMeta(s, { system: 'h1', arrivals: 'h2', moons: 'h3', planets: { b: 'p2', a: 'p1' }, tables: { version: 7, chunks: 1 } });
     expect(meta).toMatchObject({
       version: 1, generatedAt: T, state: 'paused', recordingStartedAt: T - 5000, lastRecordedAt: T - 30,
       counts: { pools: 3, companies: 2, planets: 1, standIns: 0, stars: 1, memecoins: { moon: 1, asteroid: 0, dust: 0, faded: 1 } },
-      files: { system: 'h1', arrivals: 'h2', planets: { a: 'p1', b: 'p2' }, tables: { version: 7, chunks: 1 } },
+      files: { system: 'h1', arrivals: 'h2', moons: 'h3', planets: { a: 'p1', b: 'p2' }, tables: { version: 7, chunks: 1 } },
     });
     expect(Object.keys(meta.files.planets)).toEqual(['a', 'b']);
     expect(meta.rules.moonLiquidityUsd).toBe(RULES.moonLiquidityUsd.value);
@@ -267,7 +274,7 @@ describe('buildMeta stand-ins', () => {
       companies: [co('a', { hasSolana: false }), co('unlisted:Q1', { unlisted: true }), co('star')],
       memecoins: [coin('M1', 'a'), coin('M2', 'unlisted:Q1')],
     });
-    const meta = buildMeta(s, { system: 'h', arrivals: 'h', planets: {}, tables: null });
+    const meta = buildMeta(s, { system: 'h', arrivals: 'h', moons: 'h', planets: {}, tables: null });
     expect(meta.counts).toMatchObject({ companies: 3, planets: 1, standIns: 1, stars: 1 });
   });
 });
@@ -279,22 +286,24 @@ describe('numbers', () => {
       companies: [co('c1', { priceUsd: NaN, marketCapUsd: Infinity, volumeUsd: -Infinity, marketsUpdatedAt: NaN })],
       memecoins: bad.map((n, i) => coin(`M${i}`, 'c1', {
         tier: i === 0 ? 'moon' : 'dust', liquidityUsd: n, volume24hUsd: n, priceUsd: n, tierSince: n, firstPoolCreatedAt: n,
-        lastActiveAt: n, lowSince: n, poolCount: n,
+        lastActiveAt: n, lowSince: n, poolCount: n, change24hPct: n,
+        details: { holders: n, top10Pct: n, mintAuthority: null, freezeAuthority: null, detailsFetchedAt: n, lockedLiquidityPct: n, lockedFetchedAt: n },
       })),
+      tokens: bad.map((n, i) => tok(`T${i}`, 'c1', { priceUsd: n, liquidityUsd: n, volume24hUsd: n, change24hPct: n, fetchedAt: n })),
       launches24h: new Map([['c1', NaN]]),
       becamePlanetAt: new Map([['c1', Infinity]]),
       latestEvents: [{ at: NaN, kind: 'launch', mint: 'M0', companyId: 'c1', ruleId: null, detailJson: '{"a":1e999}' }],
     });
     const norms = new Map([['c1', { avgDailyVolume7dUsd: NaN, usualActivityUsd: Infinity, daysRecorded: NaN }]]);
     const files: unknown[] = [
-      buildSystem(s, norms), buildSystem(s, noNorms), ...buildPlanets(s).values(), buildArrivals(s), ...buildTables(s, 1),
+      buildSystem(s, norms), buildSystem(s, noNorms), ...buildPlanets(s).values(), buildArrivals(s), ...buildTables(s, 1), buildMoons(s),
     ];
     for (const f of files) {
       const text = encode(f).toString('utf8');
       expect(text).not.toMatch(/NaN|Infinity|undefined/);
       expect(JSON.parse(text)).toEqual(f);
     }
-    expect(buildSystem(s, noNorms).companies[0]?.planet?.bodies).toEqual([['M0', 0, null, 0, 0], ['M1', 2, null, 0, 0], ['M2', 2, null, 0, 0]]);
+    expect(buildSystem(s, noNorms).companies[0]?.planet?.bodies).toEqual([['M0', 0, null, null, null], ['M1', 2, null, null, null], ['M2', 2, null, null, null]]);
   });
 });
 
@@ -323,5 +332,122 @@ describe('contentHash', () => {
     expect(h).toMatch(/^[0-9a-f]{16}$/);
     expect(contentHash(encode({ a: 2 }))).not.toBe(h);
     expect(contentHash(encode({ a: 1 }))).toBe(h);
+  });
+});
+
+describe('new fields', () => {
+  it('system.json carries assetType and, per issuer, each token with its symbol and Solana figures, ordered by mint', () => {
+    const s = snap({
+      companies: [co('c1', { assetType: 'Stock' })],
+      tokens: [
+        tok('T2', 'c1', { issuerId: 'i', issuerName: 'I', symbol: 'TSLAx', priceUsd: 250.5, liquidityUsd: 9000, volume24hUsd: 400, change24hPct: -1.5, fetchedAt: T - 30 }),
+        tok('T1', 'c1', { issuerId: 'i', issuerName: 'I', symbol: 'TSLAr' }),
+      ],
+    });
+    const c = buildSystem(s, noNorms).companies[0];
+    expect(c?.assetType).toBe('Stock');
+    expect(c?.issuers[0]?.tokens).toEqual([
+      { mint: 'T1', symbol: 'TSLAr', priceUsd: null, liquidityUsd: null, volume24hUsd: null, change24hPct: null, fetchedAt: null },
+      { mint: 'T2', symbol: 'TSLAx', priceUsd: 250.5, liquidityUsd: 9000, volume24hUsd: 400, change24hPct: -1.5, fetchedAt: T - 30 },
+    ]);
+  });
+
+  it('a token with no stock_tokens row has null figures, not zeros', () => {
+    const s = snap({ companies: [co('c1')], tokens: [tok('T1', 'c1', { issuerId: 'i' })] });
+    const t = buildSystem(s, noNorms).companies[0]?.issuers[0]?.tokens[0];
+    expect(t).toMatchObject({ priceUsd: null, liquidityUsd: null, volume24hUsd: null, change24hPct: null, fetchedAt: null });
+    expect(JSON.stringify(t)).not.toMatch(/:0[,}]/);
+  });
+
+  it('a body with unknown liquidity or volume carries null; a known zero stays 0', () => {
+    const s = snap({
+      companies: [co('c1')],
+      memecoins: [
+        coin('A', 'c1', { firstPoolCreatedAt: 1, liquidityUsd: null, volume24hUsd: null }),
+        coin('B', 'c1', { firstPoolCreatedAt: 2, liquidityUsd: 0, volume24hUsd: 7.4 }),
+      ],
+    });
+    const planet = buildSystem(s, noNorms).companies[0]?.planet;
+    expect(planet?.bodies).toEqual([['A', 2, 1, null, null], ['B', 2, 2, 0, 7]]);
+    expect(planet?.liquidityUsd).toBe(0);
+    expect(planet?.volume24hUsd).toBe(7);
+  });
+
+  it('rows carry the 24h change, the quote mint, the sorted de-duplicated DEX list (at most 8, cleaned) and details', () => {
+    const details = { holders: 5, top10Pct: 41.2, mintAuthority: true, freezeAuthority: false, detailsFetchedAt: T - 3, lockedLiquidityPct: 100, lockedFetchedAt: T - 4 };
+    const dexes = ['raydium', 'orca', 'b\u202Eb', 'orca', '\u202E', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'];
+    const s = snap({
+      companies: [co('c1')],
+      memecoins: [coin('M1', 'c1', { change24hPct: -3.5, quoteMint: 'QQ', dexes, details }), coin('M2', 'c1')],
+    });
+    const rows = [buildPlanets(s).get('c1')?.memecoins[0], buildTables(s, 1)[0]?.rows[0]];
+    for (const r of rows) {
+      expect(r).toMatchObject({ change24hPct: -3.5, quoteMint: 'QQ', details });
+      expect(r?.dexes).toEqual(['bb', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7']);
+    }
+    expect(buildPlanets(s).get('c1')?.memecoins[1]).toMatchObject({ change24hPct: null, details: null, dexes: [] });
+  });
+
+  it('moons.json holds exactly the moons as table rows, by company id then mint', () => {
+    const s = snap({
+      companies: [co('c1'), co('c2')],
+      memecoins: [
+        coin('B', 'c2', { tier: 'moon' }), coin('A', 'c2', { tier: 'moon' }), coin('Z', 'c1', { tier: 'moon' }),
+        coin('D', 'c1', { tier: 'dust' }), coin('F', 'c1', { tier: 'faded' }), coin('S', 'c1', { tier: 'asteroid' }),
+      ],
+    });
+    const m = buildMoons(s);
+    expect(m.version).toBe(1);
+    expect(m.moons.map((r) => [r.companyId, r.mint])).toEqual([['c1', 'Z'], ['c2', 'A'], ['c2', 'B']]);
+    expect(buildTables(s, 1)[0]?.rows.find((r) => r.mint === 'Z')).toEqual(m.moons[0]);
+    expect(buildMoons(snap())).toEqual({ version: 1, moons: [] });
+  });
+
+  it('hostile text in an asset type or a token symbol is cleaned or dropped', () => {
+    const s = snap({
+      companies: [co('c1', { assetType: 'St\u202Eock' }), co('c2', { assetType: '\u200B' })],
+      tokens: [tok('T1', 'c1', { symbol: 'T\u200BSLA' }), tok('T2', 'c2', { symbol: '\u202E' })],
+    });
+    const [c1, c2] = buildSystem(s, noNorms).companies;
+    expect(c1?.assetType).toBe('Stock');
+    expect(c2?.assetType).toBeNull();
+    expect(c1?.issuers[0]?.tokens[0]?.symbol).toBe('TSLA');
+    expect(c2?.issuers[0]?.tokens[0]?.symbol).toBeNull();
+    expect(encode(buildSystem(s, noNorms)).toString('utf8')).not.toMatch(/[\u200B\u202E]/);
+  });
+
+  it('arrivals leave out faded and revived events and never exceed 200', () => {
+    const ev = (i: number, kind: string) => ({ at: T - i, kind, mint: `M${i}`, companyId: 'c1', ruleId: null, detailJson: null });
+    const s = snap({
+      latestEvents: [
+        ev(1, 'faded'), ev(2, 'revived'), ev(3, 'launch'), ev(4, 'star_to_planet'), ev(5, 'promoted'), ev(6, 'demoted'), ev(7, 'surprise'),
+        ...Array.from({ length: 300 }, (_, i) => ev(10 + i, 'launch')),
+      ],
+    });
+    const kinds = buildArrivals(s).events.map((e) => e.kind);
+    expect(kinds.slice(0, 4)).toEqual(['launch', 'star_to_planet', 'promoted', 'demoted']);
+    expect(kinds).toHaveLength(ARRIVALS_LIMIT);
+    expect(kinds).not.toContain('faded');
+    expect(kinds).not.toContain('revived');
+  });
+});
+
+describe('size with tokens', () => {
+  it('1,100 companies with 3 issuer tokens each give a system.json under 2.5 MB alongside 20,000 bodies', () => {
+    const companies: Co[] = [];
+    const tokens: Tok[] = [];
+    const memecoins: Coin[] = [];
+    for (let c = 0; c < 1100; c++) {
+      const id = `company-${String(c).padStart(4, '0')}`;
+      companies.push(co(id, { name: 'C'.repeat(30), assetType: 'Tokenized stock' }));
+      for (let t = 0; t < 3; t++) {
+        tokens.push(tok(`${c}-${t}`.padEnd(44, 'T'), id, {
+          issuerId: `issuer-${t}`, issuerName: 'Issuer name', symbol: 'TSLAx', priceUsd: 123.456789, liquidityUsd: 123456.78, volume24hUsd: 98765.4, change24hPct: -12.345678, fetchedAt: T,
+        }));
+      }
+    }
+    for (let c = 0; c < 60; c++) for (let i = 0; i < 334; i++) memecoins.push(coin(`${c}-${i}`.padEnd(44, 'S'), `company-${String(c).padStart(4, '0')}`, { tier: 'dust', liquidityUsd: 123456.78, volume24hUsd: 98765.4 }));
+    const bytes = encode(buildSystem(snap({ companies, tokens, memecoins }), noNorms)).length;
+    expect(bytes).toBeLessThan(2.5 * 1024 * 1024);
   });
 });

@@ -2,12 +2,13 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CACHE_SECONDS, keys as fileKeys, TABLE_CHUNK_ROWS, type MetaFile } from '@solarsystem/shared';
+import { CACHE_SECONDS, keys as fileKeys, SCHEDULE, TABLE_CHUNK_ROWS, type MetaFile } from '@solarsystem/shared';
+import { RULES } from '@solarsystem/shared';
 import { openDb, type Db } from '../src/db.js';
 import { ingestPools, relinkUnlisted } from '../src/ingest.js';
 import type { PoolRow } from '../src/megafilter.js';
 import type { Heartbeat } from '../src/publish/heartbeat.js';
-import { createPublisher } from '../src/publish/cycle.js';
+import { createPublisher, runCycles } from '../src/publish/cycle.js';
 import { contentHash } from '../src/publish/build.js';
 import type { SampleStore } from '../src/publish/samples.js';
 import type { Sink } from '../src/publish/sink.js';
@@ -66,6 +67,7 @@ describe('cycle', () => {
     const keys = keysOf(sink.puts);
     expect(keys).toContain('system.json');
     expect(keys).toContain('arrivals.json');
+    expect(keys).toContain('moons.json');
     expect(keys).toContain('planets/unlisted~3aQ1.json');
     expect(keys).toContain(`tables/${T}/memecoins-0.json`);
     expect(keys[keys.length - 1]).toBe('meta.json');
@@ -75,6 +77,7 @@ describe('cycle', () => {
     expect(cache.get('meta.json')).toBe(CACHE_SECONDS.meta);
     expect(cache.get('system.json')).toBe(CACHE_SECONDS.system);
     expect(cache.get('arrivals.json')).toBe(CACHE_SECONDS.arrivals);
+    expect(cache.get('moons.json')).toBe(CACHE_SECONDS.moons);
     expect(cache.get('planets/unlisted~3aQ1.json')).toBe(CACHE_SECONDS.planet);
     expect(cache.get(`tables/${T}/memecoins-0.json`)).toBe(CACHE_SECONDS.table);
   });
@@ -95,8 +98,8 @@ describe('cycle', () => {
     const before = sink.puts.length;
     const r = await publisher.cycle(T + 60);
     expect(keysOf(sink.puts.slice(before))).toEqual(['meta.json']);
-    expect(r).toEqual({ written: ['meta.json'], skipped: 3 });
-    expect(logs[logs.length - 1]).toMatch(/^published 1 files, 3 unchanged, \d+ ms$/);
+    expect(r).toEqual({ written: ['meta.json'], skipped: 4 });
+    expect(logs[logs.length - 1]).toMatch(/^published 1 files, 4 unchanged, \d+ ms$/);
   });
 
   it('a change to one memecoin rewrites its planet file, system.json and meta.json, and nothing else', async () => {
@@ -114,6 +117,7 @@ describe('cycle', () => {
     const m = meta(sink);
     expect(m.files.system).toBe(contentHash(sink.last('system.json')!));
     expect(m.files.arrivals).toBe(contentHash(sink.last('arrivals.json')!));
+    expect(m.files.moons).toBe(contentHash(sink.last('moons.json')!));
     for (const [id, h] of Object.entries(m.files.planets)) {
       expect(h).toBe(contentHash(sink.last(`${fileKeys.planet(id)}`)!));
     }
@@ -164,6 +168,38 @@ describe('cycle', () => {
     sink.fail.clear();
     await publisher.cycle(T + 1860);
     expect(meta(sink).files.tables?.version).toBe(T + 1860);
+  });
+
+  it('moons.json goes up before meta.json, is skipped while unchanged, and goes up again when a moon changes', async () => {
+    const { publisher, sink } = setup();
+    ingestPools(db, [pool({ address: 'PM', baseMint: 'MM', liquidityUsd: RULES.moonLiquidityUsd.value + 10000 })], { now: T - 5, sweep: 'active', sweepStartedAt: T - 5 });
+    await publisher.cycle(T);
+    const keys = keysOf(sink.puts);
+    expect(keys.indexOf('moons.json')).toBeGreaterThan(-1);
+    expect(keys.indexOf('moons.json')).toBeLessThan(keys.indexOf('meta.json'));
+    expect(keys.indexOf('moons.json')).toBeGreaterThan(keys.indexOf('system.json'));
+    const moons = JSON.parse(sink.last('moons.json')!.toString()) as { version: number; moons: Array<{ mint: string; companyId: string; tier: string }> };
+    expect(moons.moons.map((r) => [r.mint, r.tier])).toEqual([['MM', 'moon']]);
+    expect(moons.moons[0]?.companyId).toBe('unlisted:Q1');
+    const before = sink.puts.length;
+    await publisher.cycle(T + 60);
+    expect(keysOf(sink.puts.slice(before))).toEqual(['meta.json']);
+    ingestPools(db, [pool({ address: 'PM', baseMint: 'MM', liquidityUsd: RULES.moonLiquidityUsd.value + 20000 })], { now: T + 70, sweep: 'active', sweepStartedAt: T + 70 });
+    const mid = sink.puts.length;
+    await publisher.cycle(T + 120);
+    expect(keysOf(sink.puts.slice(mid))).toContain('moons.json');
+    expect(meta(sink).files.moons).toBe(contentHash(sink.last('moons.json')!));
+  });
+
+  it('a failed put of moons.json: no meta, and the next cycle puts it again', async () => {
+    const { publisher, sink } = setup();
+    sink.fail.add('moons.json');
+    await expect(publisher.cycle(T)).rejects.toThrow(/moons\.json/);
+    expect(keysOf(sink.puts)).not.toContain('meta.json');
+    sink.fail.clear();
+    await publisher.cycle(T + 60);
+    expect(keysOf(sink.puts)).toContain('moons.json');
+    expect(keysOf(sink.puts)[sink.puts.length - 1]).toBe('meta.json');
   });
 
   it('a relink between cycles: arrivals show each event once', async () => {
@@ -261,6 +297,7 @@ describe('secrets and imports', () => {
       const { publisher, sink, logs } = setup();
       await publisher.cycle(T);
       await publisher.cycle(T + 60);
+      expect(keysOf(sink.puts)).toContain('moons.json');
       const everything = [...sink.puts.flatMap((p) => [p.key, p.body.toString()]), ...logs];
       for (const x of everything) {
         expect(x).not.toContain('CG-planted-key-0123456789');
@@ -308,5 +345,65 @@ describe('secrets and imports', () => {
     for (const f of readdirSync(join(src, 'publish'))) {
       expect(readFileSync(join(src, 'publish', f), 'utf8'), f).not.toContain('@aws-sdk');
     }
+  });
+});
+
+describe('the intervals come from SCHEDULE', () => {
+  it('the publish interval is 60 s and the table rebuild interval 30 min', () => {
+    expect(SCHEDULE.publishSec).toBe(60);
+    expect(SCHEDULE.tablesSec).toBe(1800);
+  });
+
+  it('with no override, tables are rebuilt exactly SCHEDULE.tablesSec after the last build', async () => {
+    const { publisher, sink } = setup();
+    await publisher.cycle(T);
+    await publisher.cycle(T + SCHEDULE.tablesSec - 1);
+    expect(keysOf(sink.puts).filter((k) => k.startsWith('tables/'))).toEqual([`tables/${T}/memecoins-0.json`]);
+    await publisher.cycle(T + SCHEDULE.tablesSec);
+    expect(keysOf(sink.puts)).toContain(`tables/${T + SCHEDULE.tablesSec}/memecoins-0.json`);
+  });
+
+  it('neither source file types its own interval', () => {
+    const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+    expect(readFileSync(join(src, 'publish.ts'), 'utf8')).toContain('SCHEDULE.publishSec');
+    expect(readFileSync(join(src, 'publish.ts'), 'utf8')).not.toMatch(/60_?000/);
+    expect(readFileSync(join(src, 'publish', 'cycle.ts'), 'utf8')).toContain('SCHEDULE.tablesSec');
+    expect(readFileSync(join(src, 'publish', 'cycle.ts'), 'utf8')).not.toMatch(/1800/);
+  });
+});
+
+describe('runCycles', () => {
+  const failing = (onFail: (n: number) => void): { cycle: (now: number) => Promise<never>; calls: () => number } => {
+    let n = 0;
+    return { cycle: async () => { onFail(++n); throw new Error(`boom ${n}`); }, calls: () => n };
+  };
+  const run = (publisher: { cycle: (now: number) => Promise<unknown> }, signal: AbortSignal, logs: string[]) =>
+    runCycles({ publisher: publisher as never, signal, now: () => T, log: (l) => logs.push(l), intervalMs: 60_000, maxFailed: 10, sleep: async () => {} });
+
+  it('10 failed cycles in a row exit 1 and say so', async () => {
+    const ac = new AbortController();
+    const logs: string[] = [];
+    const p = failing(() => {});
+    expect(await run(p, ac.signal, logs)).toBe(1);
+    expect(p.calls()).toBe(10);
+    expect(logs.join('\n')).toContain('10 publish cycles failed in a row');
+  });
+
+  it('a stop arriving on the 10th failed cycle exits 0 and does not report the failure streak', async () => {
+    const ac = new AbortController();
+    const logs: string[] = [];
+    const p = failing((n) => { if (n === 10) ac.abort(); });
+    expect(await run(p, ac.signal, logs)).toBe(0);
+    expect(logs.join('\n')).not.toContain('failed in a row');
+    expect(logs.join('\n')).not.toContain('publish cycle failed: boom 10');
+  });
+
+  it('a success resets the streak', async () => {
+    const ac = new AbortController();
+    let n = 0;
+    // 9 failures, 1 success, 9 failures: the streak never reaches 10; the stop ends the run
+    const p = { cycle: async () => { n++; if (n === 10) return; if (n === 19) ac.abort(); throw new Error('x'); } };
+    expect(await run(p, ac.signal, [])).toBe(0);
+    expect(n).toBe(19);
   });
 });

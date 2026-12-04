@@ -1,4 +1,5 @@
 import type { RuleId } from './rules.js';
+import type { TokenFigures } from './solana.js';
 import type { Tier } from './tiers.js';
 
 /** The shape of every public data file. All times are Unix seconds, UTC; money is USD. */
@@ -7,7 +8,9 @@ export const DATA_PREFIX = 'data/v1/';
 export const TIER_CODES = { moon: 0, asteroid: 1, dust: 2, faded: 3 } as const;
 export const TABLE_CHUNK_ROWS = 2000;
 export const ARRIVALS_LIMIT = 200;
-export const CACHE_SECONDS = { meta: 15, system: 30, arrivals: 15, planet: 30, table: 86400 } as const;
+/** The event kinds the arrivals feed shows. Fades and revivals are left out: they would fill its 200 rows. */
+export const ARRIVAL_KINDS = ['launch', 'star_to_planet', 'promoted', 'demoted'] as const;
+export const CACHE_SECONDS = { meta: 15, system: 30, arrivals: 15, planet: 30, moons: 30, table: 86400 } as const;
 
 /**
  * A company id as a file name made only of characters that need no URL escaping, so the stored key and the
@@ -32,6 +35,7 @@ export const keys = {
   meta: 'meta.json',
   system: 'system.json',
   arrivals: 'arrivals.json',
+  moons: 'moons.json',
   planet: (companyId: string): string => `planets/${planetName(companyId)}.json`,
   table: (version: number, chunk: number): string => `tables/${version}/memecoins-${chunk}.json`,
 };
@@ -62,19 +66,26 @@ export interface MetaFile {
   files: {
     system: string;
     arrivals: string;
+    moons: string;
     planets: Record<string, string>;
     tables: { version: number; chunks: number } | null;
   };
 }
 
+/** A token of an issuer with its Solana figures; every figure is null when the recorder has none. */
+export interface IssuerToken extends TokenFigures {
+  symbol: string | null;
+}
+
 export interface Issuer {
   id: string;
   name: string | null;
-  mints: string[];
+  /** Ordered by mint. */
+  tokens: IssuerToken[];
 }
 
-/** [mint, tier code, first pool created at, liquidity USD, 24h volume USD]; USD rounded to whole dollars. */
-export type Body = [string, 0 | 1 | 2, number | null, number, number];
+/** [mint, tier code, first pool created at, liquidity USD, 24h volume USD]; USD rounded to whole dollars, null when unknown. */
+export type Body = [string, 0 | 1 | 2, number | null, number | null, number | null];
 
 export interface PlanetEntry {
   becamePlanetAt: number | null;
@@ -93,6 +104,7 @@ export interface CompanyEntry {
   id: string;
   symbol: string | null;
   name: string | null;
+  assetType: string | null;
   kind: 'planet' | 'star';
   unlisted: boolean;
   issuers: Issuer[];
@@ -107,6 +119,18 @@ export interface CompanyEntry {
 export interface SystemFile {
   version: 1;
   companies: CompanyEntry[];
+}
+
+/** Each half is null when the recorder has not fetched it. */
+export interface TokenDetails {
+  holders: number | null;
+  top10Pct: number | null;
+  mintAuthority: boolean | null;
+  freezeAuthority: boolean | null;
+  detailsFetchedAt: number | null;
+  lockedLiquidityPct: number | null;
+  /** When the locked share of the deepest pool was read. */
+  lockedFetchedAt: number | null;
 }
 
 export interface MemecoinRow {
@@ -126,6 +150,13 @@ export interface MemecoinRow {
   poolCount: number;
   /** Address of the deepest pool. */
   topPool: string | null;
+  change24hPct: number | null;
+  /** Quote mint of the deepest pool. */
+  quoteMint: string | null;
+  /** Distinct DEX ids of its pools against this company, sorted, at most 8. */
+  dexes: string[];
+  /** Null when neither the token nor its deepest pool has been fetched. */
+  details: TokenDetails | null;
 }
 
 export interface PlanetFile {
@@ -144,6 +175,12 @@ export interface TableChunk {
   chunk: number;
   chunks: number;
   rows: TableRow[];
+}
+
+/** Every moon, by company id then mint. */
+export interface MoonsFile {
+  version: 1;
+  moons: TableRow[];
 }
 
 export interface ArrivalEvent {
