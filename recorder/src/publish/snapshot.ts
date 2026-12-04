@@ -164,10 +164,18 @@ export function takeSnapshot(db: Db, now: number): Snapshot {
       };
     });
 
-    const tokensSql = hasTable(db, 'stock_tokens')
+    // A stand-in planet (`UNLISTED + quoteMint`) has no company_tokens row; its quote token's figures are in
+    // stock_tokens all the same, so it is added under the stand-in with no issuer and the stand-in's symbol.
+    const withStockTokens = hasTable(db, 'stock_tokens');
+    const tokensSql = withStockTokens
       ? `SELECT ct.mint, ct.company_id, ct.issuer_id, ct.issuer_name, ct.symbol,
                 st.price_usd, st.liquidity_usd, st.volume_24h_usd, st.price_change_24h_pct, st.fetched_at
-         FROM company_tokens ct LEFT JOIN stock_tokens st ON st.mint = ct.mint`
+         FROM company_tokens ct LEFT JOIN stock_tokens st ON st.mint = ct.mint
+         UNION ALL
+         SELECT st.mint, c.id AS company_id, NULL AS issuer_id, NULL AS issuer_name, c.symbol,
+                st.price_usd, st.liquidity_usd, st.volume_24h_usd, st.price_change_24h_pct, st.fetched_at
+         FROM stock_tokens st JOIN companies c ON c.id = ? || st.mint AND c.unlisted = 1
+         WHERE st.mint NOT IN (SELECT mint FROM company_tokens)`
       : `SELECT mint, company_id, issuer_id, issuer_name, symbol,
                 NULL AS price_usd, NULL AS liquidity_usd, NULL AS volume_24h_usd, NULL AS price_change_24h_pct, NULL AS fetched_at
          FROM company_tokens`;
@@ -194,7 +202,7 @@ export function takeSnapshot(db: Db, now: number): Snapshot {
         id: c.id, symbol: c.symbol, name: c.name, assetType: c.asset_type, unlisted: c.unlisted === 1, hasSolana: c.has_solana === 1,
         priceUsd: c.price_usd, marketCapUsd: c.market_cap_usd, volumeUsd: c.volume_usd, marketsUpdatedAt: c.markets_updated_at,
       })),
-      tokens: (db.prepare(tokensSql).all() as TokenRow[]).map((t) => ({
+      tokens: ((withStockTokens ? db.prepare(tokensSql).all(UNLISTED) : db.prepare(tokensSql).all()) as TokenRow[]).map((t) => ({
         mint: t.mint, companyId: t.company_id, issuerId: t.issuer_id, issuerName: t.issuer_name, symbol: t.symbol,
         priceUsd: t.price_usd, liquidityUsd: t.liquidity_usd, volume24hUsd: t.volume_24h_usd, change24hPct: t.price_change_24h_pct, fetchedAt: t.fetched_at,
       })),

@@ -8,6 +8,7 @@ import { openDb, openDbReadOnly, type Db } from '../src/db.js';
 import { ingestPools } from '../src/ingest.js';
 import { setMeta } from '../src/meta.js';
 import type { PoolRow } from '../src/megafilter.js';
+import { buildSystem } from '../src/publish/build.js';
 import { takeSnapshot } from '../src/publish/snapshot.js';
 
 const T = Date.parse('2026-12-04T10:00:00Z') / 1000;
@@ -251,6 +252,40 @@ describe('takeSnapshot', () => {
   });
 });
 
+describe('stand-in tokens', () => {
+  it("a stand-in planet's system.json entry has one issuer unknown with one token carrying its figures", () => {
+    const rw = track(openDb(file));
+    ingestPools(rw, [pool()], { now: T, sweep: 'partial' });
+    rw.prepare('INSERT INTO stock_tokens (mint, price_usd, liquidity_usd, volume_24h_usd, price_change_24h_pct, fetched_at) VALUES (?, ?, ?, ?, ?, ?)').run('Q1', 250, 9000, 400, -1.5, T - 30);
+    const ro = track(openDbReadOnly(file));
+    const s = takeSnapshot(ro, T);
+    expect(s.tokens).toEqual([{
+      mint: 'Q1', companyId: 'unlisted:Q1', issuerId: null, issuerName: null, symbol: 'TSLAx',
+      priceUsd: 250, liquidityUsd: 9000, volume24hUsd: 400, change24hPct: -1.5, fetchedAt: T - 30,
+    }]);
+    const entry = buildSystem(s, new Map()).companies.find((c) => c.id === 'unlisted:Q1');
+    expect(entry?.kind).toBe('planet');
+    expect(entry?.issuers).toEqual([{
+      id: 'unknown', name: null,
+      tokens: [{ mint: 'Q1', symbol: 'TSLAx', priceUsd: 250, liquidityUsd: 9000, volume24hUsd: 400, change24hPct: -1.5, fetchedAt: T - 30 }],
+    }]);
+  });
+
+  it('a stock_tokens row whose mint belongs to no company is not published', () => {
+    const rw = track(openDb(file));
+    rw.prepare('INSERT INTO stock_tokens (mint, price_usd, liquidity_usd, volume_24h_usd, price_change_24h_pct, fetched_at) VALUES (?, ?, ?, ?, ?, ?)').run('Q9', 1, 2, 3, 4, T);
+    expect(takeSnapshot(rw, T).tokens).toEqual([]);
+  });
+
+  it('a stock_tokens row of a mapped token is published once, under its company', () => {
+    const rw = track(openDb(file));
+    rw.prepare("INSERT INTO companies (id, symbol, name, unlisted, has_solana) VALUES ('tesla', 'TSLA', 'Tesla', 0, 1)").run();
+    rw.prepare("INSERT INTO company_tokens (mint, company_id, token_id, symbol, issuer_id, issuer_name) VALUES ('Q1', 'tesla', 't', 'TSLAx', 'xs', 'xStocks')").run();
+    rw.prepare('INSERT INTO stock_tokens (mint, price_usd, liquidity_usd, volume_24h_usd, price_change_24h_pct, fetched_at) VALUES (?, ?, ?, ?, ?, ?)').run('Q1', 250, 9000, 400, -1.5, T - 30);
+    expect(takeSnapshot(rw, T).tokens).toEqual([expect.objectContaining({ mint: 'Q1', companyId: 'tesla', issuerId: 'xs' })]);
+  });
+});
+
 // The previous release's schema (recorder-v4): no price_change_24h_pct columns and none of the three new tables.
 const V4_DDL = `
   CREATE TABLE api_calls (day TEXT PRIMARY KEY, calls INTEGER NOT NULL);
@@ -320,6 +355,9 @@ describe('a recorder-v4 database', () => {
     raw.prepare("INSERT INTO token_details (mint, holders, fetched_at) VALUES ('M1', 7, ?)").run(T);
     raw.close();
     const ro = track(openDbReadOnly(file));
-    expect(takeSnapshot(ro, T).memecoins[0]?.details).toMatchObject({ holders: 7, lockedLiquidityPct: null, lockedFetchedAt: null });
+    const s = takeSnapshot(ro, T);
+    expect(s.memecoins[0]?.details).toMatchObject({ holders: 7, lockedLiquidityPct: null, lockedFetchedAt: null });
+    // no stock_tokens table: a stand-in planet simply has no tokens
+    expect(s.tokens).toEqual([]);
   });
 });
