@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RULES } from '@solarsystem/shared';
 import { AbortedError } from '../src/aborted.js';
 import { AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
@@ -8,6 +9,13 @@ import type { PoolRow } from '../src/megafilter.js';
 import { refreshCompanies, refreshMarkets } from '../src/rwa.js';
 
 const T = Date.parse('2026-12-04T10:00:00Z') / 1000;
+// The demotion mechanics below are written against a short wait so their times stay readable.
+// The product wait is pinned in shared/test/rules.test.ts and exercised in ingest.test.ts.
+const GAP = RULES.moonDemoteMinGapSec as { value: number };
+const PRODUCT_GAP = GAP.value;
+beforeAll(() => { GAP.value = 1200; });
+afterAll(() => { GAP.value = PRODUCT_GAP; });
+
 const fixture = (n: string): any => JSON.parse(readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8'));
 
 interface Fake {
@@ -207,23 +215,23 @@ describe('refreshCompanies never detaches a mint that has pools', () => {
   it('keeps a mint with pools when its company returns an empty list; the original memecoin keeps updating', async () => {
     const { db, lines, refresh } = setup({});
     await refresh({ x: [MX, MZ] }, T);
-    ingestPools(db, [row(30000)], { now: T, sweep: 'active', sweepStartedAt: T });
+    ingestPools(db, [row(60000)], { now: T, sweep: 'active', sweepStartedAt: T });
     await refresh({ x: [] }, T + WEEK);
     expect(owner(db, MX)).toBe('x');
     expect(owner(db, MZ)).toBeUndefined(); // no pools: removed
     expect(company(db, 'x').has_solana).toBe(1);
     expect(lines).toEqual([`company x: keeping mint ${MX} (has pools) although the latest list omits it`]);
-    ingestPools(db, [row(31000)], { now: T + WEEK + 60, sweep: 'partial' });
-    expect(db.prepare('select company_id, liquidity_usd from memecoins').all()).toEqual([{ company_id: 'x', liquidity_usd: 31000 }]);
+    ingestPools(db, [row(62000)], { now: T + WEEK + 60, sweep: 'partial' });
+    expect(db.prepare('select company_id, liquidity_usd from memecoins').all()).toEqual([{ company_id: 'x', liquidity_usd: 62000 }]);
     expect(db.prepare("select count(*) n from companies where id like 'unlisted:%'").get()).toEqual({ n: 0 });
     expect(kinds(db, 'launch')).toHaveLength(1);
     expect(kinds(db, 'star_to_planet')).toHaveLength(1);
   });
 
-  it('a moon at 30,000 whose company then lists no tokens is still demoted when its liquidity falls to 1,000', async () => {
+  it('a moon at 60,000 whose company then lists no tokens is still demoted when its liquidity falls to 1,000', async () => {
     const { db, refresh } = setup({});
     await refresh({ x: [MX] }, T);
-    ingestPools(db, [row(30000)], { now: T, sweep: 'active', sweepStartedAt: T });
+    ingestPools(db, [row(60000)], { now: T, sweep: 'active', sweepStartedAt: T });
     expect(db.prepare('select tier from memecoins').get()).toEqual({ tier: 'moon' });
     await refresh({ x: [] }, T + WEEK);
     for (let i = 1; i <= 3; i++) {

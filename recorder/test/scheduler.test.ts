@@ -445,7 +445,7 @@ describe('scheduler', () => {
 
   it('after a long gap one tick runs activeSweep and fullSweep back to back, and a moon at 19,000 gets one low check, not two', async () => {
     const db = openDb(':memory:');
-    let liquidity = 26000;
+    let liquidity = 52000;
     const spec = (a: string) => ({
       attributes: { address: a, pool_created_at: new Date((T - 600) * 1000).toISOString(), reserve_in_usd: String(liquidity), volume_usd: { h24: '500' }, base_token_price_usd: '1' },
       relationships: { base_token: { data: { id: 'b', type: 'token' } }, quote_token: { data: { id: 'q', type: 'token' } }, dex: { data: { id: 'd', type: 'dex' } } },

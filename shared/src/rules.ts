@@ -28,11 +28,18 @@ export interface Rule {
 
 const usd = (n: number): string => `$${n.toLocaleString('en-US')}`;
 
+/** A length of time in plain words: whole hours when it is one, minutes otherwise. */
+const span = (sec: number): string => {
+  const hours = sec >= 3600 && sec % 3600 === 0;
+  const n = hours ? sec / 3600 : sec / 60;
+  return `${n} ${hours ? 'hour' : 'minute'}${n === 1 ? '' : 's'}`;
+};
+
 const V = {
-  moonLiquidityUsd: 25000,
-  moonDemoteLiquidityUsd: 20000,
+  moonLiquidityUsd: 50000,
+  moonDemoteLiquidityUsd: 25000,
   moonDemoteChecks: 2,
-  moonDemoteMinGapSec: 1200,
+  moonDemoteMinGapSec: 86400,
   activeVolumeUsd: 1,
   fadeAfterDays: 30,
   heatLaunchUsd: 1000,
@@ -56,23 +63,23 @@ export const RULES: Record<RuleId, Rule> = {
     id: 'moonDemoteLiquidityUsd',
     value: V.moonDemoteLiquidityUsd,
     unit: 'usd',
-    statement: `A moon is demoted when its liquidity has been seen under ${usd(V.moonDemoteLiquidityUsd)} and a fresh reading at least ${V.moonDemoteMinGapSec / 60} minutes after it first dropped still shows it under ${usd(V.moonDemoteLiquidityUsd)}.`,
+    statement: `A moon is demoted when its liquidity has been seen under ${usd(V.moonDemoteLiquidityUsd)} and a fresh reading at least ${span(V.moonDemoteMinGapSec)} after it first dropped still shows it under ${usd(V.moonDemoteLiquidityUsd)}.`,
     reason:
-      'The demotion bar sits below the promotion bar so a token hovering near the line does not flip between moon and asteroid.',
+      'Moons are meant to be the main memecoins of a company, so the title is hard to lose: the demotion bar is well below the promotion bar, and a token hovering near either line does not flip between moon and asteroid.',
   },
   moonDemoteChecks: {
     id: 'moonDemoteChecks',
     value: V.moonDemoteChecks,
     unit: 'checks',
-    statement: `A moon is demoted after ${V.moonDemoteChecks} readings under ${usd(V.moonDemoteLiquidityUsd)}: the one where its liquidity first dropped under it, and a fresh reading at least ${V.moonDemoteMinGapSec / 60} minutes later that still shows it under.`,
+    statement: `A moon is demoted after ${V.moonDemoteChecks} readings under ${usd(V.moonDemoteLiquidityUsd)}: the one where its liquidity first dropped under it, and a fresh reading at least ${span(V.moonDemoteMinGapSec)} later that still shows it under.`,
     reason: 'Waiting for more than one low reading stops a single bad reading from making a moon flicker in and out.',
   },
   moonDemoteMinGapSec: {
     id: 'moonDemoteMinGapSec',
     value: V.moonDemoteMinGapSec,
     unit: 'seconds',
-    statement: `A moon is only demoted by a fresh reading at least ${V.moonDemoteMinGapSec / 60} minutes after its liquidity first dropped under ${usd(V.moonDemoteLiquidityUsd)}; if it recovers in between, the clock starts again at the next drop.`,
-    reason: `A brief dip in liquidity should not demote a moon, and two readings less than ${V.moonDemoteMinGapSec / 60} minutes apart are effectively one reading.`,
+    statement: `A moon is only demoted by a fresh reading at least ${span(V.moonDemoteMinGapSec)} after its liquidity first dropped under ${usd(V.moonDemoteLiquidityUsd)}; if it recovers in between, the clock starts again at the next drop.`,
+    reason: `A brief dip in liquidity should not demote a moon, and a moon should lose the title only after staying low for ${span(V.moonDemoteMinGapSec)}.`,
   },
   activeVolumeUsd: {
     id: 'activeVolumeUsd',

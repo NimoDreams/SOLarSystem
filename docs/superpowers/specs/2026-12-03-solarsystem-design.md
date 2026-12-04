@@ -9,8 +9,8 @@ Items marked **(call)** were decided by the design author, not by the owner. The
 
 No owner decision changed. These record how plan 1 implemented the design and what building it taught.
 
-- **Moon demotion is "low since", not "two consecutive active sweeps"** (5). Counting sweeps let one stale reading count twice; the rule now needs a fresh reading at least 20 minutes after the first low one.
-- **New rule `moonDemoteMinGapSec` (20 minutes)** in `shared/src/rules.ts` (5, 6a). It is what makes the second reading a real second look.
+- **Moon demotion is "low since", not "two consecutive active sweeps"** (5). Counting sweeps let one stale reading count twice; the rule now needs a fresh reading at least 24 hours after the first low one (20 minutes when first built; see the 4 Dec change below).
+- **New rule `moonDemoteMinGapSec` (24 hours; 20 minutes when first built)** in `shared/src/rules.ts` (5, 6a). It is what makes the second reading a real second look.
 - **A memecoin can be recorded before its stock is known** (5). It is held under a stand-in company and joined to the real one later without losing history, so no launch is missed while the company list catches up.
 - **Sweeps end on evidence, not on an empty-looking page** (8.1). A page the recorder cannot read makes the sweep incomplete, and an incomplete sweep zeroes nothing; one bad page once zeroed about 1,300 pools in review.
 - **Pools are zeroed only after two complete sweeps missed them** (8.1). One missed sweep is too weak a signal for a 20-day unattended run.
@@ -20,7 +20,8 @@ No owner decision changed. These record how plan 1 implemented the design and wh
 - **Access refusal ends the recording only after an hour** (8.1). A single 401 or 403 could be a blip; the recorder now probes and resumes by itself.
 - **"Stock tokens on Solana" and "token details" jobs moved to plan 3** (8.1). They feed the panels and cards, which plan 3 builds.
 - **Infrastructure for plan 1 is the recorder's home only** (8.4). CloudFront, the public site, CloudWatch logs and the alarm moved to plan 2. Other changes from review: a pinned image id, hand-written agent permissions with no general parameter read, a versioned bucket, a fixed service user id, release directories with `solarsystem-update`. Cost is about $17-18 a month, not $10.
-- **A planet can have more than two issuer rings** (4, 5). Live data shows Nvidia with four Solana issuers. Open question for the sky's visual design (14).
+- **A planet can have more than two issuer rings** (4, 5). Live data shows Nvidia with four Solana issuers. Settled by the owner on 4 Dec: every issuer gets a ring, and the rings thin to share one band (`docs/visual-direction.md` 5.2).
+- **Moon bars raised and the wait lengthened (owner's decision, 4 Dec 2026)** (5, 10). A moon now needs $50,000 of liquidity (was $25,000) and is demoted only after staying under $25,000 (was $20,000) for 24 hours (was 20 minutes). Moons are meant to be a company's main memecoins and should rarely lose the title. Newly graduated pools are seeded with about $20,000 to $21,000, so the old bars sat on the edge of a dense pile of tokens. On the 2 Dec snapshot the new entry bar gives about 22 moons on 12 planets, against 49 on 16. Moons with no trading are still moons; volume drives their brightness.
 
 ## 1. Intent
 
@@ -103,13 +104,13 @@ These definitions are the product. Thresholds live in one config file.
 
 | Tier | Rule |
 |---|---|
-| Moon | Liquidity ≥ $25,000 |
+| Moon | Liquidity ≥ $50,000 |
 | Asteroid | Not a moon, and 24h volume ≥ $1 |
 | Dust | Not a moon, and 24h volume < $1 |
 | Faded | Dust whose `last_active_at` is more than 30 days ago |
 
-- To stop flicker, a moon is demoted only on two separate readings under $20,000 **(call)**. As built, the rule is "low since": the first time a sweep (active or full) sees its liquidity under $20,000, the time is noted; it is demoted when a fresh reading of its deepest pool, taken at least 20 minutes after that (`moonDemoteMinGapSec`), is still under $20,000. A reading of $20,000 or more in between resets the clock, which starts again at the next drop. Partial calls (new launches, most active) never count as a reading. Between $20,000 and $25,000 a moon stays a moon.
-- Two known limits, accepted as rare: the confirming reading is of the memecoin's deepest pool at that moment, which can be a different pool from the one that dropped; and when a stand-in memecoin is joined to its company, its low-since clock carries over even if the joined pool was above $20,000 in between.
+- To stop flicker, a moon is demoted only on two separate readings under $25,000 **(call)**. As built, the rule is "low since": the first time a sweep (active or full) sees its liquidity under $25,000, the time is noted; it is demoted when a fresh reading of its deepest pool, taken at least 24 hours after that (`moonDemoteMinGapSec`), is still under $25,000. A reading of $25,000 or more in between resets the clock, which starts again at the next drop. Partial calls (new launches, most active) never count as a reading. Between $25,000 and $50,000 a moon stays a moon.
+- Two known limits, accepted as rare: the confirming reading is of the memecoin's deepest pool at that moment, which can be a different pool from the one that dropped; and when a stand-in memecoin is joined to its company, its low-since clock carries over even if the joined pool was above $25,000 in between. A third follows from the 24-hour wait: the confirming reading comes from a sweep, so a moon whose deepest pool has stopped trading is read only by the full sweep and can take up to about 12 hours beyond the 24 to be demoted.
 - Faded memecoins are not drawn in the scene. They stay in the tables forever. A faded memecoin that trades again returns to the belt.
 
 **Planet.** A company with at least one memecoin ever recorded. It stays a planet even if all its memecoins have faded **(call)**.
@@ -118,7 +119,7 @@ These definitions are the product. Thresholds live in one config file.
 - **Direction = heat**, how unusual its activity is right now **(call on the formula)**. Activity `A = 24h memecoin volume + $1,000 × launches in 24h`. Norm `M` = the trailing seven-day daily average of A (the launch part is known from pool creation times from day one; the volume part uses the days recorded). `ratio = min(20, (A + 10,000) / (M + 10,000))`. `heat = log10(1 + A) × ratio`. Rank 1 faces the viewer on arrival. The $10,000 term stops a tiny planet from ranking first on a few hundred dollars.
 - **Surging** (the gold halo): ratio ≥ 3 and A ≥ $25,000 **(call)**.
 - The recorder publishes weight, heat, ratio and rank each minute. The browser applies rank changes on the slow beat in the visual direction (section 2.4).
-- Its issuers show as rings in the issuer colours, one per issuer. Live data has a company with four issuers (section 4), so a planet can have more than two rings; how the sky draws that is open (section 14).
+- Its issuers show as rings in the issuer colours, one per issuer. Live data has a company with four issuers (section 4), so a planet can have more than two rings. Every issuer gets a ring; the rings thin so that any number of them fills the same band (`docs/visual-direction.md` 5.2).
 - The stock's own Solana price, liquidity and volume are shown in the panel and tables but no longer drive size. Use Solana on-chain figures for these, not the cross-chain RWA figure.
 
 **Star.** A company with no memecoin recorded. Tinted by issuer. Dimmer when CoinGecko has no market data for it. A star becomes a planet when its first memecoin is recorded; that is an event in the arrivals feed.
@@ -191,11 +192,11 @@ Layout and styling come from `docs/visual-direction.md`. Behaviour:
 Owner requirement: the decisions and constraints behind the app are shown to users, and that applies throughout, not on one page only.
 
 **One source of truth.** Every rule and threshold in section 5 lives in `shared/` as data (as built: `shared/src/rules.ts`): its value, a plain-language statement of the rule, and the reason for it. The recorder applies the rule from that data, and the interface prints its explanations from the same data. A threshold changed in config changes the explanation with it. No explanatory number is typed by hand into interface text. A test fails if a rule has no statement or no reason.
-- As built, the rule text shown to users is generated from `shared/src/rules.ts`: each rule's `statement` quotes its current value and its `reason` says why. The demotion rule is three entries: `moonDemoteLiquidityUsd` ($20,000), `moonDemoteChecks` (2 readings) and the new `moonDemoteMinGapSec` (20 minutes between them, the clock restarting after a recovery).
+- As built, the rule text shown to users is generated from `shared/src/rules.ts`: each rule's `statement` quotes its current value and its `reason` says why. The demotion rule is three entries: `moonDemoteLiquidityUsd` ($25,000), `moonDemoteChecks` (2 readings) and the new `moonDemoteMinGapSec` (24 hours between them, the clock restarting after a recovery).
 
 **A "How it works" page**, linked from every view. It contains:
 - What a planet, star, moon, asteroid, dust, faded token, belt, factory and constellation each are, with the exact rule and current threshold.
-- Why each rule is what it is. For example: why liquidity and not market cap decides a moon (market cap is missing on 98% of pools and FDV is misleading); why a moon is demoted only after two readings under $20,000 at least 20 minutes apart (to stop flicker); why dust fades after 30 days.
+- Why each rule is what it is. For example: why liquidity and not market cap decides a moon (market cap is missing on 98% of pools and FDV is misleading); why a moon is demoted only after staying under $25,000 for 24 hours (moons are a company's main memecoins and should rarely lose the title); why dust fades after 30 days.
 - What sizes, positions, brightness, colours and pulses mean.
 - Where the data comes from: each CoinGecko endpoint used, what it supplies, and how often it is refreshed.
 - Known limits, stated plainly: data is up to a minute old; token details refresh every 6 or 24 hours and not for dust; the pool listing may omit pools; replay before the recorder's start date shows launches only; cross-chain market cap is not Solana-only; unlisted quote tokens have thinner data; constellations are hand-made tributes, not data.
@@ -205,9 +206,9 @@ Owner requirement: the decisions and constraints behind the app are shown to use
 Scope of transparency: anything that shapes what a user sees or how they should read it. Internal operating metrics (API call counts, quota, the budget cap, infrastructure details) are not shown in the app. CoinGecko is credited as the data source.
 
 **In context, everywhere.**
-- Every tier badge can be opened to show why this token has that tier, with its own numbers: "Moon: liquidity $31,200, at or above the $25,000 bar since 2 Dec 14:00 UTC."
-- Every event carries its reason and the values at the time: "Demoted to asteroid: liquidity under $20,000 on two checks ($18,400, then $17,900)." This is stored in the `events` table when the event happens, not worked out later.
-- A demotion that is pending says so: "Liquidity is under $20,000; will be demoted if still under at the next check."
+- Every tier badge can be opened to show why this token has that tier, with its own numbers: "Moon: liquidity $61,200, at or above the $50,000 bar since 2 Dec 14:00 UTC."
+- Every event carries its reason and the values at the time: "Demoted to asteroid: liquidity under $25,000 on two checks 24 hours apart ($23,400, then $21,900)." This is stored in the `events` table when the event happens, not worked out later.
+- A demotion that is pending says so: "Liquidity has been under $25,000 since 3 Dec 09:00 UTC; will be demoted if still under 24 hours after that."
 - Every number shows its source and its age on hover or tap.
 - A value CoinGecko did not supply is shown as "not available", never as zero or a guess.
 - Reconstructed history, the sample snapshot, "launches only" replay periods and all-chains figures are each labelled where they appear.
@@ -419,7 +420,6 @@ File and field names, the SQLite schema beyond the minimum, component structure,
 ## 14. Open items (owner)
 
 - The first deploy, following `docs/runbook.md`. None of the infrastructure has been run yet; the runbook lists which steps are unverified until then.
-- How the sky draws a planet with more than two issuer rings (Nvidia has four on Solana). The visual direction assumed at most two. To settle with the scene work (plan 4).
 
 - Review the builder's planet body colours and constellation shapes when they exist.
 - The historical memecoins to reconstruct, only if the 9 Dec fallback triggers.
