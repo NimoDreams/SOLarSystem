@@ -1,6 +1,6 @@
 # SOLarSystem: design
 
-Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Plan 1 (the recorder and its AWS home) is built; the rest is not. Where plan 1 differs from the approved text, the text below describes what was built, and the list that follows says what changed and why.
+Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Plan 1 (the recorder and its AWS home) and plan 2 (the publisher and the public address) are built; the rest is not. Where they differ from the approved text, the text below describes what was built, and the two lists that follow say what changed and why.
 Repository: NimoDreams/SOLarSystem (public). Entry for the CoinGecko "Long Tail" hackathon, deadline 15 Dec 2026 23:59 UTC.
 
 Items marked **(call)** were decided by the design author, not by the owner. They can be changed without reopening the rest.
@@ -22,6 +22,25 @@ These record how plan 1 implemented the design and what building it taught. Two 
 - **Infrastructure for plan 1 is the recorder's home only** (8.4). CloudFront, the public site, CloudWatch logs and the alarm moved to plan 2. Other changes from review: a pinned image id, hand-written agent permissions with no general parameter read, a versioned bucket, a fixed service user id, release directories with `solarsystem-update`. Cost is about $17-18 a month, not $10.
 - **A planet can have more than two issuer rings** (4, 5). Live data shows Nvidia with four Solana issuers. Settled by the owner on 4 Dec: every issuer gets a ring, and the rings thin to share one band (`docs/visual-direction.md` 5.2).
 - **Moon bars raised and the wait lengthened (owner's decision, 4 Dec 2026)** (5, 10). A moon now needs $50,000 of liquidity (was $25,000) and is demoted only after staying under $25,000 (was $20,000) for 24 hours (was 20 minutes). Moons are meant to be a company's main memecoins and should rarely lose the title. Newly graduated pools are seeded with about $20,000 to $21,000, so the old bars sat on the edge of a dense pile of tokens. On the 2 Dec snapshot the new entry bar gives about 22 moons on 12 planets, against 49 on 16. Moons with no trading are still moons; volume drives their brightness.
+
+## Changes since approval (plan 2, 4 Dec 2026)
+
+These record how plan 2 implemented published data, CloudFront, the alarm and logs, and what building it taught. The first seven are the plan's own decisions; the rest came out of building and review.
+
+- **The publisher is its own process and systemd unit, not a recorder job** (8.1, 8.2). Recorder jobs run one at a time and a sweep takes 5 to 8 minutes, so a job could not publish every minute. The process that writes public files also holds no API key and never calls CoinGecko; it opens the recorder's database read-only.
+- **Replay files moved to plan 5** (8.2). They are derived from `events` and `observations`, which the recorder already stores, so nothing is lost by building them with the replay itself.
+- **Table chunks are published under a versioned path**, `tables/<version>/memecoins-<n>.json`, with `meta.json` naming the current version (8.2). A reader can never mix chunks from two runs. Old versions expire after 2 days.
+- **Planet history for heat lives in a small second database**, `publisher.db`, on the data volume: one sample per planet per hour (8.2, 8.4). It is not backed up; losing it resets "usual activity" to the days since.
+- **Two alarms, not one** (8.4). The design's single alarm assumed the recorder wrote `meta.json`. Now that the publisher does, one alarm covers "nothing published" and a second "the recorder made no API call".
+- **No custom domain yet** (8.4). The owner has none; the stack outputs the `cloudfront.net` address.
+- **Logs to CloudWatch were built as a separable part** (8.4). Nothing else depends on them. They shipped.
+- **Planet file names use `~` escapes, never percent-encoding** (8.2). A company id is turned into a file name of letters, digits, `.`, `_` and `-`, with every other byte written as `~` and two hex digits (`planets/unlisted~3aQ1.json`). S3 and static servers decode the request path before the lookup, so a stored key containing `%3A` could never be requested. The web app must build these names with `keys.planet` from `shared`.
+- **No TLS 1.2 minimum yet** (8.4, 9). The default `cloudfront.net` certificate fixes the security policy at TLS 1.0, and a TLS 1.2 minimum cannot be requested without an own certificate. Viewers are HTTPS only; the minimum comes with a custom domain.
+- **The user data no longer embeds the update script, and the update script updates itself** (8.4). First boot clones the repository at `recorderRef` and installs `solarsystem-update` from it; `solarsystem-update` installs a newer copy of itself from the release it is updating to and runs it in its own place, once. So a change to the update script no longer changes the user data (which stops and starts the instance), and one run adopts new behaviour. The move from `recorder-v3` to `recorder-v4` is the one exception: the old script on the running server does not know how to update itself, so that update is run twice. A rollback never puts back an older update script.
+- **A rehearsal checks the server side before every release** (10). `npm run rehearse` lints the server scripts and runs the real build and the update script's whole life (the update from `recorder-v3`, the self-update, the publisher, a rollback and a roll forward, the first-boot bootstrap) in an Amazon Linux 2023 arm64 container, with stand-ins for systemd and no AWS. Agents run it before tagging a release.
+- **Log shipping is optional by construction** (8.4). It is set up after the recorder and publisher have started, and each of its steps can only print one warning; none can fail an update or touch the recorder. A rollback to a release without its files leaves it running as it is.
+- **The alarms fire later than their thresholds suggest** (8.4). Both use two 5-minute periods and treat missing data as breaching, so "nothing published" fires about 10 to 15 minutes after the last successful publish, and "recorder idle" (900 s without an API call) about 20 to 25 minutes after the recorder's last call. Because the publisher sends both metrics, a stopped publisher sets off both.
+- **`404.html` is part of the site** (8.4). CloudFront answers every missing or forbidden path with 404 and that page, so `site/` must contain it; without it a miss would return S3's own error text. The placeholder page in `infra/site/` provides it until the web app does.
 
 ## 1. Intent
 
@@ -281,18 +300,22 @@ How the jobs behave, as built:
 
 ### 8.2 Published data
 
-The recorder writes JSON (gzip, with cache headers) to the bucket's `data/v1/` prefix. Field names are the builder's choice; define them once in `shared/`.
+As built (plan 2): the publisher, a second process beside the recorder (`recorder/src/publish.ts`, its own systemd unit), reads the recorder's database read-only once a minute and writes JSON to the bucket's `data/v1/` prefix, gzipped, with `Content-Encoding: gzip` and `Cache-Control: public, max-age=<n>`. The shapes are defined once in `shared/src/published.ts`. All times are integer Unix seconds, UTC; money is USD. Every name and symbol from the API passes through `publishText` (control, bidi and zero-width characters and lone surrogates removed, length capped, `null` when nothing is left); no file contains HTML.
 
 | File | Contents | Written | Cache |
 |---|---|---|---|
-| `meta.json` | generated-at time, recorder start date, counts, schema version | 60 s | 15 s |
-| `system.json` | all companies (planet or star, issuers, market fields, position inputs), and per planet a compact array of its moons and belt members (id, tier, age, liquidity, volume) | 60 s | 30 s |
-| `arrivals.json` | the latest 200 events | 60 s | 15 s |
-| `planets/{id}.json` | full rows for that planet's non-faded memecoins, with token details | when changed, at most every 60 s | 30 s |
-| `tables/memecoins-{n}.json` | every memecoin, faded included, in chunks | 30 min | 5 min |
-| `replay/launches/{YYYY-MM-DD}.json` | launches that day with exact times, company and origin | once; today's file every 60 s | 1 day (today: 30 s) |
-| `replay/state/{YYYY-MM-DDTHH}.json` | tier, liquidity and volume changes in that hour | hourly | 1 day |
-| `replay/index.json` | which days and hours exist; which memecoins have reconstructed history | hourly | 60 s |
+| `meta.json` | schema version, `generatedAt`, `state` (`live`, `paused` while access is refused, `ended`), recording start, end and last-recorded times, counts (pools, companies, planets, stars, memecoins by tier), the rule values the recorder ran with, and a content hash for every other current file plus the current table version | every 60 s, last in each cycle | 15 s |
+| `system.json` | all companies, by id: planet or star, unlisted flag, issuers with their mints, market fields; per planet its sums (liquidity, 24h volume, launches in 24h), 7-day average volume, usual activity, days of history, tier counts, and a compact array of its non-faded memecoins (mint, tier, first pool time, liquidity, volume) | 60 s, when changed | 30 s |
+| `arrivals.json` | the latest 200 events, rebuilt from scratch every cycle, so a relinked memecoin never shows an event twice | 60 s, when changed | 15 s |
+| `planets/<key>.json` | full rows for that planet's non-faded memecoins; `<key>` is `keys.planet(id)` from `shared` (`~` escapes) | when changed, at most every 60 s | 30 s |
+| `tables/<version>/memecoins-<n>.json` | every memecoin, faded included, in chunks of 2,000 rows; `<version>` is the time the set was built | every 30 min | 1 day; expire after 2 days |
+| `replay/...` | launch and state replay files | plan 5 | |
+
+- A file whose bytes have not changed since its last upload is not uploaded again. `meta.json` is always written, and always last: it never names a file that is not already in place. If an upload fails half-way, that cycle writes no `meta.json` and the next cycle retries.
+- "Usual activity" (heat) comes from `publisher.db`, a small second database beside the recorder's: one sample per planet per hour, averaged over the trailing days. It is not backed up; losing it resets the history to the days since. If it cannot be opened, the publisher publishes without it.
+- Before the recorder has created its database, or while it is incomplete, the publisher waits and retries every 30 s; it never creates or changes the recorder's database.
+- Token details on the planet rows come with plan 3, when the recorder fetches them.
+- Run locally, the publisher writes the same tree to a folder instead of the bucket (`SOLARSYSTEM_PUBLISH_DIR`).
 
 The browser never calls CoinGecko and never receives anything but these files and the site's own assets.
 
@@ -308,28 +331,25 @@ The browser never calls CoinGecko and never receives anything but these files an
 
 AWS CDK, one stack, parameterised by region and an optional domain.
 
-**As built for plan 1** (`infra/`, `docs/runbook.md`). Plan 1 builds only the recorder's home; CloudFront, the public site, logs to CloudWatch and the alarm moved to plan 2.
-- One private bucket: all public access blocked, encrypted, TLS only, versioned, kept if the stack is deleted. `backups/` objects expire after 14 days and earlier versions 14 days after that; `data/` never expires.
+**As built for plans 1 and 2** (`infra/`, `docs/runbook.md`).
+- One private bucket: all public access blocked, encrypted, TLS only, versioned, kept if the stack is deleted. Three prefixes: `backups/`, `data/` (published files) and `site/` (the web page). `backups/` objects expire after 14 days and earlier versions 14 days after that; earlier versions of `data/` files expire after 1 day and `data/v1/tables/` objects after 2 days; the other current `data/` objects and everything in `site/` never expire.
+- CloudFront in front of the bucket through origin access control: HTTPS only (HTTP redirects), HTTP/2 and HTTP/3, IPv6, price class 100, no access logs. The default behaviour serves `site/` (`index.html` at the root); `/data/*` serves `data/` with a cache policy that honours each file's own `Cache-Control` and keeps `Accept-Encoding` out of the cache key, because the files are stored gzipped. Every response carries HSTS (one year), `nosniff`, `X-Frame-Options: DENY`, `strict-origin-when-cross-origin` and a Content-Security-Policy (`default-src 'none'`, scripts, styles, fonts and connections from the site itself, images also from the two CoinGecko image hosts). Missing or forbidden paths answer 404 with `/404.html`. The bucket policy lets this one distribution read `site/*` and `data/*` only; `backups/` is not reachable by any path. No custom domain: the address is the `cloudfront.net` one (output `SiteUrl`), whose default certificate fixes the minimum TLS version.
+- A placeholder page in `infra/site/` (name, attribution, disclaimers and a status line read from `meta.json`, plain HTML, CSS and one script, nothing from another host) until the web app replaces it. The owner uploads it with `aws s3 sync`.
 - One `t4g.small` Amazon Linux 2023 instance in a public subnet, no NAT, security group with no inbound rules and outbound TCP 443 only, IMDSv2 required, no SSH key. The image id is pinned: the owner looks it up once and passes it at every deploy, so a new Amazon Linux release never replaces the instance by accident. The image mapping covers `us-east-1` only.
-- A separate 10 GB encrypted data volume, kept if the stack is deleted, found by its serial number and mounted by UUID with `nofail`.
-- The instance role has no managed policy. A hand-written copy of the Session Manager agent's actions replaces `AmazonSSMManagedInstanceCore`, which would also allow reading every parameter in the account. Beyond that: `ssm:GetParameter` on the one key parameter, `kms:Decrypt` only through SSM for that parameter, and `s3:PutObject` on `backups/*` and `data/*`. No S3 read, list or delete, so the instance cannot read or destroy old backups; versioning keeps overwritten ones.
+- A separate 10 GB encrypted data volume, kept if the stack is deleted, found by its serial number and mounted by UUID with `nofail`. It holds the recorder's database and `publisher.db`.
+- The instance role has no managed policy. A hand-written copy of the Session Manager agent's actions replaces `AmazonSSMManagedInstanceCore`, which would also allow reading every parameter in the account. Beyond that: `ssm:GetParameter` on the one key parameter, `kms:Decrypt` only through SSM for that parameter, `s3:PutObject` on `backups/*` and `data/*`, `cloudwatch:PutMetricData` limited to the `SOLarSystem` namespace, and three log actions on the one log group. No S3 read, list or delete, so the instance cannot read or destroy old backups; versioning keeps overwritten ones.
+- The API key is an SSM Parameter Store SecureString that the owner creates by hand. CDK refers to it by name and never contains its value; it is never logged, nor are request headers.
 - The service user has the fixed uid and gid 2400, so a replacement instance owns the files on the retained volume.
-- Code lives in release directories, `/opt/solarsystem/releases/<ref>-<sha>`, root-owned and read-only to the service; `/opt/solarsystem/current` points to the active one. First boot and every later update use the same `solarsystem-update` command, which builds and checks a release before it stops the recorder, and can roll back. A deploy never changes the running code.
-- systemd runs the recorder with a stop timeout of 300 s and restarts it 30 s after any exit; a timer backs the database up daily at 03:00 UTC with SQLite's online backup. Logs stay in the journal, capped at 200 MB.
-- Cost about $17-18 a month: instance about $12.30, public IPv4 address $3.65, 18 GB of gp3 $1.44, the rest under $0.50.
+- Code lives in release directories, `/opt/solarsystem/releases/<ref>-<sha>`, root-owned and read-only to the service; `/opt/solarsystem/current` points to the active one. First boot clones the repository at `recorderRef`, installs `solarsystem-update` from it and runs it; every later update uses the same command, which builds and checks a release before it stops anything, and can roll back. It updates itself from the release it is updating to; a rollback keeps the newest copy. A deploy never changes the running code.
+- systemd runs the recorder with a stop timeout of 300 s and restarts it 30 s after any exit, and runs the publisher the same way (stop timeout 30 s); a release without a publisher, an older rollback target, leaves the publisher stopped and disabled. A timer backs the database up daily at 03:00 UTC with SQLite's online backup. Logs stay in the journal, capped at 200 MB.
+- Logs to CloudWatch: a small unit copies the recorder's, publisher's and backup's journal lines to one file, rotated by logrotate, and the CloudWatch agent ships that file to the log group `/solarsystem/recorder` (one stream per instance, kept 30 days). Optional by construction: a failure prints one warning and changes nothing else.
+- Two alarms on metrics the publisher sends every minute (namespace `SOLarSystem`, no dimensions), both treating missing data as breaching, evaluated over two 5-minute periods, notifying one SNS topic on alarm and on recovery: `PublishedOk` (nothing published; fires about 10 to 15 minutes after the last success) and `RecorderIdleSec` (no API call by the recorder for 900 s; fires after about 20 to 25 minutes). The owner subscribes an email address by hand.
+- Cost about $21-24 a month: instance about $12.30, public IPv4 address $3.65, 18 GB of gp3 $1.44, uploads by the publisher about $2.50-4, two metrics $0.60, two alarms $0.20, logs under $1, CloudFront within the free tier at this traffic, the rest under $0.50.
 
-The full design, for plan 2 and later:
+Not built yet, from the full design:
 
-- S3 bucket, private, reached only through CloudFront (origin access control). Two prefixes: site assets and `data/`.
-- CloudFront: HTTPS only, compression, a response-headers policy with a strict Content-Security-Policy, HSTS, `X-Content-Type-Options`, `Referrer-Policy` and frame denial.
-- EC2: one small ARM instance (`t4g.small`) in a public subnet with a security group that has **no inbound rules**. Shell access is through SSM Session Manager only; no SSH key exists. Outbound HTTPS only.
-- Instance role, least privilege: write to the bucket's `data/` prefix and a private backup prefix; read one SSM parameter; SSM agent permissions. Nothing else.
-- The API key is an SSM Parameter Store SecureString that the owner creates by hand. CDK refers to it by name and never contains its value.
-- The recorder runs under systemd as an unprivileged user, restarts on failure, and logs to CloudWatch (plan 2; the journal until then) without ever logging the key or request headers.
-- The SQLite file is on an EBS volume and is copied to the private backup prefix nightly. It is the one thing that cannot be recreated.
-- A CloudWatch alarm fires if `meta.json` has not been written for 10 minutes (plan 2).
-- Optional: a Route 53 domain with an ACM certificate, enabled by one CDK parameter.
-- No ALB, no public API, no database server.
+- Optional: a Route 53 domain with an ACM certificate, enabled by one CDK parameter, which also brings a TLS 1.2 minimum.
+- No ALB, no public API, no database server (and none planned).
 
 Deploys are run by the owner from `docs/runbook.md`: bootstrap, create the key parameter, `cdk deploy`, upload the site, move the recorder database from the Mac to the instance, update the recorder, roll back. Every step lists the exact command and what to check afterwards.
 
@@ -373,6 +393,7 @@ Only here; everything else the builder decides within the two documents.
 - The rules in section 5 (tiers, demotion delay, fading, planet/star, pulse, positions) are pure functions in `shared/` with unit tests written first.
 - The recorder is tested against saved real API responses in `recorder/test/fixtures/`, captured by a script, with the budget governor, back-off and union-of-sweeps covered. Fixtures are for tests only and are never served.
 - The publisher is tested for schema, for size limits, and for the absence of secrets.
+- The server side (the release build and every path of `solarsystem-update`) is rehearsed in an Amazon Linux container with `npm run rehearse` before each release (as built, plan 2).
 - The web app has component tests for tables, filters, cards and URL state, and a smoke test that loads a recorded snapshot and checks the scene initialises.
 - Local development: the recorder writes to a local folder and the web dev server reads from it. A contributor without a key can run the web app against a dated real snapshot clearly labelled as a sample in the UI.
 

@@ -1,6 +1,6 @@
 # infra
 
-AWS CDK code for the recorder's home: one private bucket and one small instance with no inbound access. This workspace only describes the stack; nothing here talks to AWS until someone deploys it. Deployment steps are in `docs/runbook.md`.
+AWS CDK code for the recorder's home and its public side: one private bucket, one small instance with no inbound access, and a CloudFront address in front of the bucket's public folders. This workspace only describes the stack; nothing here talks to AWS until someone deploys it. Deployment steps are in `docs/runbook.md`.
 
 ## What the stack creates
 
@@ -50,12 +50,13 @@ The stack is environment-agnostic: no account, no lookups. The image id is a reg
   2. In the EC2 console (Volumes): detach the data volume and wait until its state shows "available". Stopping the instance is not enough; the volume stays attached.
   3. Deploy with the new `amiId`. Do it soon: the new instance's first boot waits only 10 minutes for the volume to appear.
   First boot then reuses the existing filesystem (it is formatted only when empty) and the service user keeps the fixed uid and gid 2400, so file ownership still matches. The mapping covers `us-east-1` only; the stack cannot be deployed to another region without adding one.
-- **A deploy that changes `recorderRef` or any script stops and starts the instance** (the user data changes). The recorder comes back by itself, but the running code does NOT change: user data runs once, at first boot. To update, run `sudo solarsystem-update <ref>` (a newer copy of the script found in the clone replaces the installed one and runs in its place, once; a rollback never replaces it) on the instance and `sudo solarsystem-update --rollback <release-name>` to go back.
+- **A deploy that changes `recorderRef` or `lib/user-data.sh` stops and starts the instance** (the user data changes). Changes to the update script alone no longer do: first boot fetches it from the repository. The recorder and publisher come back by themselves, but the running code does NOT change: user data runs once, at first boot. To update, run `sudo solarsystem-update <ref>` (a newer copy of the script found in the clone replaces the installed one and runs in its place, once; a rollback never replaces it) on the instance and `sudo solarsystem-update --rollback <release-name>` to go back. The one exception: going from `recorder-v3` to `recorder-v4`, run the update twice (runbook section 9.2).
 - **How `solarsystem-update` works.** It refuses to run unless the data volume is mounted, only one copy runs at a time, and it ignores a dropped session. Root clones the ref with a neutral git configuration into a root-owned staging area; every unit file and script root installs comes from that clone. The service user builds a copy under `systemd-run` (its own unit: no access to the data volume, writes only to the build directory, every process killed when the build ends, a fresh HOME and npm cache, no user or global npm/git configuration). Root then makes the result root-owned and not writable by anyone else, checks that its `infra/lib` is byte-identical to the clone and that every required file is present, and only then marks it built and moves it into `/opt/solarsystem/releases/<name>`. It prints the rollback command, then stops the recorder and switches `/opt/solarsystem/current`. A failed build or an incomplete release leaves the running recorder untouched. The last three releases are kept, plus always the active one and the one you would roll back to.
 - **Session Manager uses an inline copy of the agent permissions.** If the instance does not appear in Session Manager after deploy, the inline policy is missing an action; compare it with `AmazonSSMManagedInstanceCore`.
-- **Cost** is about $17 to $18 a month (instance, public IPv4 address, the two volumes, requests).
+- **Cost** is about $21 to $24 a month (instance, public IPv4 address, the two volumes, the publisher's uploads, two metrics, two alarms, logs; CloudFront within the free tier at this traffic).
+- **The placeholder page** lives in `site/` (`index.html`, `site.css`, `status.js`, `404.html`; no build step). The distribution needs `404.html` for its error responses. Upload with `aws s3 sync infra/site "s3://<bucket-name>/site/" --delete --cache-control "max-age=60"` (runbook section 9.3). `test/site.test.ts` checks it stays within the Content Security Policy.
 - **After a stack delete and recreate, the retained data volume is not reattached automatically.** The new stack creates a fresh empty volume; the old one stays in the account until you remove it.
-- Status: `sudo solarsystem-status`. Logs: `journalctl -u solarsystem-recorder`.
+- Status: `sudo solarsystem-status` (its first line says whether the publisher is active). Logs: `journalctl -u solarsystem-recorder`, `journalctl -u solarsystem-publisher`, and the log group `/solarsystem/recorder` in CloudWatch.
 
 ## Working on it
 

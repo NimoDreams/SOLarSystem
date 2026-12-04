@@ -1,0 +1,77 @@
+/* Placeholder page. No fonts, images or anything else from another host (the CSP forbids it). */
+:root {
+  color-scheme: dark;
+  --bg: #05070d;
+  --text: #e6e8ef;
+  --muted: #9aa0b4;
+  --accent: #7fd1ff;
+  --live: #6ee7a8;
+  --warn: #f5c26b;
+  --off: #c9a0ff;
+}
+
+* { box-sizing: border-box; }
+
+html { background: var(--bg); }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 4rem 1rem 3rem;
+}
+
+h1 {
+  margin: 0 0 0.5rem;
+  font-size: 2.4rem;
+  letter-spacing: 0.02em;
+}
+
+.lede { color: var(--muted); margin: 0 0 2rem; }
+
+.status {
+  border: 1px solid #1f2533;
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  margin: 0 0 2rem;
+  background: #0b0f1a;
+}
+
+.status p { margin: 0; }
+
+.status-line { font-weight: 600; }
+.status-live { color: var(--live); }
+.status-stale, .status-unavailable { color: var(--warn); }
+.status-paused, .status-ended { color: var(--off); }
+
+.status-counts { color: var(--muted); font-variant-numeric: tabular-nums; }
+.status-counts:empty { display: none; }
+
+.data { color: var(--muted); }
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+a { color: var(--accent); }
+
+footer {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid #1f2533;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+footer p { margin: 0 0 0.4rem; }

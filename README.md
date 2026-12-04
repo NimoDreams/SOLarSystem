@@ -32,4 +32,6 @@ It writes `./published/data/v1/` (git ignores it) and waits if the recorder has 
 
 The recorder runs on a small AWS server described in `infra/`. Every step, from the first deploy to updates, backups and tear-down, is in the [runbook](docs/runbook.md).
 
+A public CloudFront address now serves the live data files the publisher writes (under `/data/v1/`, starting with `meta.json`) and a one-page placeholder with a live status line (`infra/site/`). The web app will replace the placeholder.
+
 SOLarSystem is not affiliated with or endorsed by CoinGecko. Nothing here is financial advice.
