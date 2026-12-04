@@ -57,3 +57,53 @@ describe('openDb schema version guard', () => {
     expect(version(openDb(':memory:'))).toBe('2');
   });
 });
+
+describe('the 24h change columns', () => {
+  const columns = (db: Database.Database, table: string) =>
+    (db.prepare('SELECT name FROM pragma_table_info(?)').all(table) as Array<{ name: string }>).map((c) => c.name);
+
+  it('adds the change columns to a database made before them, keeping its rows', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'db-'));
+    const file = join(dir, 'r.db');
+    try {
+      const raw = new Database(file);
+      // the recorder-v4 tables, as they were before the change columns
+      raw.exec(`
+        CREATE TABLE pools (
+          address TEXT PRIMARY KEY, base_mint TEXT NOT NULL, quote_mint TEXT NOT NULL, dex TEXT,
+          created_at INTEGER, first_seen_at INTEGER NOT NULL,
+          liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL, updated_at INTEGER NOT NULL,
+          liquidity_read_at INTEGER
+        );
+        CREATE TABLE memecoins (
+          mint TEXT NOT NULL, company_id TEXT NOT NULL, name TEXT, symbol TEXT, origin_dex TEXT,
+          first_pool_created_at INTEGER, last_active_at INTEGER,
+          liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL,
+          tier TEXT NOT NULL, tier_since INTEGER NOT NULL, low_liquidity_streak INTEGER NOT NULL DEFAULT 0, last_check_sweep INTEGER,
+          PRIMARY KEY (mint, company_id)
+        );
+      `);
+      raw.prepare("INSERT INTO pools (address, base_mint, quote_mint, first_seen_at, updated_at) VALUES ('P','M','Q',1,2)").run();
+      raw.prepare("INSERT INTO memecoins (mint, company_id, tier, tier_since) VALUES ('M','c','dust',1)").run();
+      raw.close();
+      const db = openDb(file);
+      expect(columns(db, 'pools')).toContain('price_change_24h_pct');
+      expect(columns(db, 'memecoins')).toContain('price_change_24h_pct');
+      expect(db.prepare('SELECT address, price_change_24h_pct c FROM pools').all()).toEqual([{ address: 'P', c: null }]);
+      expect(db.prepare('SELECT mint, price_change_24h_pct c FROM memecoins').all()).toEqual([{ mint: 'M', c: null }]);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('puts the change columns in a new database, after every existing column', () => {
+    const db = openDb(':memory:');
+    expect(columns(db, 'pools').at(-1)).toBe('price_change_24h_pct');
+    expect(columns(db, 'memecoins').at(-1)).toBe('price_change_24h_pct');
+  });
+
+  it('leaves schema_version at 2', () => {
+    expect(version(openDb(':memory:'))).toBe('2');
+  });
+});

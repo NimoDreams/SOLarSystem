@@ -14,6 +14,8 @@ export interface PoolRow {
   liquidityUsd: number | null;
   volume24hUsd: number | null;
   priceUsd: number | null;
+  /** `price_change_percentage.h24`, in percent; null when absent or not a number. */
+  change24hPct: number | null;
 }
 
 const MAX_NAME = 64;
@@ -88,6 +90,7 @@ export function parseMegafilterPage(json: unknown): PoolRow[] {
           liquidityUsd: num(a.reserve_in_usd),
           volume24hUsd: num(isObj(a.volume_usd) ? a.volume_usd.h24 : null),
           priceUsd: num(a.base_token_price_usd),
+          change24hPct: num(isObj(a.price_change_percentage) ? a.price_change_percentage.h24 : null),
         });
       } catch {
         // a malformed pool is skipped, never fatal
