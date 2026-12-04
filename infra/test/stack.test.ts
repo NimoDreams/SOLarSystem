@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,8 @@ function build(context: Record<string, string> = base()) {
 }
 const template = (ctx?: Record<string, string>) => Template.fromStack(build(ctx));
 const script = (name: string) => readFileSync(new URL(`../lib/${name}`, import.meta.url), 'utf8');
-const SCRIPTS = ['user-data.sh', 'recorder-start.sh', 'backup.sh'];
+const SCRIPTS = ['user-data.sh', 'recorder-start.sh', 'backup.sh', 'publisher-start.sh'];
+const repoFile = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
 type Json = Record<string, any>;
 function statements(t: Template): Json[] {
@@ -124,6 +125,7 @@ describe('instance', () => {
       .map((x: unknown) => (typeof x === 'string' ? x : 'x'.repeat(63)))
       .join('');
     expect(Buffer.byteLength(text)).toBeLessThan(15000);
+    expect(16 * 1024 - Buffer.byteLength(text)).toBeGreaterThanOrEqual(8000);
   });
 });
 
@@ -292,12 +294,21 @@ describe('template hygiene', () => {
   it('is deterministic: two syntheses with the same context are identical', () => {
     expect(JSON.stringify(template().toJSON())).toBe(JSON.stringify(template().toJSON()));
   });
-  it('carries the validated ref and url, and the update script, into the user data', () => {
+  it('carries the validated ref and url, and the bootstrap that fetches the update script, into the user data', () => {
     const text = userDataText(t);
     expect(text).toContain("RECORDER_REF='main'");
     expect(text).toContain('github.com/NimoDreams/SOLarSystem.git');
     expect(text).toContain('/usr/local/sbin/solarsystem-update');
-    expect(text).toContain('SOLARSYSTEM_UPDATE_EOF');
+    expect(text).toContain('# --- bootstrap: begin');
+    expect(text).toContain('# --- bootstrap: end');
+    expect(text).not.toContain('SOLARSYSTEM_UPDATE_EOF');
+  });
+  it('the user data does not contain the update script itself', () => {
+    const text = userDataText(t);
+    for (const line of ['A dropped Session Manager session must not kill', 'check_files() {', 'cmp_tree() {', 'switch_to() {']) {
+      expect(script('update-recorder.sh')).toContain(line);
+      expect(text).not.toContain(line);
+    }
   });
 });
 
@@ -342,8 +353,22 @@ describe('scripts', () => {
     expect(s).toContain('SystemMaxUse=200M');
     expect(s).not.toMatch(/COINGECKO_API_KEY/);
   });
-  it('first boot installs through the update script', () => {
-    expect(script('user-data.sh')).toContain('/usr/local/sbin/solarsystem-update "$RECORDER_REF"');
+  it('first boot installs through the update script, which a hardened bootstrap fetches from the repository', () => {
+    const s = script('user-data.sh');
+    const begin = s.indexOf('# --- bootstrap: begin');
+    const end = s.indexOf('# --- bootstrap: end');
+    expect(begin).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(begin);
+    const b = s.slice(begin, end);
+    for (const x of ['env -i', 'GIT_CONFIG_NOSYSTEM=1', 'GIT_CONFIG_GLOBAL=/dev/null', 'GIT_TERMINAL_PROMPT=0', 'protocol.file.allow=never', 'core.hooksPath=/dev/null', 'clone --quiet --no-checkout "$REPO_URL"', 'origin/$RECORDER_REF^{commit}', '[ ! -L ', 'install -m 755']) {
+      expect(b).toContain(x);
+    }
+    expect(b).not.toMatch(/protocol\.file\.allow=(always|user)|--global|core\.hooksPath=(?!\/dev\/null)/);
+    expect(b.indexOf('install -m 755')).toBeLessThan(b.indexOf('rm -rf "$boot"'));
+    expect(b.indexOf('rm -rf "$boot"')).toBeLessThan(b.indexOf('/usr/local/sbin/solarsystem-update "$RECORDER_REF"'));
+    expect(s.slice(end)).not.toMatch(/solarsystem-update/);
+    // nothing outside the block installs or runs the update script
+    expect(s.slice(0, begin)).not.toMatch(/solarsystem-update "/);
   });
   it('recorder unit has the required settings', () => {
     const u = script('systemd/solarsystem-recorder.service');
@@ -420,7 +445,7 @@ describe('update script hardening', () => {
   const SCRIPT_FILES = [
     'infra/lib/recorder-start.sh', 'infra/lib/backup.sh', 'infra/lib/update-recorder.sh', 'infra/lib/solarsystem-status.sh',
     'infra/lib/systemd/solarsystem-recorder.service', 'infra/lib/systemd/solarsystem-backup.service',
-    'infra/lib/systemd/solarsystem-backup.timer',
+    'infra/lib/systemd/solarsystem-backup.timer', 'infra/lib/publisher-start.sh', 'infra/lib/systemd/solarsystem-publisher.service',
   ];
 
   it('is strict and quiet', () => {
@@ -430,10 +455,12 @@ describe('update script hardening', () => {
   });
 
   it('A1: lists every script and unit file a release must contain, plus the recorder build', () => {
-    const list = s.slice(s.indexOf('SCRIPTS=('), s.indexOf(')', s.indexOf('SCRIPTS=(')));
-    for (const f of SCRIPT_FILES) expect(list).toContain(f);
+    // the base list plus the publisher files; a release without a publisher (an older one) needs only the base list
+    const lists = s.slice(s.indexOf('CORE_FILES=('), s.indexOf('\n\n', s.indexOf('CORE_FILES=(')));
+    for (const f of SCRIPT_FILES) expect(lists).toContain(f);
+    expect(lists).toContain('SCRIPTS=("${CORE_FILES[@]}" "${PUBLISHER_FILES[@]}")');
     expect(fn('check_release')).toContain('recorder/dist/main.js');
-    expect(fn('check_release')).toContain('"${SCRIPTS[@]}"');
+    expect(fn('check_release')).toContain('"${CORE_FILES[@]}"');
   });
   it('A1: every file install_units installs is one the release check requires', () => {
     const installed = [...fn('install_units').matchAll(/"\$src"\/(\S+)/g)].map((m) => m[1]!);
@@ -578,6 +605,142 @@ describe('update script hardening', () => {
     expect(s.indexOf("trap '' HUP")).toBeLessThan(s.indexOf('mountpoint -q'));
     const sw = fn('switch_to');
     expect(sw.indexOf('can take up to 5 minutes')).toBeLessThan(sw.indexOf('systemctl stop'));
+  });
+});
+
+describe('the publisher on the server', () => {
+  const s = script('update-recorder.sh');
+  const fn = (name: string): string => {
+    const start = s.indexOf(`${name}() {`);
+    expect(start).toBeGreaterThan(-1);
+    return s.slice(start, s.indexOf('\n}\n', start) + 2);
+  };
+  const main = s.slice(s.indexOf('ref="${1:-}"'));
+  const sandboxLines = (unit: string): string[] =>
+    unit.split('\n').filter((l) => /^(User|Group|EnvironmentFile|Environment|ReadWritePaths|ProtectSystem|ProtectHome|PrivateTmp|NoNewPrivileges|UMask|LimitCORE|Restart|RestartSec|WorkingDirectory)=/.test(l));
+
+  it('SCRIPTS lists the publisher start script and unit, and install_units installs the unit', () => {
+    expect(s).toContain('PUBLISHER_FILES=(infra/lib/publisher-start.sh infra/lib/systemd/solarsystem-publisher.service)');
+    expect(s).toContain('SCRIPTS=("${CORE_FILES[@]}" "${PUBLISHER_FILES[@]}")');
+    // a fresh build must carry publish.js: a build that silently lost it would leave the publisher disabled
+    expect(main).toMatch(/check_files "\$BUILD\/r" recorder\/dist\/publish\.js/);
+    expect(fn('install_units')).toContain('"$src"/infra/lib/systemd/solarsystem-publisher.service');
+  });
+  it('switch_to stops the publisher before switching and starts it only when the target has publish.js', () => {
+    const sw = fn('switch_to');
+    const stop = sw.indexOf('systemctl stop solarsystem-publisher');
+    expect(stop).toBeGreaterThan(-1);
+    expect(stop).toBeGreaterThan(sw.indexOf('check_release'));
+    expect(stop).toBeLessThan(sw.indexOf('systemctl stop solarsystem-recorder'));
+    expect(stop).toBeLessThan(sw.indexOf('mv -Tf "$CURRENT.new" "$CURRENT"'));
+    const test = sw.indexOf('if has_publisher "$target"; then');
+    expect(test).toBeGreaterThan(sw.indexOf('systemctl start solarsystem-recorder'));
+    const branch = sw.slice(test);
+    expect(branch).toMatch(/systemctl enable solarsystem-publisher[\s\S]*systemctl start solarsystem-publisher[\s\S]*else[\s\S]*systemctl disable[^\n]*solarsystem-publisher/);
+    expect(fn('has_publisher')).toContain('recorder/dist/publish.js');
+  });
+  it('a rollback takes the unit from the release it returns to, and an older release without one leaves the publisher stopped and disabled', () => {
+    expect(s).toMatch(/switch_to "\$target" "\$target"/);
+    const iu = fn('install_units');
+    expect(iu).toMatch(/has_publisher[^\n]*"\$src"|\[ -f "\$src"\/infra\/lib\/systemd\/solarsystem-publisher\.service \]/);
+    // a release that carries publish.js must carry the start script and unit too
+    expect(fn('check_release')).toMatch(/has_publisher|publish\.js/);
+    expect(fn('check_release')).toContain('"${PUBLISHER_FILES[@]}"');
+    expect(fn('check_release')).toContain('"${CORE_FILES[@]}"');
+  });
+  it('the self-update runs once: guarded by SOLARSYSTEM_UPDATE_REEXEC, after check_files, before the build', () => {
+    const guard = main.indexOf('if [ -z "${SOLARSYSTEM_UPDATE_REEXEC');
+    expect(guard).toBeGreaterThan(main.indexOf('check_files "$SRC" "${SCRIPTS[@]}"'));
+    expect(guard).toBeLessThan(main.indexOf('npm ci'));
+    const block = main.slice(guard, main.indexOf('\nfi\n', guard));
+    expect(block).toContain('[ -z "${SOLARSYSTEM_UPDATE_REEXEC:-}" ]');
+    expect(block).toContain('cmp -s "$SRC/infra/lib/update-recorder.sh" "$0"');
+    expect(block).toContain('install -m 755 "$SRC/infra/lib/update-recorder.sh" /usr/local/sbin/solarsystem-update');
+    expect(block).toMatch(/SOLARSYSTEM_UPDATE_REEXEC=1 exec \/usr\/local\/sbin\/solarsystem-update "\$@"/);
+    // the guard is set in the environment of the new run and nowhere else, so a second exec cannot happen
+    expect(s.match(/SOLARSYSTEM_UPDATE_REEXEC=1/g)).toHaveLength(1);
+    // the install is the only writer of the script file: no redirection into it
+    expect(s).not.toMatch(/>\s*\/usr\/local\/sbin\/solarsystem-update/);
+    // the rollback path never clones, so it never re-executes
+    expect(s.indexOf('SOLARSYSTEM_UPDATE_REEXEC')).toBeGreaterThan(s.indexOf('if [ "${1:-}" = "--rollback" ]'));
+  });
+  it('the re-executed run starts clean: it takes the lock itself and clears the old staging directory', () => {
+    const at = main.indexOf('if [ -z "${SOLARSYSTEM_UPDATE_REEXEC');
+    const block = main.slice(at, main.indexOf('\nfi\n', at));
+    expect(block).toContain('rm -rf "$STAGE"');
+    expect(block.indexOf('rm -rf "$STAGE"')).toBeLessThan(block.indexOf('exec /usr/local/sbin'));
+    expect(block).toContain('9>&-');
+  });
+  it('publisher-start.sh never fetches or names the key', () => {
+    const src = script('publisher-start.sh');
+    expect(src).not.toMatch(/ssm|COINGECKO|KEY_PARAM/);
+    expect(src).toContain(': "${BACKUP_BUCKET:?');
+    expect(src).toContain(': "${SOLARSYSTEM_DB:?');
+    expect(src).toContain('export SOLARSYSTEM_PUBLISH_BUCKET="$BACKUP_BUCKET"');
+    expect(src).toContain('exec node recorder/dist/publish.js');
+  });
+  it('the publisher unit runs as solarsystem with the same sandbox lines as the recorder unit', () => {
+    const pub = script('systemd/solarsystem-publisher.service');
+    const rec = script('systemd/solarsystem-recorder.service');
+    const same = sandboxLines(rec).filter((l) => !/^TimeoutStopSec/.test(l));
+    expect(same.length).toBeGreaterThanOrEqual(12);
+    for (const l of same) expect(pub).toContain(`${l}\n`);
+    expect(pub).toContain('ExecStart=/bin/bash /opt/solarsystem/current/infra/lib/publisher-start.sh');
+    expect(pub).toContain('TimeoutStopSec=30');
+    expect(pub).toContain('After=network-online.target');
+    expect(pub).toContain('Wants=network-online.target');
+    expect(pub).toContain('RequiresMountsFor=/var/lib/solarsystem');
+    expect(pub).not.toMatch(/solarsystem-recorder/);
+    // the instance role is reached through the metadata endpoint: nothing here may cut it off
+    expect(pub).not.toMatch(/IPAddressDeny|RestrictAddressFamilies|PrivateNetwork|IPAddressAllow/);
+  });
+  it('the build still gives npm different user and global config files', () => {
+    const runCmd = s.slice(s.indexOf('systemd-run'), s.indexOf('\n', s.indexOf('npm run build --workspace')));
+    const cfg = (k: string) => new RegExp(`npm_config_${k}=(\\S+)`).exec(runCmd)?.[1];
+    expect(cfg('userconfig')).toBeTruthy();
+    expect(cfg('globalconfig')).toBeTruthy();
+    expect(cfg('globalconfig')).not.toBe(cfg('userconfig'));
+  });
+  it('the status script also prints the publisher state', () => {
+    const st = script('solarsystem-status.sh');
+    expect(st).toContain('Publisher:');
+    expect(st).toContain('systemctl is-active solarsystem-publisher');
+    expect(st.indexOf('Publisher:')).toBeLessThan(st.indexOf('exec runuser'));
+  });
+  it('the rehearsal reads the build environment from update-recorder.sh and the packages from user-data.sh', () => {
+    const inside = repoFile('scripts/rehearse-in-container.sh');
+    const outside = repoFile('scripts/rehearse-server.sh');
+    for (const t of [inside, outside]) {
+      expect(t).not.toMatch(/npm_config_/);
+      expect(t).not.toMatch(/gcc-c\+\+|xfsprogs|diffutils/);
+      expect(t).not.toMatch(/v\d+\.\d+\.\d+/);
+    }
+    expect(inside).toContain('infra/lib/user-data.sh');
+    expect(inside).toContain('infra/lib/update-recorder.sh');
+    expect(inside).toMatch(/NODE_VERSION/);
+    expect(inside).toContain('REHEARSAL OK');
+    // the whole life of the update script is executed, from the released script to first boot
+    for (const x of ['repo_file recorder-v3 infra/lib/update-recorder.sh', '--rollback', '# --- bootstrap: begin', 'update-server-info', 'git -C "$BARE" archive', 'enable --now solarsystem-backup.timer', 'systemd-analyze verify']) {
+      expect(inside).toContain(x);
+    }
+    expect(inside).toMatch(/PASS step/);
+    expect(inside).toMatch(/only \\\$BUILD is substituted/);
+    expect(inside).toMatch(/BACKUP_BUCKET is not set/);
+    expect(outside).toContain('--tmpfs /var/lib/solarsystem');
+    expect(inside).not.toMatch(/tar -C "\$SRC"/); // the committed tree, not the working tree
+    expect(inside).toMatch(/fail "[^\n]*-E/);
+    expect(inside).toMatch(/fail "[^\n]*bash -c/);
+    expect(outside).toContain('shellcheck');
+    expect(outside).toContain('bash -n');
+    expect(outside).toContain('docker info');
+    expect(outside).toContain('start Docker Desktop and run again');
+    expect(outside).toContain('--platform linux/arm64');
+    expect(JSON.parse(repoFile('package.json')).scripts.rehearse).toBe('bash scripts/rehearse-server.sh');
+  });
+  it('the new scripts are executable in the working tree like the existing ones', () => {
+    for (const f of ['infra/lib/publisher-start.sh', 'scripts/rehearse-server.sh', 'scripts/rehearse-in-container.sh']) {
+      expect(statSync(new URL(`../../${f}`, import.meta.url)).mode & 0o111).not.toBe(0);
+    }
   });
 });
 

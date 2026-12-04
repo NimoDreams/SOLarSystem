@@ -1,8 +1,8 @@
 #!/bin/bash
 # First-boot setup. The CDK stack inserts the validated settings (REPO_URL,
 # RECORDER_REF, KEY_PARAM_NAME, BACKUP_BUCKET, DATA_VOLUME_ID, AWS_REGION_NAME)
-# right after the first line, followed by /usr/local/sbin/solarsystem-update
-# (the update-recorder.sh script). Written to be safe to re-run.
+# right after the first line. The update script is fetched from the repository by the
+# bootstrap block at the end. Written to be safe to re-run.
 set -euo pipefail
 
 : "${REPO_URL:?}" "${RECORDER_REF:?}" "${KEY_PARAM_NAME:?}" "${BACKUP_BUCKET:?}" "${DATA_VOLUME_ID:?}" "${AWS_REGION_NAME:?}"
@@ -94,6 +94,21 @@ EOF
 systemctl restart systemd-journald
 
 # --- recorder code and units ------------------------------------------------
-# Same code path as every later update: build a release, install the units, start.
-[ -x /usr/local/sbin/solarsystem-update ] || { echo "user-data: update script was not installed" >&2; exit 1; }
+# --- bootstrap: begin
+# The update script comes from the repository, so first boot and every later update share one
+# code path. Root clones with a neutral git configuration into a root-owned temporary directory.
+boot="$(mktemp -d)"
+boot_git() {
+  env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$boot" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    git -c protocol.file.allow=never -c core.hooksPath=/dev/null "$@"
+}
+boot_git clone --quiet --no-checkout "$REPO_URL" "$boot/src"
+boot_sha="$(boot_git -C "$boot/src" rev-parse --verify --quiet "origin/$RECORDER_REF^{commit}" \
+  || boot_git -C "$boot/src" rev-parse --verify --quiet "$RECORDER_REF^{commit}")" || { echo "user-data: unknown ref $RECORDER_REF" >&2; exit 1; }
+boot_git -C "$boot/src" checkout --quiet --detach "$boot_sha"
+[ -f "$boot/src/infra/lib/update-recorder.sh" ] && [ ! -L "$boot/src/infra/lib/update-recorder.sh" ] \
+  || { echo "user-data: the update script is missing from $RECORDER_REF" >&2; exit 1; }
+install -m 755 "$boot/src/infra/lib/update-recorder.sh" /usr/local/sbin/solarsystem-update
+rm -rf "$boot"
 /usr/local/sbin/solarsystem-update "$RECORDER_REF"
+# --- bootstrap: end

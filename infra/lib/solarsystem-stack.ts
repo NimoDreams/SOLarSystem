@@ -177,10 +177,9 @@ export class SolarSystemStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
-    // User data: validated settings, then the script. Nothing time-dependent, so
-    // the instance is not replaced by an unrelated deploy.
+    // User data: validated settings, then the first-boot script, which fetches the update script
+    // from the repository. Nothing time-dependent, so the instance is not replaced by an unrelated deploy.
     const [shebang, ...rest] = readScript('user-data.sh').split('\n');
-    const updateScript = readScript('update-recorder.sh').replace(/\n$/, '');
     const config = [
       `REPO_URL='${repoUrl}'`,
       `RECORDER_REF='${recorderRef}'`,
@@ -188,11 +187,6 @@ export class SolarSystemStack extends Stack {
       `BACKUP_BUCKET='${bucket.bucketName}'`,
       `DATA_VOLUME_ID='${dataVolume.volumeId}'`,
       `AWS_REGION_NAME='${Aws.REGION}'`,
-      // The update script is part of the user data so first boot and later updates share one code path.
-      "cat > /usr/local/sbin/solarsystem-update <<'SOLARSYSTEM_UPDATE_EOF'",
-      updateScript,
-      'SOLARSYSTEM_UPDATE_EOF',
-      'chmod 755 /usr/local/sbin/solarsystem-update',
     ];
 
     const instance = new ec2.Instance(this, 'Instance', {

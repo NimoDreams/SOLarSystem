@@ -8,6 +8,11 @@
 # in a throw-away directory with no access to its runtime home; root then makes the
 # result root-owned, checks its scripts match the clone, and moves it into place.
 # Only a complete, checked release stops the recorder. First boot uses this script.
+# A release that carries the publisher (recorder/dist/publish.js) also gets the publisher
+# unit running; a release without one (an older rollback target) leaves it stopped and
+# disabled, so it cannot crash-loop. When the clone holds a newer copy of this script, that
+# copy is installed and run in its place, once, so a single run adopts new behaviour. A
+# rollback never replaces this script: it always stays the newest one installed.
 set -euo pipefail
 # A dropped Session Manager session must not kill a run half-way through a switch.
 trap '' HUP
@@ -24,9 +29,12 @@ KEEP=3
 PREVIOUS=""
 SAFE_PATH=/usr/local/bin:/usr/bin:/bin
 # Every script and unit a release must carry; root installs or runs only these.
-SCRIPTS=(infra/lib/recorder-start.sh infra/lib/backup.sh infra/lib/update-recorder.sh
+# Releases from before the publisher have only the core files, and can still be rolled back to.
+CORE_FILES=(infra/lib/recorder-start.sh infra/lib/backup.sh infra/lib/update-recorder.sh
   infra/lib/solarsystem-status.sh infra/lib/systemd/solarsystem-recorder.service
   infra/lib/systemd/solarsystem-backup.service infra/lib/systemd/solarsystem-backup.timer)
+PUBLISHER_FILES=(infra/lib/publisher-start.sh infra/lib/systemd/solarsystem-publisher.service)
+SCRIPTS=("${CORE_FILES[@]}" "${PUBLISHER_FILES[@]}")
 
 die() { echo "solarsystem-update: $*" >&2; exit 1; }
 
@@ -72,8 +80,14 @@ check_files() {
   done
 }
 
+has_publisher() {
+  [ -f "$1/recorder/dist/publish.js" ] && [ ! -L "$1/recorder/dist/publish.js" ]
+}
+
+# A release with a publisher must carry its start script and unit, or it would crash-loop.
 check_release() {
-  check_files "$1" "${SCRIPTS[@]}" recorder/dist/main.js
+  check_files "$1" "${CORE_FILES[@]}" recorder/dist/main.js
+  if has_publisher "$1"; then check_files "$1" "${PUBLISHER_FILES[@]}"; fi
 }
 
 # Fails unless directory $2 holds exactly the files of $1, byte for byte, with no links.
@@ -88,13 +102,19 @@ cmp_tree() {
 }
 
 # $src is a pristine root-owned clone (or, for a rollback, a release checked against one).
+# The publisher unit comes from $src when it has one; a release from before the publisher
+# does not, and then the unit already installed stays (disabled by switch_to).
+# This script is not installed here: the self-update below does that on a fresh run, and a
+# rollback must not replace it with the older release's copy.
 install_units() {
   local src="$1"
   install -m 644 "$src"/infra/lib/systemd/solarsystem-recorder.service /etc/systemd/system/
   install -m 644 "$src"/infra/lib/systemd/solarsystem-backup.service /etc/systemd/system/
   install -m 644 "$src"/infra/lib/systemd/solarsystem-backup.timer /etc/systemd/system/
+  if [ -f "$src"/infra/lib/systemd/solarsystem-publisher.service ]; then
+    install -m 644 "$src"/infra/lib/systemd/solarsystem-publisher.service /etc/systemd/system/
+  fi
   install -m 755 "$src"/infra/lib/solarsystem-status.sh /usr/local/bin/solarsystem-status
-  install -m 755 "$src"/infra/lib/update-recorder.sh /usr/local/sbin/solarsystem-update
   systemctl daemon-reload
 }
 
@@ -108,10 +128,12 @@ rollback_hint() {
 switch_to() {
   local target="$1" src="$2"
   check_release "$target"
-  check_files "$src" "${SCRIPTS[@]}"
+  check_files "$src" "${CORE_FILES[@]}"
   PREVIOUS="$(readlink -e "$CURRENT" || true)"
   rollback_hint "$target"
   echo "stopping the recorder (can take up to 5 minutes while it finishes its current step)..."
+  # The publisher goes first: it reads the recorder's database.
+  systemctl stop solarsystem-publisher.service || true
   systemctl stop solarsystem-recorder.service || true
   ln -sfn "$target" "$CURRENT.new"
   mv -Tf "$CURRENT.new" "$CURRENT"
@@ -119,6 +141,12 @@ switch_to() {
   systemctl enable solarsystem-recorder.service
   systemctl enable --now solarsystem-backup.timer
   systemctl start solarsystem-recorder.service
+  if has_publisher "$target"; then
+    systemctl enable solarsystem-publisher.service
+    systemctl start solarsystem-publisher.service
+  else
+    systemctl disable solarsystem-publisher.service || true
+  fi
   echo "active release: $target"
   rollback_hint "$target"
 }
@@ -163,6 +191,20 @@ sha="$(root_git -C "$SRC" rev-parse --verify --quiet "origin/$ref^{commit}" \
 root_git -C "$SRC" checkout --quiet --detach "$sha"
 check_files "$SRC" "${SCRIPTS[@]}"
 
+# Self-update. The installed script may predate this release. If the clone carries a different
+# one, install it (install replaces the file, so this running copy keeps reading its old one)
+# and run the new copy from the top with the same arguments. exec skips the EXIT trap and the
+# new run keeps this process id, so close our lock and remove our staging directory first; the
+# new run takes both afresh. The variable lets the new copy do this at most once, even if the
+# two files still differ.
+if [ -z "${SOLARSYSTEM_UPDATE_REEXEC:-}" ] && ! cmp -s "$SRC/infra/lib/update-recorder.sh" "$0"; then
+  echo "updating solarsystem-update itself..."
+  install -m 755 "$SRC/infra/lib/update-recorder.sh" /usr/local/sbin/solarsystem-update
+  rm -rf "$STAGE"
+  exec 9>&-
+  SOLARSYSTEM_UPDATE_REEXEC=1 exec /usr/local/sbin/solarsystem-update "$@"
+fi
+
 name="$(echo "$ref" | tr '/' '_')-${sha:0:12}"
 target="$RELEASES/$name"
 if [ -f "$target/.built" ]; then
@@ -190,6 +232,7 @@ else
   chmod -R u+rwX,go+rX,go-w "$BUILD/r"
   cmp_tree "$SRC/infra/lib" "$BUILD/r/infra/lib"
   check_release "$BUILD/r"
+  check_files "$BUILD/r" recorder/dist/publish.js
   touch "$BUILD/r/.built"
   rm -rf "$target"
   mv "$BUILD/r" "$target"
