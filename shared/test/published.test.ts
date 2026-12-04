@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARRIVALS_LIMIT,
+  ARRIVAL_KINDS,
   CACHE_SECONDS,
   DATA_PREFIX,
   PUBLISHED_VERSION,
@@ -13,6 +14,7 @@ describe('published contract', () => {
   it('builds file keys', () => {
     expect(keys.meta).toBe('meta.json');
     expect(keys.system).toBe('system.json');
+    expect(keys.moons).toBe('moons.json');
     expect(keys.arrivals).toBe('arrivals.json');
     expect(keys.planet('nvidia')).toBe('planets/nvidia.json');
     expect(keys.planet('unlisted:Q1')).toBe('planets/unlisted~3aQ1.json');
@@ -29,7 +31,8 @@ describe('published contract', () => {
   it('fixes the tier codes and constants', () => {
     expect(Object.keys(TIER_CODES)).toEqual(['moon', 'asteroid', 'dust', 'faded']);
     expect(Object.values(TIER_CODES)).toEqual([0, 1, 2, 3]);
-    expect(CACHE_SECONDS).toEqual({ meta: 15, system: 30, arrivals: 15, planet: 30, table: 86400 });
+    expect(CACHE_SECONDS).toEqual({ meta: 15, system: 30, arrivals: 15, planet: 30, moons: 30, table: 86400 });
+    expect(ARRIVAL_KINDS).toEqual(['launch', 'star_to_planet', 'promoted', 'demoted']);
     expect(PUBLISHED_VERSION).toBe(1);
     expect(DATA_PREFIX).toBe('data/v1/');
     expect(TABLE_CHUNK_ROWS).toBe(2000);

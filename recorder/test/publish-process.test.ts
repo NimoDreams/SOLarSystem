@@ -60,6 +60,29 @@ describe('publisher process', () => {
     expect(r.stdout + r.stderr).not.toContain(out);
   });
 
+  it('--once on a recorder-v4 database (no new tables, no change columns) publishes without details and exits 0', () => {
+    seed();
+    const raw = new Database(dbFile);
+    raw.exec('DROP TABLE stock_tokens; DROP TABLE token_details; DROP TABLE pool_details');
+    raw.exec('ALTER TABLE pools DROP COLUMN price_change_24h_pct; ALTER TABLE memecoins DROP COLUMN price_change_24h_pct');
+    raw.pragma('wal_checkpoint(TRUNCATE)');
+    raw.close();
+    const r = run(['--once'], { SOLARSYSTEM_DB: dbFile, SOLARSYSTEM_PUBLISH_DIR: out });
+    expect(r.status, r.stderr).toBe(0);
+    const planet = JSON.parse(readFileSync(join(out, 'data/v1/planets/unlisted~3aQ1.json'), 'utf8')) as { memecoins: Array<{ details: unknown; change24hPct: unknown }> };
+    expect(planet.memecoins[0]).toMatchObject({ details: null, change24hPct: null });
+    expect(existsSync(join(out, 'data/v1/moons.json'))).toBe(true);
+    const tables = (): string[] => {
+      const d = new Database(dbFile, { readonly: true });
+      try {
+        return (d.prepare('select name from sqlite_master order by name').all() as Array<{ name: string }>).map((x) => x.name);
+      } finally {
+        d.close();
+      }
+    };
+    expect(tables()).not.toContain('stock_tokens');
+  });
+
   it('--once with no database exits 1 and creates nothing', () => {
     const r = run(['--once'], { SOLARSYSTEM_DB: dbFile, SOLARSYSTEM_PUBLISH_DIR: out });
     expect(r.status).toBe(1);

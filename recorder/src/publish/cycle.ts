@@ -1,7 +1,7 @@
-import { CACHE_SECONDS, keys, type MetaFile } from '@solarsystem/shared';
+import { CACHE_SECONDS, SCHEDULE, keys, type MetaFile } from '@solarsystem/shared';
 import type { Db } from '../db.js';
-import { buildArrivals, buildMeta, buildPlanets, buildSystem, buildTables, contentHash, encode, type PlanetNorm } from './build.js';
-import { describeError } from './errors.js';
+import { buildArrivals, buildMeta, buildMoons, buildPlanets, buildSystem, buildTables, contentHash, encode, type PlanetNorm } from './build.js';
+import { describeError, failureStreak } from './errors.js';
 import type { Heartbeat } from './heartbeat.js';
 import type { SampleStore } from './samples.js';
 import type { Sink } from './sink.js';
@@ -17,10 +17,10 @@ export function createPublisher(o: {
   sink: Sink;
   heartbeat: Heartbeat;
   log: (line: string) => void;
-  /** Seconds between table rebuilds; default 1800. */
+  /** Seconds between table rebuilds; default SCHEDULE.tablesSec. */
   tablesEverySec?: number;
 }): Publisher {
-  const tablesEvery = o.tablesEverySec ?? 1800;
+  const tablesEvery = o.tablesEverySec ?? SCHEDULE.tablesSec;
   /** The hash of the bytes last put successfully, per key. */
   const putHashes = new Map<string, string>();
   let tables: MetaFile['files']['tables'] = null;
@@ -76,6 +76,8 @@ export function createPublisher(o: {
     const planets: Record<string, string> = {};
     for (const [id, file] of buildPlanets(s)) planets[id] = await put(keys.planet(id), encode(file), CACHE_SECONDS.planet);
 
+    const moons = await put(keys.moons, encode(buildMoons(s)), CACHE_SECONDS.moons);
+
     if (lastTablesAt === null || now - lastTablesAt >= tablesEvery) {
       const chunks = buildTables(s, now);
       for (const chunk of chunks) {
@@ -88,7 +90,7 @@ export function createPublisher(o: {
     }
 
     // Last, and always: it never names a file that is not already in place.
-    const meta = buildMeta(s, { system, arrivals, planets, tables });
+    const meta = buildMeta(s, { system, arrivals, moons, planets, tables });
     await putFile(keys.meta, encode(meta), CACHE_SECONDS.meta);
     written.push(keys.meta);
     return { written, skipped };
@@ -117,4 +119,39 @@ export function createPublisher(o: {
       o.log(`heartbeat failed: ${describeError(e)}`);
     }
   }
+}
+
+/**
+ * The publisher's loop: one cycle every `intervalMs` until a stop is asked for. Returns the exit code:
+ * 1 after `maxFailed` failed cycles in a row (systemd then restarts the unit, which gives the next cycle a
+ * fresh database handle and credentials), 0 when stopped. A failure that arrives with a stop already
+ * requested is the stop's doing (the sink refuses puts then), so it is not logged and never counts as the last straw.
+ */
+export async function runCycles(o: {
+  publisher: Publisher;
+  signal: AbortSignal;
+  now: () => number;
+  log: (line: string) => void;
+  intervalMs: number;
+  maxFailed: number;
+  sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+}): Promise<number> {
+  const streak = failureStreak(o.maxFailed);
+  while (!o.signal.aborted) {
+    const started = Date.now();
+    try {
+      await o.publisher.cycle(o.now());
+      streak.ok();
+    } catch (e) {
+      if (!o.signal.aborted) {
+        o.log(`publish cycle failed: ${describeError(e)}`);
+        if (streak.fail()) {
+          o.log(`${o.maxFailed} publish cycles failed in a row, exiting so that systemd restarts the publisher`);
+          return 1;
+        }
+      }
+    }
+    await o.sleep(Math.max(0, started + o.intervalMs - Date.now()), o.signal);
+  }
+  return 0;
 }
