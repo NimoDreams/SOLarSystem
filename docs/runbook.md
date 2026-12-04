@@ -59,7 +59,7 @@ Expect a line starting `aws-cli/2.`. If it is missing or starts with `aws-cli/1.
 aws sts get-caller-identity
 ```
 
-Expect a short block of JSON with `UserId`, `Account` and `Arn`. Check that `Account` is the account you mean to use. Keep this output to yourself. If you see `Unable to locate credentials` or `ExpiredToken`, configure or refresh your credentials and try again. If you sign in with short-lived credentials (`aws configure sso` or similar), refresh them right before a deploy: they can expire half-way through.
+Expect a short block of JSON with `UserId`, `Account` and `Arn`. Check that `Account` is the account you mean to use. Keep this output to yourself. If you see `Unable to locate credentials` or `ExpiredToken`, configure or refresh your credentials and try again. If you signed in to a named profile (`aws sso login --profile <name>`), plain commands do not use it until you run `export AWS_PROFILE=<name>`; do that in every terminal window you use for a deploy, together with the region line below. If you sign in with short-lived credentials (`aws configure sso` or similar), refresh them right before a deploy: they can expire half-way through.
 
 **The region.** Everything lives in `us-east-1` (N. Virginia). The stack only knows the server image for that region.
 
@@ -209,7 +209,7 @@ The rule: **change the image id only on purpose**, following section 10. Do not 
 
 ### 5.1 Before you deploy
 
-1. **Pick the version.** `<tag>` is the git tag the agents tell you to deploy (for the first deploy, `recorder-v2`). Check it exists on GitHub and contains the server unit files:
+1. **Pick the version.** `<tag>` is the git tag the agents tell you to deploy (for the first deploy, `recorder-v3`). Check it exists on GitHub and contains the server unit files:
 
    ```
    git ls-remote --tags origin <tag>
@@ -226,7 +226,7 @@ The rule: **change the image id only on purpose**, following section 10. Do not 
    npm ci
    ```
 
-   Expect `HEAD is now at ...` (git also explains "detached HEAD"; that is fine). Afterwards go back with `git checkout main`.
+   Expect `HEAD is now at ...` (git also explains "detached HEAD"; that is fine). Stay on the tag for the whole of section 5; you switch back to `main` only at the very end of 5.4.
 
 3. **The key parameter exists** (section 3). Without it the recorder restarts every 30 seconds until it exists.
 
