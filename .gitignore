@@ -9,7 +9,8 @@
 # Build / deps
 node_modules/
 dist/
-data/
+/data/
+/published/
 *.db
 *.db-*
 cdk.out/

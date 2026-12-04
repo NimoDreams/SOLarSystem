@@ -17,7 +17,8 @@
     "typecheck": "node scripts/run-workspaces.mjs typecheck",
     "check:sensitive": "node scripts/check-sensitive.mjs",
     "recorder": "node recorder/dist/main.js",
-    "recorder:status": "node recorder/dist/status.js"
+    "recorder:status": "node recorder/dist/status.js",
+    "publisher": "node recorder/dist/publish.js"
   },
   "devDependencies": {
     "typescript": "^5.9.0",
