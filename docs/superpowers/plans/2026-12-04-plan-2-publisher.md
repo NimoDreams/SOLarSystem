@@ -32,6 +32,7 @@
 - The publisher never writes to the recorder's database. It opens it read-only.
 - **A running server exists.** First boot never runs again on it. Anything a server needs beyond what plan 1 installed must be installed, idempotently, by `solarsystem-update`. `infra/lib/user-data.sh` may gain the same step for future servers.
 - **These CloudFormation logical ids must not change** (a change replaces the resource): `Bucket83908E77`, `DataVolume175940C2`, `InstanceC1063A87`, `DataVolumeAttachment`, `InstanceRole3CCE2F1D`, `Vpc8378EB38`, `InstanceSg4966687D`. The instance's image, type, subnet and block devices must not change either.
+- Test sources and documents never contain raw control, bidi or zero-width characters: write them as `\u` escapes.
 - Published text is untrusted: every name and symbol passes through `publishText` (Task 1). No published file contains HTML built from API text.
 - All timestamps are integer Unix seconds, UTC. Money is USD as a JS number. Thresholds are never written as literals outside `shared/src/rules.ts`.
 - Tests never call the network or AWS. S3 and CloudWatch are reached only through injected functions.
@@ -135,13 +136,13 @@ expect(publishText('')).toBeNull();
 expect(publishText('   ')).toBeNull();
 expect(publishText(null)).toBeNull();
 expect(publishText(42)).toBeNull();
-expect(publishText('a‮b​c⁦d﻿e')).toBe('abcde');      // bidi and zero-width removed
+expect(publishText('a\u202Eb\u200Bc\u2066d\uFEFFe')).toBe('abcde');      // bidi and zero-width removed
 expect(publishText('a\u0000b\u0007c\nd')).toBe('abc d');                 // controls removed, newline to space
 expect(publishText('x\uD800y')).toBe('xy');                              // lone surrogate removed
 expect(publishText('😀ok')).toBe('😀ok');                                // real pairs kept
 expect(publishText('<b onload=x>')).toBe('<b onload=x>');                // text stays text; never interpreted
 expect([...publishText('é'.repeat(200))!].length).toBe(80);              // capped by code point
-expect(JSON.parse(JSON.stringify(publishText(' "\\')))).toBe('"\\'); // line separators removed
+expect(JSON.parse(JSON.stringify(publishText('\u2028"\\')))).toBe('"\\'); // line separators removed
 ```
 
 - [ ] **Step 2:** Run both; expect failures for missing modules.
@@ -259,7 +260,7 @@ Rules the builders follow:
 - `issuers`: the company's tokens grouped by `issuerId` (a missing id groups under `"unknown"`), sorted by id, mints sorted.
 - Planet sums (`liquidityUsd`, `volume24hUsd`) and `bodies` cover non-faded memecoins; `counts` covers all four tiers. A planet with no entry in `norms` gets `{ avgDailyVolume7dUsd: its current volume, usualActivityUsd: its current activity, daysRecorded: 0 }`, using `activity()` from `shared`.
 - `system.json`, `planets/*` and `arrivals.json` carry no generated-at time, so identical data gives identical bytes. Only `meta.json` carries `generatedAt` (= `s.takenAt`).
-- Every `name`, `symbol` and `originDex` goes through `publishText`. Non-finite numbers become `null` (or `0` inside `Body`).
+- Every `name`, `symbol` and `originDex`, of companies, issuers and memecoins alike, goes through `publishText`. Non-finite numbers become `null` (or `0` inside `Body`).
 - `detail` in an arrival: the parsed `detailJson`, keeping only finite numbers; invalid JSON gives `{}`.
 - `buildTables`: every memecoin, faded included, ordered by `(companyId, mint)`, `TABLE_CHUNK_ROWS` per chunk; zero memecoins gives one empty chunk.
 - `MetaFile.rules`: `id -> value` for every entry of `RULES`.
@@ -278,7 +279,7 @@ it('uses the norm when given and the current values when not', ...);
 it('identical snapshots give identical bytes for system, planets and arrivals, whatever takenAt is', () => {
   expect(encode(buildSystem(a, norms)).equals(encode(buildSystem({ ...a, takenAt: a.takenAt + 60 }, norms)))).toBe(true);
 });
-it('sanitises every text field', () => { /* a name with ‮ and a symbol '' -> cleaned and null, in system? no names there; assert in planets, tables and arrivals */ });
+it('sanitises every text field', () => { /* a name with \u202E and a symbol '' -> cleaned and null, and a company name with the same; assert in system (company name and symbol, issuer name), planets, tables and arrivals */ });
 it('arrivals keep the snapshot order, attach symbol, name and origin from the memecoin, and survive bad detail JSON', ...);
 it('an arrival whose memecoin is gone still appears, with null name and symbol', ...);
 it('tables include faded, chunk at 2,000 rows, and number chunks from 0', () => {
@@ -351,7 +352,7 @@ it('a company id with quotes or SQL in it is stored and read back', ...);
 
 **Files:**
 - Create: `recorder/src/publish/sink.ts`, `recorder/src/publish/heartbeat.ts`, `recorder/src/publish/cycle.ts`, `recorder/src/publish.ts` (the process)
-- Modify: `recorder/package.json` (dependencies `@aws-sdk/client-s3`, `@aws-sdk/client-cloudwatch`; script `publish`), root `package.json` (script `publisher`: `node recorder/dist/publish.js`), `.gitignore` (anchor `/data/` and add `/published/`), `README.md` (how to run the publisher locally)
+- Modify: `.github/workflows/ci.yml` (audit step, see Step 5), `recorder/package.json` (dependencies `@aws-sdk/client-s3`, `@aws-sdk/client-cloudwatch`; script `publish`), root `package.json` (script `publisher`: `node recorder/dist/publish.js`), `.gitignore` (anchor `/data/` and add `/published/`), `README.md` (how to run the publisher locally)
 - Test: `recorder/test/publish-sink.test.ts`, `recorder/test/publish-cycle.test.ts`, `recorder/test/publish-process.test.ts`
 
 **Interfaces:**
@@ -435,7 +436,7 @@ it('does not create or change the recorder database file (same size and mtime, n
 - [ ] **Step 2:** Run; expect failures.
 - [ ] **Step 3:** Implement. `publish.ts` is the only file that imports the AWS SDK; it adapts `client.send(new PutObjectCommand(input))` and `PutMetricDataCommand` to the injected `send` functions.
 - [ ] **Step 4:** `npm run build && npm test`; all pass. Then run it for real against a copy of nothing: `SOLARSYSTEM_PUBLISH_DIR=./published npm run publisher -- --once` with no database must exit 1 cleanly.
-- [ ] **Step 5:** Run `npm audit`; it must report 0. Commit, pull request, review, merge.
+- [ ] **Step 5:** Run `npm audit`; it must report 0. Add `- run: npm audit --audit-level=high` to `.github/workflows/ci.yml` after `npm ci` (design section 9 asks for it and plan 1 left it out). Commit, pull request, review, merge.
 
 ### Task 6: CloudFront, permissions and alarms
 
