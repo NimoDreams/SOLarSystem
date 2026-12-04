@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { CgClient } from '../src/cg.js';
-import { TOKENS_PER_CALL, fetchTokensMulti, parseTokensMulti } from '../src/onchain.js';
+import { AbortedError } from '../src/aborted.js';
+import { AccessEndedError, type CgClient } from '../src/cg.js';
+import { POOLS_PER_CALL, TOKENS_PER_CALL, fetchPoolsMulti, fetchTokenInfo, fetchTokensMulti, parsePoolsMulti, parseTokenInfo, parseTokensMulti } from '../src/onchain.js';
 import { SOLANA_MINT } from '../src/rwa.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/tokens-multi.json', import.meta.url), 'utf8')) as unknown;
@@ -91,5 +92,126 @@ describe('fetchTokensMulti', () => {
     await expect(fetchTokensMulti(cg, Array(51).fill(MINT))).rejects.toThrow();
     await expect(fetchTokensMulti(cg, [MINT, 'a/b'])).rejects.toThrow();
     await expect(fetchTokensMulti(cg, [])).rejects.toThrow();
+  });
+});
+
+const infoFixture = JSON.parse(readFileSync(new URL('./fixtures/token-info.json', import.meta.url), 'utf8')) as unknown;
+const poolsFixture = JSON.parse(readFileSync(new URL('./fixtures/pools-multi.json', import.meta.url), 'utf8')) as unknown;
+
+function infoBody(a: Record<string, unknown> = {}): unknown {
+  return {
+    data: {
+      attributes: {
+        holders: { count: 1234, distribution_percentage: { top_10: '41.5' } },
+        mint_authority: 'no',
+        freeze_authority: 'yes',
+        ...a,
+      },
+    },
+  };
+}
+
+describe('parseTokenInfo', () => {
+  it('reads holders, top-10 share and the two authorities from the fixture', () => {
+    const r = parseTokenInfo(infoFixture)!;
+    expect(r).not.toBeNull();
+    expect(Number.isInteger(r.holders)).toBe(true);
+    expect(r.top10Pct).toBeGreaterThanOrEqual(0);
+    expect(r.top10Pct).toBeLessThanOrEqual(100);
+    expect(typeof r.mintAuthority).toBe('boolean');
+    expect(typeof r.freezeAuthority).toBe('boolean');
+    const text = JSON.stringify(infoFixture);
+    for (const key of ['description', 'websites', 'image_url', 'banner_image_url', 'developer_address']) expect(text).not.toContain(`"${key}"`);
+    expect(text).not.toMatch(/_url"|_handle"/);
+  });
+
+  it('reads one token in full', () => {
+    expect(parseTokenInfo(infoBody())).toEqual({ holders: 1234, top10Pct: 41.5, mintAuthority: false, freezeAuthority: true });
+  });
+
+  it('"yes" and "no" become true and false; anything else is unknown', () => {
+    for (const [v, want] of [['yes', true], ['no', false], ['YES', null], ['', null], [null, null], [1, null], [true, null]] as const) {
+      expect(parseTokenInfo(infoBody({ mint_authority: v }))!.mintAuthority).toBe(want);
+      expect(parseTokenInfo(infoBody({ freeze_authority: v }))!.freezeAuthority).toBe(want);
+    }
+  });
+
+  it('rejects holder counts that are negative or not integers, and shares outside 0 to 100', () => {
+    for (const count of [-1, 1.5, '12', null, NaN]) {
+      expect(parseTokenInfo(infoBody({ holders: { count, distribution_percentage: { top_10: '10' } } }))!.holders).toBeNull();
+    }
+    expect(parseTokenInfo(infoBody({ holders: { count: 0, distribution_percentage: { top_10: '10' } } }))!.holders).toBe(0);
+    for (const top of ['-0.1', '100.1', 'abc', '', null, 150]) {
+      expect(parseTokenInfo(infoBody({ holders: { count: 5, distribution_percentage: { top_10: top } } }))!.top10Pct).toBeNull();
+    }
+    for (const [top, want] of [['0', 0], ['100', 100], [55, 55]] as const) {
+      expect(parseTokenInfo(infoBody({ holders: { count: 5, distribution_percentage: { top_10: top } } }))!.top10Pct).toBe(want);
+    }
+  });
+
+  it('returns null for a body with no attributes, and nulls for a missing holders block', () => {
+    for (const j of [null, 5, 'x', {}, { data: null }, { data: [] }, { data: {} }, { data: { attributes: null } }]) expect(parseTokenInfo(j)).toBeNull();
+    expect(parseTokenInfo({ data: { attributes: {} } })).toEqual({ holders: null, top10Pct: null, mintAuthority: null, freezeAuthority: null });
+  });
+});
+
+describe('fetchTokenInfo', () => {
+  it('asks for the mint\'s info and refuses a mint that is not base58', async () => {
+    const paths: string[] = [];
+    const cg: CgClient = { async get(path) { paths.push(path); return infoBody(); } };
+    expect((await fetchTokenInfo(cg, MINT))!.holders).toBe(1234);
+    expect(paths).toEqual([`/onchain/networks/solana/tokens/${MINT}/info`]);
+    await expect(fetchTokenInfo(cg, 'a/../b')).rejects.toThrow();
+    expect(paths).toHaveLength(1);
+  });
+
+  it('a 404 and a body with no attributes are "no usable info"; every other failure propagates', async () => {
+    const failing = (e: Error): CgClient => ({ async get() { throw e; } });
+    expect(await fetchTokenInfo(failing(new Error('GET /x failed: HTTP 404')), MINT)).toBeNull();
+    expect(await fetchTokenInfo({ async get() { return {}; } }, MINT)).toBeNull();
+    await expect(fetchTokenInfo(failing(new AccessEndedError('refused')), MINT)).rejects.toThrow(AccessEndedError);
+    await expect(fetchTokenInfo(failing(new AbortedError()), MINT)).rejects.toThrow(AbortedError);
+    await expect(fetchTokenInfo(failing(new Error('GET /x failed after 4 retries: HTTP 503')), MINT)).rejects.toThrow('503');
+    await expect(fetchTokenInfo(failing(new Error('GET /x returned a non-JSON body')), MINT)).rejects.toThrow('non-JSON');
+  });
+});
+
+describe('parsePoolsMulti', () => {
+  it('reads locked liquidity from the pools fixture, null when absent', () => {
+    const r = parsePoolsMulti(poolsFixture);
+    expect(r.length).toBeGreaterThan(0);
+    for (const p of r) expect(SOLANA_MINT.test(p.address)).toBe(true);
+    expect(r.every((p) => p.lockedLiquidityPct === null || (p.lockedLiquidityPct >= 0 && p.lockedLiquidityPct <= 100))).toBe(true);
+  });
+
+  it('reads strings and null, skips what it cannot read, and lists an address once', () => {
+    const a = (address: unknown, locked: unknown) => ({ attributes: { address, locked_liquidity_percentage: locked } });
+    const r = parsePoolsMulti({ data: [a(MINT, '100.0'), a(OTHER, null), a(MINT, '5'), a('not base58!', '1'), a(MINT.slice(0, 5), '1'), null, 5, { attributes: null }, a('Xr' + 'k'.repeat(38), 'abc'), a('Xs' + 'k'.repeat(38), '101'), a('Xt' + 'k'.repeat(38), -1)] });
+    expect(r).toEqual([
+      { address: MINT, lockedLiquidityPct: 100 },
+      { address: OTHER, lockedLiquidityPct: null },
+      { address: 'Xr' + 'k'.repeat(38), lockedLiquidityPct: null },
+      { address: 'Xs' + 'k'.repeat(38), lockedLiquidityPct: null },
+      { address: 'Xt' + 'k'.repeat(38), lockedLiquidityPct: null },
+    ]);
+    expect(parsePoolsMulti(null)).toEqual([]);
+    expect(parsePoolsMulti({ data: 'x' })).toEqual([]);
+  });
+});
+
+describe('fetchPoolsMulti', () => {
+  it('makes one call with the addresses joined', async () => {
+    const paths: string[] = [];
+    const cg: CgClient = { async get(path) { paths.push(path); return { data: [] }; } };
+    expect(await fetchPoolsMulti(cg, [MINT, OTHER])).toEqual([]);
+    expect(paths).toEqual([`/onchain/networks/solana/pools/multi/${MINT},${OTHER}`]);
+  });
+
+  it('refuses more than POOLS_PER_CALL addresses, none, and any that is not base58', async () => {
+    const cg: CgClient = { async get() { throw new Error('should not be called'); } };
+    expect(POOLS_PER_CALL).toBe(40);
+    await expect(fetchPoolsMulti(cg, Array(41).fill(MINT))).rejects.toThrow();
+    await expect(fetchPoolsMulti(cg, [MINT, 'a/b'])).rejects.toThrow();
+    await expect(fetchPoolsMulti(cg, [])).rejects.toThrow();
   });
 });

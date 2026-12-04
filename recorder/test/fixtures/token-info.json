@@ -1,0 +1,43 @@
+{
+ "data": {
+  "id": "solana_SPCXxcqXj6e5dJDVNovHN8744zkbhM2bYudU45BimGb",
+  "type": "token",
+  "attributes": {
+   "address": "SPCXxcqXj6e5dJDVNovHN8744zkbhM2bYudU45BimGb",
+   "name": "SpaceX - Backpack Securities",
+   "symbol": "SPCX",
+   "decimals": 6,
+   "coingecko_coin_id": "spacex-backpack-securities",
+   "gt_score": 64.04756493506494,
+   "gt_score_details": {
+    "pool": 57.143,
+    "transaction": 100,
+    "creation": 100,
+    "info": 100,
+    "holders": 81.25
+   },
+   "gt_verified": true,
+   "categories": [
+    "Space Themed"
+   ],
+   "gt_category_ids": [
+    "space-themed"
+   ],
+   "holders": {
+    "count": 176301,
+    "distribution_percentage": {
+     "top_10": "43.2831",
+     "11_20": "10.6782",
+     "21_40": "10.6423",
+     "rest": "35.3964"
+    },
+    "last_updated": "2026-12-04T23:30:34Z"
+   },
+   "mint_authority": "yes",
+   "freeze_authority": "yes",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_holding_percentage": "0.0"
+  }
+ }
+}

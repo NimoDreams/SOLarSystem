@@ -7,6 +7,7 @@ import { getMeta, setMeta } from './meta.js';
 import { fetchPage, fetchPageDetailed, type Sort } from './megafilter.js';
 import { refreshCompanies, refreshMarkets } from './rwa.js';
 import { refreshStockTokens, planetMints, starMints } from './stock-tokens.js';
+import { refreshTokenDetails } from './token-details.js';
 import { RULES, SCHEDULE } from '@solarsystem/shared';
 
 export interface Job {
@@ -181,6 +182,13 @@ export function buildJobs(
       everySec: SCHEDULE.stockTokensStarsSec,
       run: async (now, signal) => {
         await refreshStockTokens(cg, db, { now, mints: starMints(db), sleep, log, ...(signal ? { signal } : {}) });
+      },
+    },
+    {
+      name: 'tokenDetails',
+      everySec: SCHEDULE.tokenDetailsRunSec,
+      run: async (now, signal) => {
+        await refreshTokenDetails(cg, db, { now, sleep, ...(signal ? { signal } : {}) });
       },
     },
   ];
