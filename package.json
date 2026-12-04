@@ -18,7 +18,8 @@
     "check:sensitive": "node scripts/check-sensitive.mjs",
     "recorder": "node recorder/dist/main.js",
     "recorder:status": "node recorder/dist/status.js",
-    "publisher": "node recorder/dist/publish.js"
+    "publisher": "node recorder/dist/publish.js",
+    "rehearse": "bash scripts/rehearse-server.sh"
   },
   "devDependencies": {
     "typescript": "^5.9.0",
