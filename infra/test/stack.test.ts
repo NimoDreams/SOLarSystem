@@ -719,6 +719,15 @@ describe('the publisher on the server', () => {
     expect(inside).toContain('infra/lib/update-recorder.sh');
     expect(inside).toMatch(/NODE_VERSION/);
     expect(inside).toContain('REHEARSAL OK');
+    // the whole life of the update script is executed, from the released script to first boot
+    for (const x of ['repo_file recorder-v3 infra/lib/update-recorder.sh', '--rollback', '# --- bootstrap: begin', 'update-server-info', 'git -C "$BARE" archive', 'enable --now solarsystem-backup.timer', 'systemd-analyze verify']) {
+      expect(inside).toContain(x);
+    }
+    expect(inside).toMatch(/PASS step/);
+    expect(inside).toMatch(/only \\\$BUILD is substituted/);
+    expect(inside).toMatch(/BACKUP_BUCKET is not set/);
+    expect(outside).toContain('--tmpfs /var/lib/solarsystem');
+    expect(inside).not.toMatch(/tar -C "\$SRC"/); // the committed tree, not the working tree
     expect(inside).toMatch(/fail "[^\n]*-E/);
     expect(inside).toMatch(/fail "[^\n]*bash -c/);
     expect(outside).toContain('shellcheck');

@@ -21,4 +21,10 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-docker run --rm --platform linux/arm64 -v "$PWD":/src:ro amazonlinux:2023 bash /src/scripts/rehearse-in-container.sh
+if [ -n "$(git status --porcelain)" ]; then
+  echo "rehearse: warning: uncommitted changes are not rehearsed; only the committed HEAD is" >&2
+fi
+
+# /var/lib/solarsystem is a real mount point owned by the service user's ids, like the data volume.
+docker run --rm --platform linux/arm64 -v "$PWD":/src:ro \
+  --tmpfs /var/lib/solarsystem:rw,exec,uid=2400,gid=2400,mode=0750 amazonlinux:2023 bash /src/scripts/rehearse-in-container.sh
