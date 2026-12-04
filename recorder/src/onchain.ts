@@ -122,8 +122,12 @@ export function parseTokenInfo(json: unknown): TokenInfo | null {
   }
 }
 
-/** The client throws this for a status it does not retry and does not treat as a refusal of access. */
-const isClientError = (e: unknown): boolean => e instanceof Error && !(e instanceof AccessEndedError) && !(e instanceof AbortedError) && /: HTTP 4\d\d$/.test(e.message);
+/**
+ * The client's message for a status it did not retry and does not treat as a refusal (` failed: HTTP 4xx`). The
+ * retried form (` failed after N retries: HTTP 429`) never matches, and a rate limit is never "no usable info".
+ */
+const isClientError = (e: unknown): boolean =>
+  e instanceof Error && !(e instanceof AccessEndedError) && !(e instanceof AbortedError) && /^GET \S+ failed: HTTP 4\d\d$/.test(e.message) && !e.message.endsWith('HTTP 429');
 
 /** One token's info. A 404 or a body with no attributes is "no usable info" (null); every other failure propagates. */
 export async function fetchTokenInfo(cg: CgClient, mint: string): Promise<TokenInfo | null> {

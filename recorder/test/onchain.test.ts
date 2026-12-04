@@ -113,13 +113,7 @@ function infoBody(a: Record<string, unknown> = {}): unknown {
 
 describe('parseTokenInfo', () => {
   it('reads holders, top-10 share and the two authorities from the fixture', () => {
-    const r = parseTokenInfo(infoFixture)!;
-    expect(r).not.toBeNull();
-    expect(Number.isInteger(r.holders)).toBe(true);
-    expect(r.top10Pct).toBeGreaterThanOrEqual(0);
-    expect(r.top10Pct).toBeLessThanOrEqual(100);
-    expect(typeof r.mintAuthority).toBe('boolean');
-    expect(typeof r.freezeAuthority).toBe('boolean');
+    expect(parseTokenInfo(infoFixture)).toEqual({ holders: 176301, top10Pct: 43.2831, mintAuthority: true, freezeAuthority: true });
     const text = JSON.stringify(infoFixture);
     for (const key of ['description', 'websites', 'image_url', 'banner_image_url', 'developer_address']) expect(text).not.toContain(`"${key}"`);
     expect(text).not.toMatch(/_url"|_handle"/);
@@ -172,16 +166,22 @@ describe('fetchTokenInfo', () => {
     await expect(fetchTokenInfo(failing(new AccessEndedError('refused')), MINT)).rejects.toThrow(AccessEndedError);
     await expect(fetchTokenInfo(failing(new AbortedError()), MINT)).rejects.toThrow(AbortedError);
     await expect(fetchTokenInfo(failing(new Error('GET /x failed after 4 retries: HTTP 503')), MINT)).rejects.toThrow('503');
+    await expect(fetchTokenInfo(failing(new Error('GET /x failed after 4 retries: HTTP 429')), MINT)).rejects.toThrow('429');
+    await expect(fetchTokenInfo(failing(new Error('GET /x failed: HTTP 429')), MINT)).rejects.toThrow('429');
+    expect(await fetchTokenInfo(failing(new Error('GET /x failed: HTTP 400')), MINT)).toBeNull();
     await expect(fetchTokenInfo(failing(new Error('GET /x returned a non-JSON body')), MINT)).rejects.toThrow('non-JSON');
   });
 });
 
 describe('parsePoolsMulti', () => {
   it('reads locked liquidity from the pools fixture, null when absent', () => {
-    const r = parsePoolsMulti(poolsFixture);
-    expect(r.length).toBeGreaterThan(0);
-    for (const p of r) expect(SOLANA_MINT.test(p.address)).toBe(true);
-    expect(r.every((p) => p.lockedLiquidityPct === null || (p.lockedLiquidityPct >= 0 && p.lockedLiquidityPct <= 100))).toBe(true);
+    expect(parsePoolsMulti(poolsFixture)).toEqual([
+      { address: 'DUzBLHZ5RZdftPuWVijsvjupndogRM1adGJpsR7YTJro', lockedLiquidityPct: null },
+      { address: '4a4WEZF5XQoRYBW7JDUcHiGUP4dhSBd5VrgWoTbg1fQB', lockedLiquidityPct: 100 },
+      { address: 'B4VFURUHHzyt8YzBGBV9jiarBvjh1EbMAbRNBnNqaxUD', lockedLiquidityPct: 99.959999999988 },
+      { address: '7a8xxAJBELDo6P9dikSYctdw6ce8F4mWr3ahcAD8Ao49', lockedLiquidityPct: null },
+      { address: '7u3Sxhz2dpBTk7P9fgsnTeHA1rv2Es5R5rewaW7iNJnN', lockedLiquidityPct: null },
+    ]);
   });
 
   it('reads strings and null, skips what it cannot read, and lists an address once', () => {

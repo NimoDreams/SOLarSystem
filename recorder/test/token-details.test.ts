@@ -160,6 +160,42 @@ describe('refreshTokenDetails', () => {
     expect(rowOf(db, 2)).toMatchObject({ holders: null, fetched_at: T + 5 });
   });
 
+  it('no usable info keeps the stored values and moves only the stamp', async () => {
+    const db = openDb(':memory:');
+    memecoin(db, 1, 'asteroid');
+    db.prepare('insert into token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at) values (?, 7, 30, 1, 0, 5)').run(mint(1));
+    await run(fake({ fail: () => new Error('GET /x failed: HTTP 404') }), db, T);
+    expect(rowOf(db, 1)).toEqual({ mint: mint(1), holders: 7, top10_pct: 30, mint_authority: 1, freeze_authority: 0, fetched_at: T });
+    await run(fake({ info: () => ({ data: null }) }), db, T + SCHEDULE.asteroidDetailsSec + 1);
+    expect(rowOf(db, 1)).toMatchObject({ holders: 7, fetched_at: T + SCHEDULE.asteroidDetailsSec + 1 });
+  });
+
+  it('a pool missing from the response keeps its stored value and moves only the stamp', async () => {
+    const db = openDb(':memory:');
+    db.prepare('insert into company_tokens (mint, company_id) values (?, ?)').run('QuoteC1', 'c1');
+    memecoin(db, 1, 'asteroid'); poolRow(db, pool(1), 1, 'QuoteC1', 1);
+    db.prepare('insert into pool_details (address, locked_liquidity_pct, fetched_at) values (?, 80, 5)').run(pool(1));
+    await run(fake({ pools: () => [] }), db, T);
+    expect(db.prepare('select locked_liquidity_pct as l, fetched_at as t from pool_details where address = ?').get(pool(1))).toEqual({ l: 80, t: T });
+    await run(fake({ pools: (a) => a.map((x) => ({ attributes: { address: x, locked_liquidity_percentage: null } })) }), db, T + SCHEDULE.asteroidDetailsSec + 1);
+    expect(db.prepare('select locked_liquidity_pct as l from pool_details where address = ?').get(pool(1))).toEqual({ l: null });
+  });
+
+  it('a stored mint or pool address that is not base58 is never selected, and the valid rows are still fetched', async () => {
+    const db = openDb(':memory:');
+    db.prepare('insert into company_tokens (mint, company_id) values (?, ?)').run('QuoteC1', 'c1');
+    memecoin(db, 1, 'moon'); poolRow(db, pool(1), 1, 'QuoteC1', 1);
+    db.prepare("insert into memecoins (mint, company_id, tier, tier_since) values ('bad/mint', 'c1', 'moon', 1)").run();
+    db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, liquidity_usd) values ('bad/pool', ?, 'QuoteC1', 1, 1, 99)").run(mint(1));
+    db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, liquidity_usd) values (?, 'bad/mint', 'QuoteC1', 1, 1, 9)").run(pool(9));
+    expect(dueForDetails(db, T, 10)).toEqual([mint(1)]);
+    expect(duePools(db, T, 40)).toEqual([pool(1)]);
+    const f = fake();
+    await run(f, db);
+    expect(rowOf(db, 1)).toBeDefined();
+    expect(db.prepare('select address from pool_details').all()).toEqual([{ address: pool(1) }]);
+  });
+
   it('an access refusal propagates and stamps nothing', async () => {
     const db = openDb(':memory:');
     db.prepare('insert into company_tokens (mint, company_id) values (?, ?)').run('QuoteC1', 'c1');
