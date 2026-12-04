@@ -1,3 +1,5 @@
+import { activity, heat } from './planet.js';
+import { cleanText } from './text.js';
 import { span, usd, type Rule, type RuleId } from './rules.js';
 import type { Tier } from './tiers.js';
 
@@ -63,10 +65,10 @@ export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: numb
         return {
           text,
           pending: `Liquidity has been under ${D} since ${utc(f.lowSince)}; it will be demoted if a fresh sweep reading at least ${G} after that is still under.`,
-          ruleIds: ['moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'],
+          ruleIds: ['moonLiquidityUsd', 'moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'],
         };
       }
-      return { text, pending: null, ruleIds: ['moonDemoteLiquidityUsd'] };
+      return { text, pending: null, ruleIds: ['moonLiquidityUsd', 'moonDemoteLiquidityUsd'] };
     }
     case 'asteroid':
       return {
@@ -103,6 +105,7 @@ export function explainEvent(
   rules: Record<RuleId, Rule>,
 ): Explanation {
   const d = e.detail ?? {};
+  const count = (k: string): number | null => (Number.isInteger(d[k]) && d[k]! > 0 ? d[k]! : null);
   const num = (k: string): number | null => (typeof d[k] === 'number' && Number.isFinite(d[k]) ? d[k]! : null);
   switch (e.kind) {
     case 'launch': {
@@ -117,14 +120,14 @@ export function explainEvent(
       };
     case 'demoted':
       return {
-        text: `Demoted: liquidity ${money(num('liquidityUsd'))}, still under ${usd(num('threshold') ?? rules.moonDemoteLiquidityUsd.value)} on ${num('checks') ?? rules.moonDemoteChecks.value} sweep readings at least ${span(rules.moonDemoteMinGapSec.value)} apart.`,
+        text: `Demoted: liquidity ${money(num('liquidityUsd'))}, still under ${usd(num('threshold') ?? rules.moonDemoteLiquidityUsd.value)} on ${count('checks') ?? rules.moonDemoteChecks.value} sweep readings at least ${span(rules.moonDemoteMinGapSec.value)} apart.`,
         pending: null,
         ruleIds: ['moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'],
       };
     case 'star_to_planet':
       return { text: 'Its first memecoin was recorded, so this stock became a planet.', pending: null, ruleIds: [] };
     default:
-      return { text: e.kind, pending: null, ruleIds: [] };
+      return { text: cleanText(e.kind) ?? NA, pending: null, ruleIds: [] };
   }
 }
 
@@ -135,9 +138,9 @@ export function explainHeat(
 ): Explanation & { activityUsd: number; ratio: number; surging: boolean; newPlanet: boolean } {
   const launchUsd = rules.heatLaunchUsd.value;
   const cushion = rules.heatCushionUsd.value;
-  const activityUsd = p.volume24hUsd + p.launches24h * launchUsd;
+  const activityUsd = activity(p.volume24hUsd, p.launches24h, rules);
   const newPlanet = p.daysRecorded === 0;
-  const parts = `${usd(p.volume24hUsd)} of 24 hour volume plus ${p.launches24h} launch${p.launches24h === 1 ? '' : 'es'} at ${usd(launchUsd)} each`;
+  const parts = `${money(p.volume24hUsd)} of 24 hour volume plus ${p.launches24h} launch${p.launches24h === 1 ? '' : 'es'} at ${usd(launchUsd)} each`;
   const ruleIds: RuleId[] = ['heatLaunchUsd', 'heatCushionUsd', 'heatRatioCap', 'surgeRatio', 'surgeActivityUsd', 'normDays'];
   if (newPlanet) {
     return {
@@ -150,11 +153,11 @@ export function explainHeat(
       newPlanet,
     };
   }
-  const ratio = Math.min(rules.heatRatioCap.value, (activityUsd + cushion) / (p.usualActivityUsd + cushion));
-  const surging = ratio >= rules.surgeRatio.value && activityUsd >= rules.surgeActivityUsd.value;
+  const { ratio, surging } = heat(activityUsd, p.usualActivityUsd, rules);
   const shown = Math.round(ratio * 10) / 10;
+  const capped = ratio === rules.heatRatioCap.value ? ` That is the cap of ${rules.heatRatioCap.value} times.` : '';
   return {
-    text: `Activity ${usd(activityUsd)} (${parts}) against a usual ${usd(p.usualActivityUsd)} a day: ${shown} times usual once ${usd(cushion)} is added to each. ${surging ? 'It is surging.' : 'It is not surging.'}`,
+    text: `Activity ${usd(activityUsd)} (${parts}) against a usual ${usd(p.usualActivityUsd)} a day: ${shown} times usual once ${usd(cushion)} is added to each.${capped} ${surging ? 'It is surging.' : 'It is not surging.'}`,
     pending: null,
     ruleIds,
     activityUsd,

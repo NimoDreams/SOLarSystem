@@ -30,4 +30,17 @@ describe('links', () => {
     expect(links.dex(null, MINT, null)).toBeNull();
     expect(links.dex('pump-fun', 'bad mint', null)).toBeNull();
   });
+  it('builds the known DEX links', () => {
+    const pump = { label: 'Pump.fun', url: `https://pump.fun/coin/${MINT}` };
+    const ray = { label: 'Raydium', url: `https://raydium.io/swap/?outputMint=${MINT}` };
+    expect(links.dex('pump-fun', MINT, null)).toEqual(pump);
+    expect(links.dex('pumpswap', MINT, null)).toEqual(pump);
+    expect(links.dex('raydium', MINT, null)).toEqual(ray);
+    expect(links.dex('raydium-clmm', MINT, null)).toEqual(ray);
+    expect(links.dex('raydium-launchlab', MINT, null)).toEqual(ray);
+  });
+  it('does not treat object keys as DEX ids', () => {
+    expect(links.dex('__proto__', MINT, null)).toBeNull();
+    expect(links.dex('constructor', MINT, null)).toBeNull();
+  });
 });

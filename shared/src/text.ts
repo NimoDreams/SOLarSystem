@@ -3,20 +3,28 @@ const cp = String.fromCodePoint;
 // Built from code points so this file holds no raw invisible character.
 // C0 and C1 controls (tab and newline are handled first), soft hyphen, Arabic letter mark,
 // Mongolian vowel separator, zero-width and bidi controls, line and paragraph separators,
-// word joiner and invisible operators, bidi isolates, interlinear annotation marks,
-// the byte order mark, and the tag characters.
+// word joiner, invisible operators, bidi isolates and deprecated format controls, blank-rendering
+// fillers (combining grapheme joiner, Hangul and halfwidth Hangul fillers, braille blank), musical
+// formatting controls, interlinear annotation marks, the byte order mark, and the tag characters.
+// Variation selectors are kept: U+FE0F is part of ordinary emoji.
 const INVISIBLE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x0000, 0x001f],
   [0x007f, 0x009f],
   [0x00ad, 0x00ad],
+  [0x034f, 0x034f],
   [0x061c, 0x061c],
+  [0x115f, 0x1160],
   [0x180e, 0x180e],
   [0x200b, 0x200f],
   [0x2028, 0x2029],
   [0x202a, 0x202e],
-  [0x2060, 0x2069],
+  [0x2060, 0x206f],
+  [0x2800, 0x2800],
+  [0x3164, 0x3164],
   [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0],
   [0xfff9, 0xfffb],
+  [0x1d173, 0x1d17a],
   [0xe0000, 0xe007f],
 ];
 const hex = (n: number): string => n.toString(16).padStart(6, '0');

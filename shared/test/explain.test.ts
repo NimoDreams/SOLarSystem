@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { explainEvent, explainHeat, explainTier, usd, utc, type TierFacts } from '../src/explain.js';
 import { buildRules, RULES } from '../src/rules.js';
+import { activity, heat } from '../src/planet.js';
 
 const T = (iso: string): number => Date.parse(iso) / 1000;
 const facts = (o: Partial<TierFacts>): TierFacts => ({
@@ -31,14 +32,14 @@ describe('explainTier', () => {
     const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 31000 }), RULES, 0);
     expect(r.text).toBe('Moon: liquidity $31,000 is under the $50,000 entry bar but not under $25,000, so it keeps the title. A moon since 2 Dec 14:00 UTC.');
     expect(r.pending).toBeNull();
-    expect(r.ruleIds).toContain('moonDemoteLiquidityUsd');
+    expect(r.ruleIds).toEqual(expect.arrayContaining(['moonLiquidityUsd', 'moonDemoteLiquidityUsd']));
   });
   it('explains a moon under the demotion bar with a pending demotion', () => {
     const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 21900, lowSince: low }), RULES, 0);
     expect(r.text).toContain('$21,900');
     expect(r.text).toContain('A moon since 2 Dec 14:00 UTC.');
     expect(r.pending).toBe('Liquidity has been under $25,000 since 3 Dec 09:00 UTC; it will be demoted if a fresh sweep reading at least 24 hours after that is still under.');
-    expect(r.ruleIds).toEqual(expect.arrayContaining(['moonDemoteLiquidityUsd', 'moonDemoteMinGapSec']));
+    expect(r.ruleIds).toEqual(expect.arrayContaining(['moonLiquidityUsd', 'moonDemoteLiquidityUsd', 'moonDemoteMinGapSec']));
   });
   it('gives no pending line to a low moon that has no low-since time', () => {
     const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 21900, lowSince: null }), RULES, 0);
@@ -97,6 +98,19 @@ describe('explainEvent', () => {
     expect(r.ruleIds).toContain('moonDemoteLiquidityUsd');
     expect(explainEvent({ kind: 'demoted', ruleId: null, detail: {} }, RULES).text).toContain('$25,000 on 2 sweep readings');
   });
+  it('cleans an unknown kind and never returns a non-string', () => {
+    const k = 'a' + String.fromCodePoint(0x202e) + 'b';
+    expect(explainEvent({ kind: k, ruleId: null, detail: {} }, RULES).text).toBe('ab');
+    for (const bad of [{}, 42, null]) {
+      expect(explainEvent({ kind: bad as unknown as string, ruleId: null, detail: {} }, RULES).text).toBe('not available');
+    }
+  });
+  it('uses checks from the detail only when it is a positive integer', () => {
+    for (const checks of [0, -1, 1.5, Number.NaN]) {
+      expect(explainEvent({ kind: 'demoted', ruleId: null, detail: { checks } }, RULES).text).toContain('on 2 sweep readings');
+    }
+    expect(explainEvent({ kind: 'demoted', ruleId: null, detail: { checks: 3 } }, RULES).text).toContain('on 3 sweep readings');
+  });
   it('explains a star becoming a planet', () => {
     expect(explainEvent({ kind: 'star_to_planet', ruleId: null, detail: {} }, RULES).text).toBe('Its first memecoin was recorded, so this stock became a planet.');
   });
@@ -128,5 +142,23 @@ describe('explainHeat', () => {
     expect(r.ratio).toBe(1);
     expect(r.surging).toBe(false);
     expect(r.text).toContain('not known yet');
+  });
+  it('uses the same formula as planet heat, including input cleaning', () => {
+    for (const volume24hUsd of [Number.NaN, -500, 12345]) {
+      const r = explainHeat({ volume24hUsd, launches24h: 2, usualActivityUsd: 100, daysRecorded: 7 }, RULES);
+      const h = heat(activity(volume24hUsd, 2), 100);
+      expect(r.ratio).toBe(h.ratio);
+      expect(r.surging).toBe(h.surging);
+    }
+  });
+  it('follows the given rules for the surge verdict', () => {
+    const p = { volume24hUsd: 40000, launches24h: 0, usualActivityUsd: 20000, daysRecorded: 7 };
+    expect(explainHeat(p, RULES).surging).toBe(false);
+    expect(explainHeat(p, buildRules({ surgeRatio: 1.5 })).surging).toBe(true);
+  });
+  it('says when the ratio is capped', () => {
+    const r = explainHeat({ volume24hUsd: 9e9, launches24h: 0, usualActivityUsd: 0, daysRecorded: 7 }, RULES);
+    expect(r.text).toContain('cap of 20 times');
+    expect(explainHeat({ volume24hUsd: 100, launches24h: 0, usualActivityUsd: 0, daysRecorded: 7 }, RULES).text).not.toContain('cap');
   });
 });

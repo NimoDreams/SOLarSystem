@@ -50,4 +50,15 @@ describe('cleanText', () => {
     expect(cleanText('x'.repeat(100000))!.length).toBe(80);
     expect(cleanText('x'.repeat(100000), 5)).toBe('xxxxx');
   });
+  it('removes blank-rendering fillers and format controls', () => {
+    const all = [0x34f, 0x115f, 0x1160, 0x2800, 0x3164, 0xffa0, 0x206a, 0x206f, 0x1d173, 0x1d17a];
+    for (const c of all) expect(cleanText('a' + cp(c) + 'b')).toBe('ab');
+  });
+  it('gives null for a name made only of Hangul fillers', () => {
+    expect(cleanText(cp(0x3164) + cp(0x115f) + cp(0x1160) + cp(0xffa0))).toBeNull();
+  });
+  it('keeps an emoji with its variation selector', () => {
+    const s = cp(0x2764) + cp(0xfe0f);
+    expect(cleanText(s)).toBe(s);
+  });
 });

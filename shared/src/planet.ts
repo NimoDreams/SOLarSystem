@@ -1,5 +1,5 @@
 import { clean } from './clean.js';
-import { RULES } from './rules.js';
+import { RULES, type Rule, type RuleId } from './rules.js';
 
 // Formula constants (not rules): how much each input contributes to a planet's weight.
 const LIQUIDITY_WEIGHT = 0.4;
@@ -14,19 +14,23 @@ export function weight(p: { liquidityUsd: number; avgDailyVolume7dUsd: number; c
 }
 
 /** Recent activity in USD terms: 24h volume plus a fixed value per new launch. */
-export function activity(volume24hUsd: number, launches24h: number): number {
-  return clean(volume24hUsd) + clean(launches24h) * RULES.heatLaunchUsd.value;
+export function activity(volume24hUsd: number, launches24h: number, rules: Record<RuleId, Rule> = RULES): number {
+  return clean(volume24hUsd) + clean(launches24h) * rules.heatLaunchUsd.value;
 }
 
 /** Heat of a planet: activity against its own norm, with a cushion so tiny bases do not explode. */
-export function heat(activityNow: number, norm: number): { heat: number; ratio: number; surging: boolean } {
+export function heat(
+  activityNow: number,
+  norm: number,
+  rules: Record<RuleId, Rule> = RULES,
+): { heat: number; ratio: number; surging: boolean } {
   const a = clean(activityNow);
-  const cushion = RULES.heatCushionUsd.value;
-  const ratio = Math.min(RULES.heatRatioCap.value, (a + cushion) / (clean(norm) + cushion));
+  const cushion = rules.heatCushionUsd.value;
+  const ratio = Math.min(rules.heatRatioCap.value, (a + cushion) / (clean(norm) + cushion));
   return {
     heat: Math.log10(1 + a) * ratio,
     ratio,
-    surging: ratio >= RULES.surgeRatio.value && a >= RULES.surgeActivityUsd.value,
+    surging: ratio >= rules.surgeRatio.value && a >= rules.surgeActivityUsd.value,
   };
 }
 
