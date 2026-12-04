@@ -7,7 +7,7 @@ Items marked **(call)** were decided by the design author, not by the owner. The
 
 ## Changes since approval (plan 1, 3 Dec 2026)
 
-No owner decision changed. These record how plan 1 implemented the design and what building it taught.
+These record how plan 1 implemented the design and what building it taught. Two owner decisions changed afterwards, on 4 Dec 2026: the moon bars and wait, and the issuer rings (the two bullets that name the owner).
 
 - **Moon demotion is "low since", not "two consecutive active sweeps"** (5). Counting sweeps let one stale reading count twice; the rule now needs a fresh reading at least 24 hours after the first low one (20 minutes when first built; see the 4 Dec change below).
 - **New rule `moonDemoteMinGapSec` (24 hours; 20 minutes when first built)** in `shared/src/rules.ts` (5, 6a). It is what makes the second reading a real second look.
@@ -109,8 +109,8 @@ These definitions are the product. Thresholds live in one config file.
 | Dust | Not a moon, and 24h volume < $1 |
 | Faded | Dust whose `last_active_at` is more than 30 days ago |
 
-- To stop flicker, a moon is demoted only on two separate readings under $25,000 **(call)**. As built, the rule is "low since": the first time a sweep (active or full) sees its liquidity under $25,000, the time is noted; it is demoted when a fresh reading of its deepest pool, taken at least 24 hours after that (`moonDemoteMinGapSec`), is still under $25,000. A reading of $25,000 or more in between resets the clock, which starts again at the next drop. Partial calls (new launches, most active) never count as a reading. Between $25,000 and $50,000 a moon stays a moon.
-- Two known limits, accepted as rare: the confirming reading is of the memecoin's deepest pool at that moment, which can be a different pool from the one that dropped; and when a stand-in memecoin is joined to its company, its low-since clock carries over even if the joined pool was above $25,000 in between. A third follows from the 24-hour wait: the confirming reading comes from a sweep, so a moon whose deepest pool has stopped trading is read only by the full sweep and can take up to about 12 hours beyond the 24 to be demoted.
+- To stop flicker, a moon is demoted only on two separate readings under $25,000 **(call)**. As built, the rule is "low since": the first time a sweep (active or full) sees its liquidity under $25,000, the time is noted; it is demoted when a fresh reading of its deepest pool, taken at least 24 hours after that (`moonDemoteMinGapSec`), is still under $25,000. A reading of $25,000 or more in between resets the clock, which starts again at the next drop. Partial calls (new launches, most active) never start the clock or demote by themselves, though a liquidity value they read can serve as the fresh reading when the next sweep looks at that memecoin. Between $25,000 and $50,000 a moon stays a moon.
+- Two known limits, accepted as rare: the confirming reading is of the memecoin's deepest pool at that moment, which can be a different pool from the one that dropped; and when a stand-in memecoin is joined to its company, its low-since clock carries over even if the joined pool was above $25,000 in between. A third follows from the 24-hour wait: the confirming reading comes from a sweep, so a moon whose deepest pool has stopped trading is read only by the full sweep, so both noticing the drop and confirming it can wait one full-sweep interval (12 hours today, longer if the universe grows).
 - Faded memecoins are not drawn in the scene. They stay in the tables forever. A faded memecoin that trades again returns to the belt.
 
 **Planet.** A company with at least one memecoin ever recorded. It stays a planet even if all its memecoins have faded **(call)**.
@@ -207,8 +207,8 @@ Scope of transparency: anything that shapes what a user sees or how they should 
 
 **In context, everywhere.**
 - Every tier badge can be opened to show why this token has that tier, with its own numbers: "Moon: liquidity $61,200, at or above the $50,000 bar since 2 Dec 14:00 UTC."
-- Every event carries its reason and the values at the time: "Demoted to asteroid: liquidity under $25,000 on two checks 24 hours apart ($23,400, then $21,900)." This is stored in the `events` table when the event happens, not worked out later.
-- A demotion that is pending says so: "Liquidity has been under $25,000 since 3 Dec 09:00 UTC; will be demoted if still under 24 hours after that."
+- Every event carries its reason and the values at the time: "Demoted to asteroid: liquidity under $25,000 on two checks at least 24 hours apart ($23,400, then $21,900)." This is stored in the `events` table when the event happens, not worked out later.
+- A demotion that is pending says so: "Liquidity has been under $25,000 since 3 Dec 09:00 UTC; will be demoted if a fresh reading at least 24 hours after that is still under."
 - Every number shows its source and its age on hover or tap.
 - A value CoinGecko did not supply is shown as "not available", never as zero or a guess.
 - Reconstructed history, the sample snapshot, "launches only" replay periods and all-chains figures are each labelled where they appear.

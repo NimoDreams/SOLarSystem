@@ -29,7 +29,7 @@ export interface Rule {
 const usd = (n: number): string => `$${n.toLocaleString('en-US')}`;
 
 /** A length of time in plain words: whole hours when it is one, minutes otherwise. */
-const span = (sec: number): string => {
+export const span = (sec: number): string => {
   const hours = sec >= 3600 && sec % 3600 === 0;
   const n = hours ? sec / 3600 : sec / 60;
   return `${n} ${hours ? 'hour' : 'minute'}${n === 1 ? '' : 's'}`;

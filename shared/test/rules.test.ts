@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RULES } from '../src/rules.js';
+import { span, RULES } from '../src/rules.js';
 
 describe('RULES', () => {
   it('gives every rule a statement and a reason', () => {
@@ -32,10 +32,10 @@ describe('RULES', () => {
   });
   it('the three demotion rules state the low-since behaviour with numbers built from the values', () => {
     const bar = `$${RULES.moonDemoteLiquidityUsd.value.toLocaleString('en-US')}`;
-    const minutes = `${RULES.moonDemoteMinGapSec.value / 3600} hours`;
+    const wait = `${RULES.moonDemoteMinGapSec.value / 3600} hours`;
     for (const id of ['moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'] as const) {
       expect(RULES[id].statement).toContain(bar);
-      expect(RULES[id].statement).toContain(minutes);
+      expect(RULES[id].statement).toContain(wait);
       expect(RULES[id].statement).toMatch(/first dropped/);
       expect(RULES[id].statement).toMatch(/fresh reading/);
     }
@@ -44,5 +44,12 @@ describe('RULES', () => {
   it('statements quote the current value', () => {
     expect(RULES.moonLiquidityUsd.statement).toContain('$50,000');
     expect(RULES.fadeAfterDays.statement).toContain('30 days');
+  });
+  it('span states whole hours as hours and anything else as minutes', () => {
+    expect(span(86400)).toBe('24 hours');
+    expect(span(3600)).toBe('1 hour');
+    expect(span(1200)).toBe('20 minutes');
+    expect(span(5400)).toBe('90 minutes');
+    expect(span(60)).toBe('1 minute');
   });
 });

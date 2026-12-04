@@ -139,7 +139,7 @@ The agents' own 20-minute live run showed the figures below. Yours will be simil
 | Line | After 20 minutes, about |
 |---|---|
 | Pools | 6,800 |
-| Memecoins by tier | moon 20 to 25 (estimated: that run predates the $50,000 moon bar), asteroid 1,700, dust 4,100, faded 800 |
+| Memecoins by tier | moon about 20 (an estimate: that run predates the $50,000 moon bar), asteroid 1,700, dust 4,100, faded 800 |
 | Companies with Solana token | 1,117 |
 | Planets | 45 |
 | API calls today | 2,400 (the first 8 minutes are the one-time company list) |
