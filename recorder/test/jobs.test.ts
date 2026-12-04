@@ -87,9 +87,9 @@ describe('buildJobs', () => {
   it('declares the intervals', () => {
     const jobs = buildJobs(fake(() => []).cg, db, o);
     expect(Object.fromEntries(jobs.map((j) => [j.name, typeof j.everySec === 'function' ? j.everySec() : j.everySec]))).toEqual({
-      newLaunches: 60, mostActive: 60, activeSweep: 1800, fullSweep: 43200, stockMarkets: 900, companyList: 86400, stockTokensPlanets: 900, stockTokensStars: 21600,
+      newLaunches: 60, mostActive: 60, activeSweep: 1800, fullSweep: 43200, stockMarkets: 900, companyList: 86400, stockTokensPlanets: 900, stockTokensStars: 21600, tokenDetails: 600,
     });
-    expect(jobs.map((j) => j.name)).toHaveLength(8);
+    expect(jobs.map((j) => j.name)).toHaveLength(9);
   });
 
   it('the stock token jobs read the planets\' and the stars\' mints, and stop when aborted', async () => {
@@ -107,6 +107,23 @@ describe('buildJobs', () => {
     ac.abort();
     await expect(job(jobs, 'stockTokensStars').run(T, ac.signal)).rejects.toThrow(AbortedError);
     expect(paths).toHaveLength(2);
+  });
+
+  it('the token details job reads one token and one pool, and stops when aborted', async () => {
+    const m = 'Mm'.padEnd(40, 'k');
+    const p = 'Pp'.padEnd(40, 'k');
+    db.prepare("insert into memecoins (mint, company_id, tier, tier_since) values (?, 'c', 'asteroid', 1)").run(m);
+    db.prepare('insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at) values (?, ?, ?, 1, 1)').run(p, m, 'unlisted-quote');
+    db.prepare("update memecoins set company_id = 'unlisted:unlisted-quote'").run();
+    const paths: string[] = [];
+    const cg: CgClient = { async get(path) { paths.push(path); return path.endsWith('/info') ? { data: { attributes: {} } } : { data: [] }; } };
+    const jobs = buildJobs(cg, db, o);
+    await job(jobs, 'tokenDetails').run(T);
+    expect(paths).toEqual([`/onchain/networks/solana/tokens/${m}/info`, `/onchain/networks/solana/pools/multi/${p}`]);
+    expect(db.prepare('select count(*) as n from token_details').get()).toEqual({ n: 1 });
+    const ac = new AbortController();
+    ac.abort();
+    await expect(job(jobs, 'tokenDetails').run(T + 1, ac.signal)).rejects.toThrow(AbortedError);
   });
 
   it('newLaunches fetches page 2 only when all 20 rows on page 1 were unknown pools', async () => {

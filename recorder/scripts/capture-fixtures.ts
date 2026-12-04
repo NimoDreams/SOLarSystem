@@ -1,6 +1,6 @@
 // Captures real CoinGecko responses as test fixtures, only the ones named on the command line.
-// Usage: tsx scripts/capture-fixtures.ts <name>...   (names: megafilter, rwas, tokens-multi)
-// Each name costs a few read-only GET calls: megafilter 2, rwas 3, tokens-multi 1.
+// Usage: tsx scripts/capture-fixtures.ts <name>...   (names: megafilter, rwas, tokens-multi, token-info, pools-multi)
+// Each name costs a few read-only GET calls: megafilter 2, rwas 3, tokens-multi 1, token-info 1, pools-multi 1.
 // The key comes only from loadApiKey(); this script prints file names and sizes, nothing else.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -10,7 +10,7 @@ import { createCgClient, type CgClient } from '../src/cg.js';
 import { loadApiKey } from '../src/env.js';
 import { createGovernor } from '../src/governor.js';
 
-const FIXTURES = ['megafilter', 'rwas', 'tokens-multi'] as const;
+const FIXTURES = ['megafilter', 'rwas', 'tokens-multi', 'token-info', 'pools-multi'] as const;
 type Fixture = (typeof FIXTURES)[number];
 const wanted = process.argv.slice(2);
 if (wanted.length === 0 || !wanted.every((w): w is Fixture => (FIXTURES as readonly string[]).includes(w))) {
@@ -75,8 +75,44 @@ async function captureTokensMulti(): Promise<void> {
   save('tokens-multi.json', await cg.get(`/onchain/networks/solana/tokens/multi/${mints.join(',')}`, { include: 'top_pools' }));
 }
 
+interface VolumeRow {
+  attributes?: { address?: string };
+  relationships?: { base_token?: { data?: { id?: string } }; quote_token?: { data?: { id?: string } } };
+}
+const readVolumeFixture = (): VolumeRow[] => (JSON.parse(readFileSync(resolve(outDir, 'megafilter-volume.json'), 'utf8')) as { data: VolumeRow[] }).data;
+
+/** Drops what the recorder never reads and what carries text or links from the token's own team. */
+const DROPPED_KEYS = new Set(['description', 'websites', 'image_url', 'image', 'banner_image_url', 'developer_address']);
+function stripInfo(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(stripInfo);
+  if (v === null || typeof v !== 'object') return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (DROPPED_KEYS.has(k) || k.endsWith('_url') || k.endsWith('_handle')) continue;
+    out[k] = stripInfo(val);
+  }
+  return out;
+}
+
+/** One memecoin's info: the first base token of the volume fixture that is not also a quote token (a stock token). */
+async function captureTokenInfo(): Promise<void> {
+  const rows = readVolumeFixture();
+  const quotes = new Set(rows.map((d) => d.relationships?.quote_token?.data?.id));
+  const base = rows.map((d) => d.relationships?.base_token?.data?.id).find((id): id is string => typeof id === 'string' && !quotes.has(id));
+  if (!base) throw new Error('no memecoin base token in the volume fixture');
+  save('token-info.json', stripInfo(await cg.get(`/onchain/networks/solana/tokens/${base.replace(/^solana_/, '')}/info`)));
+}
+
+/** Five pool addresses from the volume fixture. */
+async function capturePoolsMulti(): Promise<void> {
+  const addresses = readVolumeFixture().map((d) => d.attributes?.address).filter((a): a is string => typeof a === 'string').slice(0, 5);
+  save('pools-multi.json', await cg.get(`/onchain/networks/solana/pools/multi/${addresses.join(',')}`));
+}
+
 for (const name of wanted as Fixture[]) {
   if (name === 'megafilter') await captureMegafilter();
   else if (name === 'rwas') await captureRwas();
-  else await captureTokensMulti();
+  else if (name === 'tokens-multi') await captureTokensMulti();
+  else if (name === 'token-info') await captureTokenInfo();
+  else await capturePoolsMulti();
 }

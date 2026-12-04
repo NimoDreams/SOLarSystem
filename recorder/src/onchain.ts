@@ -1,4 +1,5 @@
-import type { CgClient } from './cg.js';
+import { AbortedError } from './aborted.js';
+import { AccessEndedError, type CgClient } from './cg.js';
 import { SOLANA_MINT } from './rwa.js';
 
 /** Mints one multi-token call may carry; the endpoint was measured with 30, 31 and 50. */
@@ -82,4 +83,93 @@ export async function fetchTokensMulti(cg: CgClient, mints: string[]): Promise<S
   if (mints.length === 0 || mints.length > TOKENS_PER_CALL) throw new Error(`fetchTokensMulti takes 1 to ${TOKENS_PER_CALL} mints, got ${mints.length}`);
   if (!mints.every((m) => SOLANA_MINT.test(m))) throw new Error('fetchTokensMulti: a mint is not a Solana address');
   return parseTokensMulti(await cg.get(`/onchain/networks/solana/tokens/multi/${mints.join(',')}`, { include: 'top_pools' }));
+}
+
+/** Addresses one multi-pool call may carry; the endpoint was measured with 30 and 40. */
+export const POOLS_PER_CALL = 40;
+
+export interface TokenInfo {
+  holders: number | null;
+  /** Share of supply held by the ten largest holders, 0 to 100. */
+  top10Pct: number | null;
+  /** True when the mint authority still exists, false when it is gone, null when unknown. */
+  mintAuthority: boolean | null;
+  freezeAuthority: boolean | null;
+}
+
+const yesNo = (v: unknown): boolean | null => (v === 'yes' ? true : v === 'no' ? false : null);
+const percent = (v: unknown): number | null => {
+  const n = num(v);
+  return n !== null && n >= 0 && n <= 100 ? n : null;
+};
+
+/** Null when the body has no attributes object; otherwise every field that cannot be read is null. */
+export function parseTokenInfo(json: unknown): TokenInfo | null {
+  try {
+    if (!isObj(json) || !isObj(json.data) || !isObj(json.data.attributes)) return null;
+    const a = json.data.attributes;
+    const holders = isObj(a.holders) ? a.holders : {};
+    const count = holders.count;
+    const dist = isObj(holders.distribution_percentage) ? holders.distribution_percentage : {};
+    return {
+      holders: typeof count === 'number' && Number.isInteger(count) && count >= 0 ? count : null,
+      top10Pct: percent(dist.top_10),
+      mintAuthority: yesNo(a.mint_authority),
+      freezeAuthority: yesNo(a.freeze_authority),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The client's message for a status it did not retry and does not treat as a refusal (` failed: HTTP 4xx`). The
+ * retried form (` failed after N retries: HTTP 429`) never matches, and a rate limit is never "no usable info".
+ */
+const isClientError = (e: unknown): boolean =>
+  e instanceof Error && !(e instanceof AccessEndedError) && !(e instanceof AbortedError) && /^GET \S+ failed: HTTP 4\d\d$/.test(e.message) && !e.message.endsWith('HTTP 429');
+
+/** One token's info. A 404 or a body with no attributes is "no usable info" (null); every other failure propagates. */
+export async function fetchTokenInfo(cg: CgClient, mint: string): Promise<TokenInfo | null> {
+  if (!SOLANA_MINT.test(mint)) throw new Error('fetchTokenInfo: a mint is not a Solana address');
+  try {
+    return parseTokenInfo(await cg.get(`/onchain/networks/solana/tokens/${mint}/info`));
+  } catch (e) {
+    if (isClientError(e)) return null;
+    throw e;
+  }
+}
+
+export interface PoolLock {
+  address: string;
+  lockedLiquidityPct: number | null;
+}
+
+export function parsePoolsMulti(json: unknown): PoolLock[] {
+  try {
+    if (!isObj(json) || !Array.isArray(json.data)) return [];
+    const seen = new Set<string>();
+    const out: PoolLock[] = [];
+    for (const item of json.data) {
+      try {
+        if (!isObj(item) || !isObj(item.attributes)) continue;
+        const address = item.attributes.address;
+        if (typeof address !== 'string' || !SOLANA_MINT.test(address) || seen.has(address)) continue;
+        seen.add(address);
+        out.push({ address, lockedLiquidityPct: percent(item.attributes.locked_liquidity_percentage) });
+      } catch {
+        // a malformed pool is skipped, never fatal
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** One call for at most POOLS_PER_CALL pool addresses; each is checked against the base58 pattern before it enters the path. */
+export async function fetchPoolsMulti(cg: CgClient, addresses: string[]): Promise<PoolLock[]> {
+  if (addresses.length === 0 || addresses.length > POOLS_PER_CALL) throw new Error(`fetchPoolsMulti takes 1 to ${POOLS_PER_CALL} addresses, got ${addresses.length}`);
+  if (!addresses.every((a) => SOLANA_MINT.test(a))) throw new Error('fetchPoolsMulti: an address is not a Solana address');
+  return parsePoolsMulti(await cg.get(`/onchain/networks/solana/pools/multi/${addresses.join(',')}`));
 }
