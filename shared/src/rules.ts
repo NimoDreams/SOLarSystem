@@ -35,7 +35,7 @@ export const span = (sec: number): string => {
   return `${n} ${hours ? 'hour' : 'minute'}${n === 1 ? '' : 's'}`;
 };
 
-const V = {
+export const RULE_VALUES: Readonly<Record<RuleId, number>> = {
   moonLiquidityUsd: 50000,
   moonDemoteLiquidityUsd: 25000,
   moonDemoteChecks: 2,
@@ -48,97 +48,107 @@ const V = {
   surgeRatio: 3,
   surgeActivityUsd: 25000,
   normDays: 7,
-} as const;
-
-export const RULES: Record<RuleId, Rule> = {
-  moonLiquidityUsd: {
-    id: 'moonLiquidityUsd',
-    value: V.moonLiquidityUsd,
-    unit: 'usd',
-    statement: `A memecoin is a moon when the liquidity of its deepest pool against the company's token is at least ${usd(V.moonLiquidityUsd)}.`,
-    reason:
-      'Liquidity decides a moon, not market cap, because market cap is missing on almost all pools and fully diluted value is misleading.',
-  },
-  moonDemoteLiquidityUsd: {
-    id: 'moonDemoteLiquidityUsd',
-    value: V.moonDemoteLiquidityUsd,
-    unit: 'usd',
-    statement: `A moon is demoted when its liquidity has been seen under ${usd(V.moonDemoteLiquidityUsd)} and a fresh reading at least ${span(V.moonDemoteMinGapSec)} after it first dropped still shows it under ${usd(V.moonDemoteLiquidityUsd)}.`,
-    reason:
-      'Moons are meant to be the main memecoins of a company, so the title is hard to lose: the demotion bar is well below the promotion bar, and a token hovering near either line does not flip between moon and asteroid.',
-  },
-  moonDemoteChecks: {
-    id: 'moonDemoteChecks',
-    value: V.moonDemoteChecks,
-    unit: 'checks',
-    statement: `A moon is demoted after ${V.moonDemoteChecks} readings under ${usd(V.moonDemoteLiquidityUsd)}: the one where its liquidity first dropped under it, and a fresh reading at least ${span(V.moonDemoteMinGapSec)} later that still shows it under.`,
-    reason: 'Waiting for more than one low reading stops a single bad reading from making a moon flicker in and out.',
-  },
-  moonDemoteMinGapSec: {
-    id: 'moonDemoteMinGapSec',
-    value: V.moonDemoteMinGapSec,
-    unit: 'seconds',
-    statement: `A moon is only demoted by a fresh reading at least ${span(V.moonDemoteMinGapSec)} after its liquidity first dropped under ${usd(V.moonDemoteLiquidityUsd)}; if it recovers in between, the clock starts again at the next drop.`,
-    reason: `A brief dip in liquidity should not demote a moon, and a moon should lose the title only after staying low for ${span(V.moonDemoteMinGapSec)}.`,
-  },
-  activeVolumeUsd: {
-    id: 'activeVolumeUsd',
-    value: V.activeVolumeUsd,
-    unit: 'usd',
-    statement: `A memecoin that is not a moon is an asteroid when its 24 hour volume is at least ${usd(V.activeVolumeUsd)}, and dust otherwise.`,
-    reason:
-      'A dollar of volume is the smallest sign that anyone traded the token in the last day, so it separates live tokens from dead ones.',
-  },
-  fadeAfterDays: {
-    id: 'fadeAfterDays',
-    value: V.fadeAfterDays,
-    unit: 'days',
-    statement: `Dust becomes faded when it was last active more than ${V.fadeAfterDays} days ago.`,
-    reason:
-      'Tokens with no trading for a month are unlikely to come back, so they leave the scene but stay in the tables, and they return if they trade again.',
-  },
-  heatLaunchUsd: {
-    id: 'heatLaunchUsd',
-    value: V.heatLaunchUsd,
-    unit: 'usd',
-    statement: `Each memecoin launched in the last 24 hours adds ${usd(V.heatLaunchUsd)} to its planet's activity.`,
-    reason:
-      'New launches show a corner heating up before volume arrives, so they count as activity even while their volume is small.',
-  },
-  heatCushionUsd: {
-    id: 'heatCushionUsd',
-    value: V.heatCushionUsd,
-    unit: 'usd',
-    statement: `A planet's activity and its usual activity each get ${usd(V.heatCushionUsd)} added before they are compared.`,
-    reason: 'Without a cushion, a tiny planet could rank first on a few hundred dollars of volume.',
-  },
-  heatRatioCap: {
-    id: 'heatRatioCap',
-    value: V.heatRatioCap,
-    unit: 'ratio',
-    statement: `A planet's activity ratio is capped at ${V.heatRatioCap} times its usual activity.`,
-    reason: 'The cap keeps one extreme day from drowning out every other planet in the ranking.',
-  },
-  surgeRatio: {
-    id: 'surgeRatio',
-    value: V.surgeRatio,
-    unit: 'ratio',
-    statement: `A planet is surging when its activity is at least ${V.surgeRatio} times its usual activity.`,
-    reason:
-      'A planet that is several times busier than usual is doing something unusual for that planet, whatever its size.',
-  },
-  surgeActivityUsd: {
-    id: 'surgeActivityUsd',
-    value: V.surgeActivityUsd,
-    unit: 'usd',
-    statement: `A planet is only surging when its activity is also at least ${usd(V.surgeActivityUsd)}.`,
-    reason: 'A large ratio on a very small base is noise, so a surge also needs real money moving.',
-  },
-  normDays: {
-    id: 'normDays',
-    value: V.normDays,
-    unit: 'days',
-    statement: `A planet's usual activity is its daily average over the trailing ${V.normDays} days, or over the days recorded if fewer.`,
-    reason: 'A week smooths out single busy or quiet days while still following changes in a planet over time.',
-  },
 };
+
+/** The rules with the given values (any that is not a finite number falls back to the default); statements and reasons print them. */
+export function buildRules(values: Partial<Record<RuleId, number>> = {}): Record<RuleId, Rule> {
+  const V = { ...RULE_VALUES };
+  for (const id of Object.keys(RULE_VALUES) as RuleId[]) {
+    const v = values[id];
+    if (typeof v === 'number' && Number.isFinite(v)) V[id] = v;
+  }
+  return {
+    moonLiquidityUsd: {
+      id: 'moonLiquidityUsd',
+      value: V.moonLiquidityUsd,
+      unit: 'usd',
+      statement: `A memecoin is a moon when the liquidity of its deepest pool against the company's token is at least ${usd(V.moonLiquidityUsd)}.`,
+      reason:
+        'Liquidity decides a moon, not market cap, because market cap is missing on almost all pools and fully diluted value is misleading.',
+    },
+    moonDemoteLiquidityUsd: {
+      id: 'moonDemoteLiquidityUsd',
+      value: V.moonDemoteLiquidityUsd,
+      unit: 'usd',
+      statement: `A moon is demoted when its liquidity has been seen under ${usd(V.moonDemoteLiquidityUsd)} by a full or active sweep and a fresh reading at least ${span(V.moonDemoteMinGapSec)} after it first dropped still shows it under ${usd(V.moonDemoteLiquidityUsd)}.`,
+      reason:
+        'Moons are meant to be the main memecoins of a company, so the title is hard to lose: the demotion bar is well below the promotion bar, and a token hovering near either line does not flip between moon and asteroid.',
+    },
+    moonDemoteChecks: {
+      id: 'moonDemoteChecks',
+      value: V.moonDemoteChecks,
+      unit: 'checks',
+      statement: `A moon is demoted after ${V.moonDemoteChecks} readings under ${usd(V.moonDemoteLiquidityUsd)}: the sweep reading (a full or active sweep) where its liquidity first dropped under it, and a fresh reading at least ${span(V.moonDemoteMinGapSec)} later that still shows it under.`,
+      reason: 'Waiting for more than one low reading stops a single bad reading from making a moon flicker in and out.',
+    },
+    moonDemoteMinGapSec: {
+      id: 'moonDemoteMinGapSec',
+      value: V.moonDemoteMinGapSec,
+      unit: 'seconds',
+      statement: `A moon is only demoted by a fresh reading at least ${span(V.moonDemoteMinGapSec)} after a full or active sweep first saw its liquidity drop, that is when it first dropped under ${usd(V.moonDemoteLiquidityUsd)}; if it recovers in between, the clock starts again at the next drop.`,
+      reason: `A brief dip in liquidity should not demote a moon, and a moon should lose the title only after staying low for ${span(V.moonDemoteMinGapSec)}.`,
+    },
+    activeVolumeUsd: {
+      id: 'activeVolumeUsd',
+      value: V.activeVolumeUsd,
+      unit: 'usd',
+      statement: `A memecoin that is not a moon is an asteroid when its 24 hour volume is at least ${usd(V.activeVolumeUsd)}, and dust otherwise.`,
+      reason:
+        'A dollar of volume is the smallest sign that anyone traded the token in the last day, so it separates live tokens from dead ones.',
+    },
+    fadeAfterDays: {
+      id: 'fadeAfterDays',
+      value: V.fadeAfterDays,
+      unit: 'days',
+      statement: `A memecoin that is not a moon and has under ${usd(V.activeVolumeUsd)} of volume in 24 hours becomes faded when it was last active more than ${V.fadeAfterDays} days ago.`,
+      reason:
+        'Tokens with no trading for a month are unlikely to come back, so they leave the scene but stay in the tables, and they return if they trade again.',
+    },
+    heatLaunchUsd: {
+      id: 'heatLaunchUsd',
+      value: V.heatLaunchUsd,
+      unit: 'usd',
+      statement: `Each memecoin launched in the last 24 hours adds ${usd(V.heatLaunchUsd)} to its planet's activity.`,
+      reason:
+        'New launches show a corner heating up before volume arrives, so they count as activity even while their volume is small.',
+    },
+    heatCushionUsd: {
+      id: 'heatCushionUsd',
+      value: V.heatCushionUsd,
+      unit: 'usd',
+      statement: `A planet's activity and its usual activity each get ${usd(V.heatCushionUsd)} added before they are compared.`,
+      reason: 'Without a cushion, a tiny planet could rank first on a few hundred dollars of volume.',
+    },
+    heatRatioCap: {
+      id: 'heatRatioCap',
+      value: V.heatRatioCap,
+      unit: 'ratio',
+      statement: `A planet's activity ratio is capped at ${V.heatRatioCap} times its usual activity.`,
+      reason: 'The cap keeps one extreme day from drowning out every other planet in the ranking.',
+    },
+    surgeRatio: {
+      id: 'surgeRatio',
+      value: V.surgeRatio,
+      unit: 'ratio',
+      statement: `A planet is surging when its activity plus ${usd(V.heatCushionUsd)} is at least ${V.surgeRatio} times its usual activity plus ${usd(V.heatCushionUsd)}.`,
+      reason:
+        'A planet that is several times busier than usual is doing something unusual for that planet, whatever its size.',
+    },
+    surgeActivityUsd: {
+      id: 'surgeActivityUsd',
+      value: V.surgeActivityUsd,
+      unit: 'usd',
+      statement: `A planet is only surging when its activity is also at least ${usd(V.surgeActivityUsd)}.`,
+      reason: 'A large ratio on a very small base is noise, so a surge also needs real money moving.',
+    },
+    normDays: {
+      id: 'normDays',
+      value: V.normDays,
+      unit: 'days',
+      statement: `A planet's usual activity is its daily average over the trailing ${V.normDays} days, or over the days recorded if fewer.`,
+      reason: 'A week smooths out single busy or quiet days while still following changes in a planet over time.',
+    },
+  };
+}
+
+export const RULES: Record<RuleId, Rule> = buildRules();
