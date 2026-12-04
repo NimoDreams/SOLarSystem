@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RULES } from '../src/rules.js';
+import { span, RULES } from '../src/rules.js';
 
 describe('RULES', () => {
   it('gives every rule a statement and a reason', () => {
@@ -12,10 +12,10 @@ describe('RULES', () => {
     for (const [k, r] of Object.entries(RULES)) expect(r.id).toBe(k);
   });
   it('holds the product values', () => {
-    expect(RULES.moonLiquidityUsd.value).toBe(25000);
-    expect(RULES.moonDemoteLiquidityUsd.value).toBe(20000);
+    expect(RULES.moonLiquidityUsd.value).toBe(50000);
+    expect(RULES.moonDemoteLiquidityUsd.value).toBe(25000);
     expect(RULES.moonDemoteChecks.value).toBe(2);
-    expect(RULES.moonDemoteMinGapSec.value).toBe(1200);
+    expect(RULES.moonDemoteMinGapSec.value).toBe(86400);
     expect(RULES.moonDemoteMinGapSec.unit).toBe('seconds');
     expect(RULES.activeVolumeUsd.value).toBe(1);
     expect(RULES.fadeAfterDays.value).toBe(30);
@@ -26,23 +26,30 @@ describe('RULES', () => {
     expect(RULES.surgeActivityUsd.value).toBe(25000);
     expect(RULES.normDays.value).toBe(7);
   });
-  it('the demotion gap rule derives its minutes from the value', () => {
-    expect(RULES.moonDemoteMinGapSec.statement).toContain('20 minutes');
-    expect(RULES.moonDemoteMinGapSec.reason).toContain('20 minutes');
+  it('the demotion gap rule states its wait in hours, built from the value', () => {
+    expect(RULES.moonDemoteMinGapSec.statement).toContain('24 hours');
+    expect(RULES.moonDemoteMinGapSec.reason).toContain('24 hours');
   });
   it('the three demotion rules state the low-since behaviour with numbers built from the values', () => {
     const bar = `$${RULES.moonDemoteLiquidityUsd.value.toLocaleString('en-US')}`;
-    const minutes = `${RULES.moonDemoteMinGapSec.value / 60} minutes`;
+    const wait = `${RULES.moonDemoteMinGapSec.value / 3600} hours`;
     for (const id of ['moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'] as const) {
       expect(RULES[id].statement).toContain(bar);
-      expect(RULES[id].statement).toContain(minutes);
+      expect(RULES[id].statement).toContain(wait);
       expect(RULES[id].statement).toMatch(/first dropped/);
       expect(RULES[id].statement).toMatch(/fresh reading/);
     }
     expect(RULES.moonDemoteChecks.statement).toContain(`${RULES.moonDemoteChecks.value} readings`);
   });
   it('statements quote the current value', () => {
-    expect(RULES.moonLiquidityUsd.statement).toContain('$25,000');
+    expect(RULES.moonLiquidityUsd.statement).toContain('$50,000');
     expect(RULES.fadeAfterDays.statement).toContain('30 days');
+  });
+  it('span states whole hours as hours and anything else as minutes', () => {
+    expect(span(86400)).toBe('24 hours');
+    expect(span(3600)).toBe('1 hour');
+    expect(span(1200)).toBe('20 minutes');
+    expect(span(5400)).toBe('90 minutes');
+    expect(span(60)).toBe('1 minute');
   });
 });

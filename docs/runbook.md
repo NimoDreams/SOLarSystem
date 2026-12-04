@@ -139,7 +139,7 @@ The agents' own 20-minute live run showed the figures below. Yours will be simil
 | Line | After 20 minutes, about |
 |---|---|
 | Pools | 6,800 |
-| Memecoins by tier | moon 48, asteroid 1,700, dust 4,100, faded 800 |
+| Memecoins by tier | moon about 20 (an estimate: that run predates the $50,000 moon bar), asteroid 1,700, dust 4,100, faded 800 |
 | Companies with Solana token | 1,117 |
 | Planets | 45 |
 | API calls today | 2,400 (the first 8 minutes are the one-time company list) |
@@ -209,7 +209,7 @@ The rule: **change the image id only on purpose**, following section 10. Do not 
 
 ### 5.1 Before you deploy
 
-1. **Pick the version.** `<tag>` is the git tag the agents tell you to deploy (for the first deploy, `recorder-v1`). Check it exists on GitHub and contains the server unit files:
+1. **Pick the version.** `<tag>` is the git tag the agents tell you to deploy (for the first deploy, `recorder-v2`). Check it exists on GitHub and contains the server unit files:
 
    ```
    git ls-remote --tags origin <tag>

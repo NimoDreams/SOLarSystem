@@ -122,7 +122,7 @@ Scene text shrinks more slowly than geometry grows when zooming: divide the font
 
 Drawn as an engraved globe, back to front:
 
-1. **Issuer atmosphere.** For each issuer: a flat disc of the issuer colour at 10% (18% on hover or selection), and a solid ring in the issuer colour, width `max(1.6, r × 0.045)`. First ring at `r + 5`; a second issuer's ring sits outside it at `r + 8 + r × 0.07`. Two issuers therefore read as two bands.
+1. **Issuer atmosphere.** For each issuer: a flat disc of the issuer colour at 10% (18% on hover or selection), and a solid ring in the issuer colour, width `max(1.6, r × 0.045)`. First ring at `r + 5`; a second issuer's ring sits outside it at `r + 8 + r × 0.07`. Two issuers therefore read as two bands. **Three or more issuers (owner's decision, 4 Dec 2026; not mocked):** every issuer gets a ring, and the rings thin to fit. They share the band two rings occupy, from `r + 5` to `r + 8 + r × 0.115`: for `n` issuers the band is cut into `n` rings and `n − 1` gaps of equal width, `band / (2n − 1)`, never thinner than 1 px (the band grows outward if it must). Rings run innermost first in the fixed issuer order of 3.2, so an issuer keeps its place from planet to planet. The most seen on live data is four.
 2. **Body.** Disc in the body colour at 82% over paper.
 3. **Latitude lines.** Lower-half elliptical arcs, ink at 34%, 0.7 px, spaced 0.14 r (0.07 r in the focused view), tilted by 70% of the planet's ring tilt.
 4. **Band lines.** Three heavier arcs in the dark companion colour at 70%, width `max(1, r × 0.05)`, at −0.35 r, +0.15 r and +0.5 r.
