@@ -71,3 +71,19 @@ export function openDb(path: string): Db {
   }
   return db;
 }
+
+/** Opens an existing database for reading only. Throws if the file is missing, or was written by a newer recorder. Never creates or alters anything. */
+export function openDbReadOnly(path: string): Db {
+  const db = new Database(path, { readonly: true, fileMustExist: true });
+  try {
+    const row = db.prepare('SELECT value FROM meta WHERE key = ?').get('schema_version') as { value: string | null } | undefined;
+    const stored = row?.value == null ? NaN : Number(row.value);
+    if (Number.isFinite(stored) && stored > SCHEMA_VERSION) {
+      throw new Error(`database schema ${stored} is newer than this recorder (${SCHEMA_VERSION})`);
+    }
+  } catch (e) {
+    db.close();
+    throw e;
+  }
+  return db;
+}

@@ -3,14 +3,10 @@ import { AccessEndedError } from './cg.js';
 import type { Db } from './db.js';
 import type { Governor, JobName } from './governor.js';
 import type { Job } from './jobs.js';
-import { deleteMeta, getMeta, setMeta } from './meta.js';
+import { ENDED_KEY, JOB_NAMES, REFUSED_KEY, deleteMeta, getMeta, lastKey, setMeta } from './meta.js';
 
-const ORDER: JobName[] = ['newLaunches', 'mostActive', 'stockMarkets', 'activeSweep', 'fullSweep', 'companyList'];
-const ENDED_KEY = 'recording_ended_at';
-const REFUSED_KEY = 'access_refused_since';
+const ORDER: readonly JobName[] = JOB_NAMES;
 const PROBE_KEY = 'access_probe_last';
-/** Start time of the last successful run; failures never touch it. */
-const lastKey = (name: string): string => `job:${name}:last`;
 const failuresKey = (name: string): string => `job:${name}:failures`;
 const retryKey = (name: string): string => `job:${name}:retry_at`;
 /** Set while a job runs; still set at start means the process died mid-job. */
