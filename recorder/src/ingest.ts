@@ -11,7 +11,8 @@ export interface IngestResult {
 }
 
 const DAY = 86400;
-const UNLISTED = 'unlisted:';
+/** A quote mint with no company goes under the stand-in company `UNLISTED + quoteMint`. */
+export const UNLISTED = 'unlisted:';
 /** Relative move in liquidity or volume that earns a new observation row. */
 const OBSERVATION_MOVE = 0.01;
 
