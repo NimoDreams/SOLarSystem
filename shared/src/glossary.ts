@@ -1,8 +1,6 @@
-import { span, type Rule, type RuleId } from './rules.js';
+import { span, usd, type Rule, type RuleId } from './rules.js';
 
 type Rules = Record<RuleId, Rule>;
-
-const usd = (n: number): string => `$${n.toLocaleString('en-US')}`;
 
 export interface GlossaryEntry {
   id: 'planet' | 'star' | 'moon' | 'asteroid' | 'dust' | 'faded' | 'belt' | 'factory' | 'constellation';
@@ -22,7 +20,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     text: (r) =>
       'A planet is a company, one tokenized stock, ETF or commodity with at least one Solana token, that has at least one memecoin ever recorded. ' +
       'It stays a planet even if all its memecoins have faded. ' +
-      `Its activity is its memecoins' 24 hour volume plus ${usd(r.heatLaunchUsd.value)} for each memecoin launched in the last 24 hours. ` +
+      `Its activity is its memecoins' volume over the last day plus ${usd(r.heatLaunchUsd.value)} for each memecoin launched in the last day. ` +
       `Its usual activity is the daily average of that over the trailing ${r.normDays.value} days. ` +
       `Its heat compares the two, each with ${usd(r.heatCushionUsd.value)} added, capped at ${r.heatRatioCap.value} times. ` +
       `A planet is surging when that comparison reaches ${r.surgeRatio.value} times and its activity is at least ${usd(r.surgeActivityUsd.value)}.`,
@@ -51,14 +49,14 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     title: 'Asteroid',
     shownIn: 'tables',
     ruleIds: ['activeVolumeUsd'],
-    text: (r) => `An asteroid is a memecoin that is not a moon and has traded at least ${usd(r.activeVolumeUsd.value)} in the last 24 hours.`,
+    text: (r) => `An asteroid is a memecoin that is not a moon and has traded at least ${usd(r.activeVolumeUsd.value)} in the last day.`,
   },
   {
     id: 'dust',
     title: 'Dust',
     shownIn: 'tables',
     ruleIds: ['activeVolumeUsd'],
-    text: (r) => `Dust is a memecoin that is not a moon and has traded under ${usd(r.activeVolumeUsd.value)} in the last 24 hours.`,
+    text: (r) => `Dust is a memecoin that is not a moon and has traded under ${usd(r.activeVolumeUsd.value)} in the last day.`,
   },
   {
     id: 'faded',
@@ -66,7 +64,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     shownIn: 'tables',
     ruleIds: ['fadeAfterDays', 'activeVolumeUsd'],
     text: (r) =>
-      `A memecoin is faded when it is not a moon, has under ${usd(r.activeVolumeUsd.value)} of volume in 24 hours, and was last active more than ${r.fadeAfterDays.value} days ago. ` +
+      `A memecoin is faded when it is not a moon, has under ${usd(r.activeVolumeUsd.value)} of volume over the last day, and was last active more than ${r.fadeAfterDays.value} days ago. ` +
       'Faded memecoins stay in the tables, and one that trades again returns to its tier.',
   },
   {

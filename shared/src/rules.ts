@@ -26,7 +26,7 @@ export interface Rule {
   reason: string;
 }
 
-const usd = (n: number): string => `$${n.toLocaleString('en-US')}`;
+export const usd = (n: number): string => `$${n.toLocaleString('en-US')}`;
 
 /** A length of time in plain words: whole hours when it is one, minutes otherwise. */
 export const span = (sec: number): string => {
@@ -35,7 +35,7 @@ export const span = (sec: number): string => {
   return `${n} ${hours ? 'hour' : 'minute'}${n === 1 ? '' : 's'}`;
 };
 
-export const RULE_VALUES: Readonly<Record<RuleId, number>> = {
+export const RULE_VALUES: Readonly<Record<RuleId, number>> = Object.freeze({
   moonLiquidityUsd: 50000,
   moonDemoteLiquidityUsd: 25000,
   moonDemoteChecks: 2,
@@ -48,13 +48,13 @@ export const RULE_VALUES: Readonly<Record<RuleId, number>> = {
   surgeRatio: 3,
   surgeActivityUsd: 25000,
   normDays: 7,
-};
+});
 
 /** The rules with the given values (any that is not a finite number falls back to the default); statements and reasons print them. */
 export function buildRules(values: Partial<Record<RuleId, number>> = {}): Record<RuleId, Rule> {
   const V = { ...RULE_VALUES };
   for (const id of Object.keys(RULE_VALUES) as RuleId[]) {
-    const v = values[id];
+    const v = values?.[id];
     if (typeof v === 'number' && Number.isFinite(v)) V[id] = v;
   }
   return {
@@ -85,7 +85,7 @@ export function buildRules(values: Partial<Record<RuleId, number>> = {}): Record
       id: 'moonDemoteMinGapSec',
       value: V.moonDemoteMinGapSec,
       unit: 'seconds',
-      statement: `A moon is only demoted by a fresh reading at least ${span(V.moonDemoteMinGapSec)} after a full or active sweep first saw its liquidity drop, that is when it first dropped under ${usd(V.moonDemoteLiquidityUsd)}; if it recovers in between, the clock starts again at the next drop.`,
+      statement: `A moon is only demoted by a fresh reading at least ${span(V.moonDemoteMinGapSec)} after its liquidity first dropped under ${usd(V.moonDemoteLiquidityUsd)}, as seen by a full or active sweep. If it recovers in between, the clock starts again at the next drop.`,
       reason: `A brief dip in liquidity should not demote a moon, and a moon should lose the title only after staying low for ${span(V.moonDemoteMinGapSec)}.`,
     },
     activeVolumeUsd: {

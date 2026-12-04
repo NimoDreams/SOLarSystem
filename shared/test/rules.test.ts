@@ -65,6 +65,10 @@ describe('buildRules', () => {
     expect(buildRules({ fadeAfterDays: NaN }).fadeAfterDays.value).toBe(30);
     expect(buildRules({ fadeAfterDays: 'x' as unknown as number }).fadeAfterDays.value).toBe(30);
   });
+  it('does not throw on a null or undefined argument', () => {
+    expect(buildRules(null as never)).toEqual(RULES);
+    expect(buildRules(undefined)).toEqual(RULES);
+  });
   it('RULES equals buildRules()', () => {
     expect(RULES).toEqual(buildRules());
   });

@@ -14,21 +14,21 @@ export const SOURCES: readonly Source[] = [
     id: 'new-launches',
     job: 'newLaunches',
     endpoint: '/onchain/pools/megafilter',
-    supplies: 'The newest Solana pools quoted in a company token, newest first: their liquidity, 24 hour volume, price and creation time. Page 2 is read too when page 1 was all new.',
+    supplies: 'The newest Solana pools quoted in a company token, newest first: their liquidity, daily volume, price and creation time. The next page is read too when the first held only new pools.',
     every: ['newLaunchesSec'],
   },
   {
     id: 'most-active',
     job: 'mostActive',
     endpoint: '/onchain/pools/megafilter',
-    supplies: 'The first three pages of those pools sorted by 24 hour volume, so the busiest pools are read every minute.',
+    supplies: 'The top pages of those pools sorted by daily volume, so the busiest pools are always fresh.',
     every: ['mostActiveSec'],
   },
   {
     id: 'active-sweep',
     job: 'activeSweep',
     endpoint: '/onchain/pools/megafilter',
-    supplies: 'Every pool with any 24 hour volume, read volume-first until a page falls under the active bar. It lets the recorder see liquidity drops and pools that went quiet.',
+    supplies: 'Every pool with any daily volume, read volume-first until a page falls under the active bar. It lets the recorder see liquidity drops and pools that went quiet.',
     every: ['activeSweepMinSec'],
   },
   {
@@ -42,21 +42,21 @@ export const SOURCES: readonly Source[] = [
     id: 'stock-markets',
     job: 'stockMarkets',
     endpoint: '/rwas/markets',
-    supplies: "Each tokenized stock's cross-chain price, market cap and 24 hour figures.",
+    supplies: "Each tokenized stock's cross-chain price, market cap and daily figures.",
     every: ['stockMarketsSec'],
   },
   {
     id: 'company-list',
     job: 'companyList',
     endpoint: '/rwas/list',
-    supplies: 'The list of tokenized assets and their ids. Details of one asset (its issuers and Solana mints) come from /rwas/{id}, read only for new or changed ids and in full once a week.',
+    supplies: 'The list of tokenized assets and their ids. Details of one asset (its issuers and Solana mints) come from /rwas/{id}, read for new or changed ids and, now and then, for all of them.',
     every: ['companyListSec', 'companyFullRefreshSec'],
   },
   {
     id: 'stock-tokens-planets',
     job: 'stockTokensPlanets',
     endpoint: '/onchain/networks/solana/tokens/multi/{mints}',
-    supplies: "The Solana price, liquidity and 24 hour volume of the stock tokens of companies that have memecoins, many mints in one call.",
+    supplies: "The Solana price, liquidity and daily volume of the stock tokens of companies that have memecoins, many mints in one call.",
     every: ['stockTokensPlanetsSec'],
   },
   {
@@ -71,7 +71,7 @@ export const SOURCES: readonly Source[] = [
     job: 'tokenDetails',
     endpoint: '/onchain/networks/solana/tokens/{mint}/info',
     supplies:
-      'Holder count, the share held by the top 10 holders, and whether mint and freeze authority are still set, one token a call. Locked liquidity comes from /onchain/networks/solana/pools/multi/{addresses}, many pools in one call. Moons refresh first, then asteroids in turn.',
+      'Holder count, the share held by the largest holders, and whether mint and freeze authority are still set, one token a call. Locked liquidity comes from /onchain/networks/solana/pools/multi/{addresses}, many pools in one call. Moons refresh first, then asteroids in turn.',
     every: ['tokenDetailsRunSec', 'moonDetailsSec', 'asteroidDetailsSec'],
   },
 ];
