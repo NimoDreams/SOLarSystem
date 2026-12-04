@@ -1,0 +1,122 @@
+import { span, usd, type Rule, type RuleId } from './rules.js';
+
+type Rules = Record<RuleId, Rule>;
+
+export interface GlossaryEntry {
+  id: 'planet' | 'star' | 'moon' | 'asteroid' | 'dust' | 'faded' | 'belt' | 'factory' | 'constellation';
+  title: string;
+  text: (rules: Rules) => string;
+  ruleIds: RuleId[];
+  /** Whether the tables (plan 3) or only the sky (plan 4) show it. */
+  shownIn: 'tables' | 'sky';
+}
+
+export const GLOSSARY: readonly GlossaryEntry[] = [
+  {
+    id: 'planet',
+    title: 'Planet',
+    shownIn: 'tables',
+    ruleIds: ['heatLaunchUsd', 'heatCushionUsd', 'heatRatioCap', 'surgeRatio', 'surgeActivityUsd', 'normDays'],
+    text: (r) =>
+      'A planet is a company, one tokenized stock, ETF or commodity with at least one Solana token, that has at least one memecoin ever recorded. ' +
+      'It stays a planet even if all its memecoins have faded. ' +
+      `Its activity is its memecoins' volume over the last day plus ${usd(r.heatLaunchUsd.value)} for each memecoin launched in the last day. ` +
+      `Its usual activity is the daily average of that over the trailing ${r.normDays.value} days. ` +
+      `Its heat compares the two, each with ${usd(r.heatCushionUsd.value)} added, capped at ${r.heatRatioCap.value} times. ` +
+      `A planet is surging when that comparison reaches ${r.surgeRatio.value} times and its activity is at least ${usd(r.surgeActivityUsd.value)}.`,
+  },
+  {
+    id: 'star',
+    title: 'Star',
+    shownIn: 'tables',
+    ruleIds: [],
+    text: () =>
+      'A star is a company with no memecoin recorded. When its first memecoin is recorded it becomes a planet, and that shows in the arrivals feed.',
+  },
+  {
+    id: 'moon',
+    title: 'Moon',
+    shownIn: 'tables',
+    ruleIds: ['moonLiquidityUsd', 'moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'],
+    text: (r) =>
+      `A moon is a memecoin whose deepest pool against the company's token holds at least ${usd(r.moonLiquidityUsd.value)} of liquidity. ` +
+      `A moon is demoted only when a full or active sweep has seen its liquidity under ${usd(r.moonDemoteLiquidityUsd.value)} ` +
+      `and a fresh reading at least ${span(r.moonDemoteMinGapSec.value)} after that still shows it under: ${r.moonDemoteChecks.value} readings in all. ` +
+      `If it recovers in between, the wait starts again. Between ${usd(r.moonDemoteLiquidityUsd.value)} and ${usd(r.moonLiquidityUsd.value)} a moon stays a moon.`,
+  },
+  {
+    id: 'asteroid',
+    title: 'Asteroid',
+    shownIn: 'tables',
+    ruleIds: ['activeVolumeUsd'],
+    text: (r) => `An asteroid is a memecoin that is not a moon and has traded at least ${usd(r.activeVolumeUsd.value)} in the last day.`,
+  },
+  {
+    id: 'dust',
+    title: 'Dust',
+    shownIn: 'tables',
+    ruleIds: ['activeVolumeUsd'],
+    text: (r) => `Dust is a memecoin that is not a moon and has traded under ${usd(r.activeVolumeUsd.value)} in the last day.`,
+  },
+  {
+    id: 'faded',
+    title: 'Faded',
+    shownIn: 'tables',
+    ruleIds: ['fadeAfterDays', 'activeVolumeUsd'],
+    text: (r) =>
+      `A memecoin is faded when it is not a moon, has under ${usd(r.activeVolumeUsd.value)} of volume over the last day, and was last active more than ${r.fadeAfterDays.value} days ago. ` +
+      'Faded memecoins stay in the tables, and one that trades again returns to its tier.',
+  },
+  {
+    id: 'belt',
+    title: 'Asteroid belt',
+    shownIn: 'sky',
+    ruleIds: [],
+    text: () =>
+      "A belt is all of a planet's asteroids and dust. Position is age: new launches enter at the outer edge and drift inward as they age. Brightness is activity. Asteroids are drawn larger than dust.",
+  },
+  {
+    id: 'factory',
+    title: 'Asteroid factory',
+    shownIn: 'sky',
+    ruleIds: [],
+    text: () =>
+      'A factory is a launchpad, drawn as a structure that fires each new memecoin toward its planet. There are five: pump-fun, stonkfun, letsbonk-fun, raydium-launchlab and meteora-dbc. A memecoin from any other origin has no factory and appears at the outer edge of its belt. Factories fire on first launch only.',
+  },
+  {
+    id: 'constellation',
+    title: 'Constellation',
+    shownIn: 'sky',
+    ruleIds: [],
+    text: () =>
+      'A constellation is a hand-made shape of stars, with a name, a short story and the companies that form it. Stars outside any constellation form the background field.',
+  },
+];
+
+/** What the app cannot tell you, stated plainly (design section 6a). */
+export const LIMITS: ReadonlyArray<{ id: string; text: (rules: Rules) => string; shownIn: 'tables' | 'sky' }> = [
+  { id: 'data-age', shownIn: 'tables', text: () => 'The data is up to a minute old, and some of it is older: every figure says how old it is.' },
+  {
+    id: 'details-age',
+    shownIn: 'tables',
+    text: (r) =>
+      `Token details (holders, authorities, locked liquidity) are fetched in turn: moons first, then asteroids, never for dust. A token's details can be hours old, and a token with no details yet says so. A moon is demoted only on readings ${span(r.moonDemoteMinGapSec.value)} apart, so a drop can take that long to show.`,
+  },
+  { id: 'pool-listing', shownIn: 'tables', text: () => "CoinGecko's pool listing may omit pools, so a memecoin can have more liquidity or volume than shown." },
+  {
+    id: 'replay-start',
+    shownIn: 'sky',
+    text: () => "Replay before the recorder's start date shows launches only, reconstructed from pool creation times.",
+  },
+  {
+    id: 'cross-chain',
+    shownIn: 'tables',
+    text: () => "A company's market cap is cross-chain, not Solana-only. Its Solana price, liquidity and volume are shown separately.",
+  },
+  {
+    id: 'unlisted',
+    shownIn: 'tables',
+    text: () => 'A quote token missing from the RWA list is shown as an unlisted company with thinner data until the list maps it.',
+  },
+  { id: 'constellations', shownIn: 'sky', text: () => 'Constellations are hand-made tributes, not data.' },
+];

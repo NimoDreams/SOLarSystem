@@ -1,0 +1,77 @@
+import type { SCHEDULE } from './schedule.js';
+
+/** One recorder job: the CoinGecko endpoint it reads, what that supplies, and which SCHEDULE entries set its pace. */
+export interface Source {
+  id: string;
+  endpoint: string;
+  supplies: string;
+  every: Array<keyof typeof SCHEDULE>;
+  job: string;
+}
+
+export const SOURCES: readonly Source[] = [
+  {
+    id: 'new-launches',
+    job: 'newLaunches',
+    endpoint: '/onchain/pools/megafilter',
+    supplies: 'The newest Solana pools quoted in a company token, newest first: their liquidity, daily volume, price and creation time. The next page is read too when the first held only new pools.',
+    every: ['newLaunchesSec'],
+  },
+  {
+    id: 'most-active',
+    job: 'mostActive',
+    endpoint: '/onchain/pools/megafilter',
+    supplies: 'The top pages of those pools sorted by daily volume, so the busiest pools are always fresh.',
+    every: ['mostActiveSec'],
+  },
+  {
+    id: 'active-sweep',
+    job: 'activeSweep',
+    endpoint: '/onchain/pools/megafilter',
+    supplies: 'Every pool with any daily volume, read volume-first until a page falls under the active bar. It lets the recorder see liquidity drops and pools that went quiet.',
+    every: ['activeSweepMinSec'],
+  },
+  {
+    id: 'full-sweep',
+    job: 'fullSweep',
+    endpoint: '/onchain/pools/megafilter',
+    supplies: 'Every pool, newest first, until the listing is empty. It finds pools the other reads missed and reads the quiet ones.',
+    every: ['fullSweepMinSec'],
+  },
+  {
+    id: 'stock-markets',
+    job: 'stockMarkets',
+    endpoint: '/rwas/markets',
+    supplies: "Each tokenized stock's cross-chain price, market cap and daily figures.",
+    every: ['stockMarketsSec'],
+  },
+  {
+    id: 'company-list',
+    job: 'companyList',
+    endpoint: '/rwas/list',
+    supplies: 'The list of tokenized assets and their ids. Details of one asset (its issuers and Solana mints) come from /rwas/{id}, read for new or changed ids and, now and then, for all of them.',
+    every: ['companyListSec', 'companyFullRefreshSec'],
+  },
+  {
+    id: 'stock-tokens-planets',
+    job: 'stockTokensPlanets',
+    endpoint: '/onchain/networks/solana/tokens/multi/{mints}',
+    supplies: "The Solana price, liquidity and daily volume of the stock tokens of companies that have memecoins, many mints in one call.",
+    every: ['stockTokensPlanetsSec'],
+  },
+  {
+    id: 'stock-tokens-stars',
+    job: 'stockTokensStars',
+    endpoint: '/onchain/networks/solana/tokens/multi/{mints}',
+    supplies: 'The same Solana figures for the stock tokens of companies with no memecoin yet, read less often.',
+    every: ['stockTokensStarsSec'],
+  },
+  {
+    id: 'token-details',
+    job: 'tokenDetails',
+    endpoint: '/onchain/networks/solana/tokens/{mint}/info',
+    supplies:
+      'Holder count, the share held by the largest holders, and whether mint and freeze authority are still set, one token a call. Locked liquidity comes from /onchain/networks/solana/pools/multi/{addresses}, many pools in one call. Moons refresh first, then asteroids in turn.',
+    every: ['tokenDetailsRunSec', 'moonDetailsSec', 'asteroidDetailsSec'],
+  },
+];

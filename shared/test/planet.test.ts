@@ -29,3 +29,15 @@ describe('planet', () => {
     expect([...rankByHeat([{ id: 'a', heat: NaN }, { id: 'b', heat: 5 }, { id: 'c', heat: -3 }, { id: 'd', heat: Infinity }])]).toEqual([['b', 1], ['a', 2], ['c', 3], ['d', 4]]);
   });
 });
+
+describe('planet boundaries', () => {
+  it('surging holds exactly at the boundary', () => {
+    expect(heat(50000, 10000)).toMatchObject({ ratio: 3, surging: true });
+    expect(heat(49999, 10000).surging).toBe(false);
+    expect(heat(25000, 0).surging).toBe(true);
+    expect(heat(24999, 0).surging).toBe(false);
+  });
+  it('rankByHeat keeps the hottest of duplicate ids and leaves no gap', () => {
+    expect([...rankByHeat([{ id: 'a', heat: 1 }, { id: 'b', heat: 2 }, { id: 'a', heat: 3 }])]).toEqual([['a', 1], ['b', 2]]);
+  });
+});

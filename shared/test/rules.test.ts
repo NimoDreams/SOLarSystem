@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { span, RULES } from '../src/rules.js';
+import { span, RULES, buildRules } from '../src/rules.js';
 
 describe('RULES', () => {
   it('gives every rule a statement and a reason', () => {
@@ -51,5 +51,35 @@ describe('RULES', () => {
     expect(span(1200)).toBe('20 minutes');
     expect(span(5400)).toBe('90 minutes');
     expect(span(60)).toBe('1 minute');
+  });
+});
+
+describe('buildRules', () => {
+  it('prints the values it is given', () => {
+    const r = buildRules({ moonLiquidityUsd: 75000 });
+    expect(r.moonLiquidityUsd.value).toBe(75000);
+    expect(r.moonLiquidityUsd.statement).toContain('$75,000');
+    expect(r.moonDemoteLiquidityUsd.statement).toContain('$25,000');
+  });
+  it('ignores values that are not finite numbers', () => {
+    expect(buildRules({ fadeAfterDays: NaN }).fadeAfterDays.value).toBe(30);
+    expect(buildRules({ fadeAfterDays: 'x' as unknown as number }).fadeAfterDays.value).toBe(30);
+  });
+  it('does not throw on a null or undefined argument', () => {
+    expect(buildRules(null as never)).toEqual(RULES);
+    expect(buildRules(undefined)).toEqual(RULES);
+  });
+  it('RULES equals buildRules()', () => {
+    expect(RULES).toEqual(buildRules());
+  });
+  it('the surge rule states the cushioned comparison', () => {
+    expect(RULES.surgeRatio.statement).toContain('$10,000');
+  });
+  it('the fade rule is not limited to dust', () => {
+    expect(RULES.fadeAfterDays.statement).toMatch(/not a moon/);
+  });
+  it('the demotion rules say the readings come from sweeps', () => {
+    for (const id of ['moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'] as const)
+      expect(RULES[id].statement).toMatch(/sweep/);
   });
 });

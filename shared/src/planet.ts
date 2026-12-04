@@ -30,8 +30,14 @@ export function heat(activityNow: number, norm: number): { heat: number; ratio: 
   };
 }
 
-/** 1-based dense rank, 1 = hottest; ties broken by id ascending. */
+/** 1-based dense rank, 1 = hottest; ties broken by id ascending. With duplicate ids the hottest entry is kept. */
 export function rankByHeat(xs: { id: string; heat: number }[]): Map<string, number> {
-  const sorted = [...xs].sort((x, y) => clean(y.heat) - clean(x.heat) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
-  return new Map(sorted.map((x, i) => [x.id, i + 1]));
+  const best = new Map<string, number>();
+  for (const x of xs) {
+    const h = clean(x.heat);
+    const seen = best.get(x.id);
+    if (seen === undefined || h > seen) best.set(x.id, h);
+  }
+  const sorted = [...best].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
+  return new Map(sorted.map(([id], i) => [id, i + 1]));
 }
