@@ -160,12 +160,12 @@ export function buildSystem(s: Snapshot, norms: Map<string, PlanetNorm>): System
   return { version: 1, companies };
 }
 
-/** Company id -> file, planets only, in company id order. */
+/** Company id -> file, planets only, in company id order. A file holds the non-faded memecoins (empty when all have faded). */
 export function buildPlanets(s: Snapshot): Map<string, PlanetFile> {
   const out = new Map<string, PlanetFile>();
   for (const { company, kind, coins } of listed(s)) {
     if (kind !== 'planet') continue;
-    out.set(company.id, { version: 1, companyId: company.id, memecoins: coins.map(memecoinRow) });
+    out.set(company.id, { version: 1, companyId: company.id, memecoins: coins.filter((m) => m.tier !== 'faded').map(memecoinRow) });
   }
   return out;
 }

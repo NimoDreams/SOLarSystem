@@ -137,6 +137,18 @@ describe('determinism', () => {
     expect(planets.get('c1')?.memecoins.map((m) => m.mint)).toEqual(['M0', 'M1']);
   });
 
+  it('a faded coin is absent from the planet file and present in the tables; an all-faded planet keeps an empty file', () => {
+    const s = snap({
+      companies: [co('c1'), co('c2')],
+      memecoins: [coin('M1', 'c1'), coin('MF', 'c1', { tier: 'faded' }), coin('MX', 'c2', { tier: 'faded' })],
+    });
+    const planets = buildPlanets(s);
+    expect(planets.get('c1')?.memecoins.map((m) => m.mint)).toEqual(['M1']);
+    expect(planets.get('c2')).toEqual({ version: 1, companyId: 'c2', memecoins: [] });
+    expect(buildSystem(s, noNorms).companies.map((c) => c.id)).toEqual(['c1', 'c2']);
+    expect(buildTables(s, 1).flatMap((c) => c.rows.map((r) => r.mint))).toEqual(['M1', 'MF', 'MX']);
+  });
+
   it('orders by code unit, not locale', () => {
     const s = snap({ companies: [co('b'), co('B'), co('a')], memecoins: [coin('m', 'a'), coin('M', 'a')] });
     expect(buildSystem(s, noNorms).companies.map((c) => c.id)).toEqual(['B', 'a', 'b']);
@@ -276,15 +288,15 @@ describe('numbers', () => {
 });
 
 describe('size', () => {
-  it('20,000 bodies on 60 planets give a system.json under 2.5 MB and planets files under 1.5 MB each', () => {
+  it('20,000 bodies on 60 planets, with as many faded again, give a system.json under 2.5 MB and planets files under 1.5 MB each', () => {
     const companies: Co[] = [];
     const memecoins: Coin[] = [];
     for (let c = 0; c < 60; c++) {
       const id = `company-${String(c).padStart(2, '0')}`;
       companies.push(co(id));
-      for (let i = 0; i < 334; i++) {
-        memecoins.push(coin(`${'So1'.repeat(14)}${c}x${i}`.slice(0, 44), id, {
-          tier: 'dust', liquidityUsd: 123456.78, volume24hUsd: 98765.4, name: 'N'.repeat(40), symbol: 'S'.repeat(10),
+      for (let i = 0; i < 668; i++) {
+        memecoins.push(coin(`${c}-${i}`.padEnd(44, 'S'), id, {
+          tier: i < 334 ? 'dust' : 'faded', liquidityUsd: 123456.78, volume24hUsd: 98765.4, name: 'N'.repeat(40), symbol: 'S'.repeat(10),
         }));
       }
     }
