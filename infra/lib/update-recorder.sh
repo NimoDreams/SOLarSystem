@@ -34,7 +34,10 @@ CORE_FILES=(infra/lib/recorder-start.sh infra/lib/backup.sh infra/lib/update-rec
   infra/lib/solarsystem-status.sh infra/lib/systemd/solarsystem-recorder.service
   infra/lib/systemd/solarsystem-backup.service infra/lib/systemd/solarsystem-backup.timer)
 PUBLISHER_FILES=(infra/lib/publisher-start.sh infra/lib/systemd/solarsystem-publisher.service)
-SCRIPTS=("${CORE_FILES[@]}" "${PUBLISHER_FILES[@]}")
+# Log shipping files: carried by releases from this one on. Shipping is optional, so an older release
+# without them can still be rolled back to; it then leaves shipping as it is (see ship_logs).
+LOGSHIP_FILES=(infra/lib/systemd/solarsystem-logship.service infra/lib/logrotate-solarsystem.conf infra/lib/cloudwatch-agent.json)
+SCRIPTS=("${CORE_FILES[@]}" "${PUBLISHER_FILES[@]}" "${LOGSHIP_FILES[@]}")
 
 die() { echo "solarsystem-update: $*" >&2; exit 1; }
 
@@ -84,10 +87,16 @@ has_publisher() {
   [ -f "$1/recorder/dist/publish.js" ] && [ ! -L "$1/recorder/dist/publish.js" ]
 }
 
+has_logship() {
+  [ -f "$1/infra/lib/systemd/solarsystem-logship.service" ] && [ ! -L "$1/infra/lib/systemd/solarsystem-logship.service" ]
+}
+
 # A release with a publisher must carry its start script and unit, or it would crash-loop.
+# A release with the log shipper unit must carry the rest of the log shipping files.
 check_release() {
   check_files "$1" "${CORE_FILES[@]}" recorder/dist/main.js
   if has_publisher "$1"; then check_files "$1" "${PUBLISHER_FILES[@]}"; fi
+  if has_logship "$1"; then check_files "$1" "${LOGSHIP_FILES[@]}"; fi
 }
 
 # Fails unless directory $2 holds exactly the files of $1, byte for byte, with no links.
@@ -116,6 +125,34 @@ install_units() {
   fi
   install -m 755 "$src"/infra/lib/solarsystem-status.sh /usr/local/bin/solarsystem-status
   systemctl daemon-reload
+}
+
+warn_logs() { echo "warning: log shipping: $* (the recorder and publisher are unaffected)" >&2; }
+
+# Ships the services' journal lines to CloudWatch: the agent package, the three files, the shipper unit
+# and the agent's config. Optional: it runs after the recorder and publisher are started, and no
+# step can fail the update; each failure is one warning and the rest is skipped. Every step is safe to
+# repeat. A release without the files (an older rollback target) changes nothing here: shipping
+# stays as it is, because it only follows the journal and does not depend on the release.
+ship_logs() {
+  local src="$1"
+  has_logship "$src" || { echo "this release has no log shipping files; log shipping is left as it is"; return 0; }
+  if ! rpm -q amazon-cloudwatch-agent >/dev/null 2>&1; then
+    dnf install -y amazon-cloudwatch-agent >/dev/null || { warn_logs "could not install amazon-cloudwatch-agent; run the update again later"; return 0; }
+  fi
+  if ! rpm -q logrotate >/dev/null 2>&1; then
+    dnf install -y logrotate >/dev/null || warn_logs "could not install logrotate; the log file will not be rotated"
+  fi
+  install -d -m 755 /var/log/solarsystem /etc/logrotate.d || { warn_logs "could not create /var/log/solarsystem"; return 0; }
+  install -m 644 "$src"/infra/lib/logrotate-solarsystem.conf /etc/logrotate.d/solarsystem || { warn_logs "could not install the logrotate config"; return 0; }
+  install -m 644 "$src"/infra/lib/cloudwatch-agent.json /etc/solarsystem/cloudwatch-agent.json || { warn_logs "could not install the agent config"; return 0; }
+  install -m 644 "$src"/infra/lib/systemd/solarsystem-logship.service /etc/systemd/system/ || { warn_logs "could not install the shipper unit"; return 0; }
+  systemctl daemon-reload || { warn_logs "daemon-reload failed"; return 0; }
+  systemctl enable solarsystem-logship.service || { warn_logs "could not enable solarsystem-logship"; return 0; }
+  systemctl restart solarsystem-logship.service || { warn_logs "could not start solarsystem-logship"; return 0; }
+  # Loads the config and (re)starts the agent service.
+  amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:/etc/solarsystem/cloudwatch-agent.json -s >/dev/null || { warn_logs "the agent did not load its config"; return 0; }
+  echo "log shipping: /solarsystem/recorder"
 }
 
 rollback_hint() {
@@ -147,6 +184,7 @@ switch_to() {
   else
     systemctl disable solarsystem-publisher.service || true
   fi
+  ship_logs "$src" || true
   echo "active release: $target"
   rollback_hint "$target"
 }

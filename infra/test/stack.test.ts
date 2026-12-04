@@ -206,9 +206,12 @@ describe('iam', () => {
     t.resourceCountIs('AWS::IAM::Policy', 1);
     expect(JSON.stringify(t.toJSON())).not.toContain('AmazonSSMManagedInstanceCore');
   });
-  it('allows exactly the agent actions, ssm:GetParameter, kms:Decrypt, s3:PutObject and cloudwatch:PutMetricData', () => {
+  it('allows exactly the agent actions, ssm:GetParameter, kms:Decrypt, s3:PutObject, cloudwatch:PutMetricData and the three log actions', () => {
     expect(allActions().sort()).toEqual(
-      [...AGENT_ACTIONS, 'cloudwatch:PutMetricData', 'kms:Decrypt', 's3:PutObject', 'ssm:GetParameter'].sort(),
+      [
+        ...AGENT_ACTIONS, 'cloudwatch:PutMetricData', 'kms:Decrypt', 's3:PutObject', 'ssm:GetParameter',
+        'logs:CreateLogStream', 'logs:DescribeLogStreams', 'logs:PutLogEvents',
+      ].sort(),
     );
   });
   it('lists every action the SSM agent needs', () => {
@@ -446,6 +449,7 @@ describe('update script hardening', () => {
     'infra/lib/recorder-start.sh', 'infra/lib/backup.sh', 'infra/lib/update-recorder.sh', 'infra/lib/solarsystem-status.sh',
     'infra/lib/systemd/solarsystem-recorder.service', 'infra/lib/systemd/solarsystem-backup.service',
     'infra/lib/systemd/solarsystem-backup.timer', 'infra/lib/publisher-start.sh', 'infra/lib/systemd/solarsystem-publisher.service',
+    'infra/lib/systemd/solarsystem-logship.service', 'infra/lib/logrotate-solarsystem.conf', 'infra/lib/cloudwatch-agent.json',
   ];
 
   it('is strict and quiet', () => {
@@ -458,7 +462,7 @@ describe('update script hardening', () => {
     // the base list plus the publisher files; a release without a publisher (an older one) needs only the base list
     const lists = s.slice(s.indexOf('CORE_FILES=('), s.indexOf('\n\n', s.indexOf('CORE_FILES=(')));
     for (const f of SCRIPT_FILES) expect(lists).toContain(f);
-    expect(lists).toContain('SCRIPTS=("${CORE_FILES[@]}" "${PUBLISHER_FILES[@]}")');
+    expect(lists).toContain('SCRIPTS=("${CORE_FILES[@]}" "${PUBLISHER_FILES[@]}" "${LOGSHIP_FILES[@]}")');
     expect(fn('check_release')).toContain('recorder/dist/main.js');
     expect(fn('check_release')).toContain('"${CORE_FILES[@]}"');
   });
@@ -621,7 +625,7 @@ describe('the publisher on the server', () => {
 
   it('SCRIPTS lists the publisher start script and unit, and install_units installs the unit', () => {
     expect(s).toContain('PUBLISHER_FILES=(infra/lib/publisher-start.sh infra/lib/systemd/solarsystem-publisher.service)');
-    expect(s).toContain('SCRIPTS=("${CORE_FILES[@]}" "${PUBLISHER_FILES[@]}")');
+    expect(s).toContain('SCRIPTS=("${CORE_FILES[@]}" "${PUBLISHER_FILES[@]}" "${LOGSHIP_FILES[@]}")');
     // a fresh build must carry publish.js: a build that silently lost it would leave the publisher disabled
     expect(main).toMatch(/check_files "\$BUILD\/r" recorder\/dist\/publish\.js/);
     expect(fn('install_units')).toContain('"$src"/infra/lib/systemd/solarsystem-publisher.service');
@@ -747,6 +751,103 @@ describe('the publisher on the server', () => {
 
 const CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+describe('logs to CloudWatch', () => {
+  const t = template();
+  const s = script('update-recorder.sh');
+  const fn = (name: string): string => {
+    const start = s.indexOf(`${name}() {`);
+    expect(start).toBeGreaterThan(-1);
+    return s.slice(start, s.indexOf('\n}\n', start) + 2);
+  };
+  const logActions = ['logs:CreateLogStream', 'logs:DescribeLogStreams', 'logs:PutLogEvents'];
+
+  it('has one log group named /solarsystem/recorder with one month of retention', () => {
+    t.resourceCountIs('AWS::Logs::LogGroup', 1);
+    t.hasResourceProperties('AWS::Logs::LogGroup', { LogGroupName: '/solarsystem/recorder', RetentionInDays: 30 });
+  });
+  it('the role gets the three log actions on that group and its streams, and nothing wider', () => {
+    const logStatements = statements(t).filter((x) => asArray(x.Action).some((a) => String(a).startsWith('logs:')));
+    expect(logStatements).toHaveLength(1);
+    expect((asArray(logStatements[0]!.Action) as string[]).sort()).toEqual(logActions);
+    const resources = asArray(logStatements[0]!.Resource);
+    expect(resources).toHaveLength(1);
+    const groupId = Object.keys(t.findResources('AWS::Logs::LogGroup'))[0]!;
+    expect(resources[0]).toEqual({ 'Fn::GetAtt': [groupId, 'Arn'] });
+    expect(logStatements[0]!.Condition).toBeUndefined();
+    expect(JSON.stringify(logStatements)).not.toContain('"*"');
+  });
+  it('the agent config names only services.log and the one group, with no metrics, no extra collection and no instance data', () => {
+    const cfg = JSON.parse(script('cloudwatch-agent.json')) as Json;
+    expect(Object.keys(cfg).sort()).toEqual(['agent', 'logs']);
+    expect(cfg.metrics).toBeUndefined();
+    expect(Object.keys(cfg.logs)).toEqual(['logs_collected']);
+    expect(Object.keys(cfg.logs.logs_collected)).toEqual(['files']);
+    expect(cfg.logs.logs_collected.files.collect_list).toEqual([
+      { file_path: '/var/log/solarsystem/services.log', log_group_name: '/solarsystem/recorder', log_stream_name: '{instance_id}' },
+    ]);
+    expect(cfg.agent).toEqual({ run_as_user: 'root' });
+  });
+  it('the log shipping unit follows the three units with a cursor, and appends to services.log', () => {
+    const unit = script('systemd/solarsystem-logship.service');
+    const exec = /^ExecStart=(.*)$/m.exec(unit)![1]!;
+    expect(exec).toBe(
+      '/usr/bin/journalctl --follow --cursor-file=/var/log/solarsystem/cursor --output=short-iso --unit=solarsystem-recorder --unit=solarsystem-publisher --unit=solarsystem-backup',
+    );
+    expect(unit).toContain('StandardOutput=append:/var/log/solarsystem/services.log\n');
+    expect(unit).toContain('Restart=always\n');
+    expect(unit).not.toMatch(/^User=/m);
+  });
+  it('logrotate keeps three 20M copies of services.log by copy and truncate', () => {
+    const conf = script('logrotate-solarsystem.conf');
+    expect(conf).toContain('/var/log/solarsystem/services.log {');
+    for (const l of ['size 20M', 'rotate 3', 'copytruncate', 'missingok']) expect(conf).toMatch(new RegExp(`^\\s+${l}$`, 'm'));
+  });
+  it('the three files are required of a release that has the shipper unit, and not of one from before it', () => {
+    const lists = s.slice(s.indexOf('CORE_FILES=('), s.indexOf('\n\n', s.indexOf('CORE_FILES=(')));
+    expect(lists).toMatch(/LOGSHIP_FILES=\(infra\/lib\/systemd\/solarsystem-logship\.service infra\/lib\/logrotate-solarsystem\.conf infra\/lib\/cloudwatch-agent\.json\)/);
+    expect(fn('has_logship')).toContain('infra/lib/systemd/solarsystem-logship.service');
+    const cr = fn('check_release');
+    expect(cr).toMatch(/if has_logship "\$1"; then check_files "\$1" "\$\{LOGSHIP_FILES\[@\]\}"; fi/);
+    expect(cr).toContain('"${CORE_FILES[@]}"');
+  });
+  it('ship_logs installs the three files, the package only when missing, and loads the agent config', () => {
+    const f = fn('ship_logs');
+    expect(f).toContain('rpm -q amazon-cloudwatch-agent');
+    expect(f).toContain('dnf install -y');
+    expect(f).toContain('"$src"/infra/lib/systemd/solarsystem-logship.service');
+    expect(f).toContain('"$src"/infra/lib/logrotate-solarsystem.conf');
+    expect(f).toContain('"$src"/infra/lib/cloudwatch-agent.json');
+    expect(f).toContain('/etc/logrotate.d/solarsystem');
+    expect(f).toContain('install -d -m 755 /var/log/solarsystem');
+    expect(f).toContain('amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:/etc/solarsystem/cloudwatch-agent.json -s');
+    expect(f).toContain('systemctl enable solarsystem-logship.service');
+    expect(f).toContain('systemctl restart solarsystem-logship.service');
+    // a release without the files leaves whatever shipping is installed running
+    expect(f).toMatch(/has_logship "\$src" \|\| \{[^}]*return 0/);
+  });
+  it('every step of ship_logs is non-fatal with a one-line warning, and it runs after the recorder and publisher start', () => {
+    const f = fn('ship_logs');
+    expect(f).not.toMatch(/\bexit\b|\bdie\b/);
+    // no bare command can end the run: each failing step returns through a warning
+    for (const cmd of ['dnf install', 'install -d', 'install -m 644', 'systemctl daemon-reload', 'systemctl enable', 'systemctl restart', 'amazon-cloudwatch-agent-ctl']) {
+      for (const line of f.split('\n').filter((l) => l.includes(cmd))) expect(line).toMatch(/\|\| (warn_logs|\{)/);
+    }
+    expect(s).toMatch(/^warn_logs\(\) \{ echo "warning: log shipping: \$\*/m);
+    const sw = fn('switch_to');
+    expect(sw).toMatch(/ship_logs "\$src" \|\| true/);
+    expect(sw.indexOf('ship_logs')).toBeGreaterThan(sw.indexOf('systemctl start solarsystem-publisher'));
+    expect(sw.indexOf('ship_logs')).toBeGreaterThan(sw.indexOf('systemctl disable solarsystem-publisher'));
+    expect(sw.indexOf('ship_logs')).toBeLessThan(sw.indexOf('echo "active release'));
+    expect(fn('install_units')).not.toContain('ship_logs');
+  });
+  it('the rehearsal installs the real package and checks the config, unit and logrotate', () => {
+    const inside = repoFile('scripts/rehearse-in-container.sh');
+    for (const x of ['rpm -q amazon-cloudwatch-agent', 'config-translator', 'solarsystem-logship.service', 'logrotate -d', 'amazon-cloudwatch-agent-ctl', 'warning: log shipping']) {
+      expect(inside).toContain(x);
+    }
+  });
+});
 
 describe('logical ids that must not change', () => {
   const t = template();
