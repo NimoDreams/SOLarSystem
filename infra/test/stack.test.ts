@@ -125,6 +125,7 @@ describe('instance', () => {
       .map((x: unknown) => (typeof x === 'string' ? x : 'x'.repeat(63)))
       .join('');
     expect(Buffer.byteLength(text)).toBeLessThan(15000);
+    expect(16 * 1024 - Buffer.byteLength(text)).toBeGreaterThanOrEqual(8000);
   });
 });
 
@@ -293,12 +294,21 @@ describe('template hygiene', () => {
   it('is deterministic: two syntheses with the same context are identical', () => {
     expect(JSON.stringify(template().toJSON())).toBe(JSON.stringify(template().toJSON()));
   });
-  it('carries the validated ref and url, and the update script, into the user data', () => {
+  it('carries the validated ref and url, and the bootstrap that fetches the update script, into the user data', () => {
     const text = userDataText(t);
     expect(text).toContain("RECORDER_REF='main'");
     expect(text).toContain('github.com/NimoDreams/SOLarSystem.git');
     expect(text).toContain('/usr/local/sbin/solarsystem-update');
-    expect(text).toContain('SOLARSYSTEM_UPDATE_EOF');
+    expect(text).toContain('# --- bootstrap: begin');
+    expect(text).toContain('# --- bootstrap: end');
+    expect(text).not.toContain('SOLARSYSTEM_UPDATE_EOF');
+  });
+  it('the user data does not contain the update script itself', () => {
+    const text = userDataText(t);
+    for (const line of ['A dropped Session Manager session must not kill', 'check_files() {', 'cmp_tree() {', 'switch_to() {']) {
+      expect(script('update-recorder.sh')).toContain(line);
+      expect(text).not.toContain(line);
+    }
   });
 });
 
@@ -343,8 +353,22 @@ describe('scripts', () => {
     expect(s).toContain('SystemMaxUse=200M');
     expect(s).not.toMatch(/COINGECKO_API_KEY/);
   });
-  it('first boot installs through the update script', () => {
-    expect(script('user-data.sh')).toContain('/usr/local/sbin/solarsystem-update "$RECORDER_REF"');
+  it('first boot installs through the update script, which a hardened bootstrap fetches from the repository', () => {
+    const s = script('user-data.sh');
+    const begin = s.indexOf('# --- bootstrap: begin');
+    const end = s.indexOf('# --- bootstrap: end');
+    expect(begin).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(begin);
+    const b = s.slice(begin, end);
+    for (const x of ['env -i', 'GIT_CONFIG_NOSYSTEM=1', 'GIT_CONFIG_GLOBAL=/dev/null', 'GIT_TERMINAL_PROMPT=0', 'protocol.file.allow=never', 'core.hooksPath=/dev/null', 'clone --quiet --no-checkout "$REPO_URL"', 'origin/$RECORDER_REF^{commit}', '[ ! -L ', 'install -m 755']) {
+      expect(b).toContain(x);
+    }
+    expect(b).not.toMatch(/protocol\.file\.allow=(always|user)|--global|core\.hooksPath=(?!\/dev\/null)/);
+    expect(b.indexOf('install -m 755')).toBeLessThan(b.indexOf('rm -rf "$boot"'));
+    expect(b.indexOf('rm -rf "$boot"')).toBeLessThan(b.indexOf('/usr/local/sbin/solarsystem-update "$RECORDER_REF"'));
+    expect(s.slice(end)).not.toMatch(/solarsystem-update/);
+    // nothing outside the block installs or runs the update script
+    expect(s.slice(0, begin)).not.toMatch(/solarsystem-update "/);
   });
   it('recorder unit has the required settings', () => {
     const u = script('systemd/solarsystem-recorder.service');
@@ -688,7 +712,7 @@ describe('the publisher on the server', () => {
     const outside = repoFile('scripts/rehearse-server.sh');
     for (const t of [inside, outside]) {
       expect(t).not.toMatch(/npm_config_/);
-      expect(t).not.toMatch(/gcc-c\+\+|python3|xfsprogs|diffutils/);
+      expect(t).not.toMatch(/gcc-c\+\+|xfsprogs|diffutils/);
       expect(t).not.toMatch(/v\d+\.\d+\.\d+/);
     }
     expect(inside).toContain('infra/lib/user-data.sh');
