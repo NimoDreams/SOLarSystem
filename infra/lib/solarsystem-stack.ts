@@ -1,11 +1,28 @@
 import { readFileSync } from 'node:fs';
 import { Arn, ArnFormat, Aws, CfnOutput, Duration, RemovalPolicy, Size, Stack, Tags } from 'aws-cdk-lib';
 import type { StackProps } from 'aws-cdk-lib';
+import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
+import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as sns from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 
+const METRIC_NAMESPACE = 'SOLarSystem';
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
 const DEFAULT_REPO_URL = 'https://github.com/NimoDreams/SOLarSystem.git';
 const DEFAULT_KEY_PARAM = '/solarsystem/coingecko-api-key';
 
@@ -63,6 +80,10 @@ export class SolarSystemStack extends Stack {
         { id: 'expire-noncurrent', noncurrentVersionExpiration: Duration.days(14) },
         { id: 'remove-expired-delete-markers', expiredObjectDeleteMarker: true },
         { id: 'abort-incomplete-uploads', abortIncompleteMultipartUploadAfter: Duration.days(1) },
+        // Published files are rewritten every minute: earlier versions are not worth keeping.
+        { id: 'expire-noncurrent-published', prefix: 'data/', noncurrentVersionExpiration: Duration.days(1) },
+        // Table chunks live under a versioned path; old versions are not referenced after two days.
+        { id: 'expire-table-chunks', prefix: 'data/v1/tables/', expiration: Duration.days(2) },
       ],
     });
 
@@ -138,6 +159,15 @@ export class SolarSystemStack extends Stack {
       }),
     );
 
+    // The publisher reports two heartbeat metrics; PutMetricData has no resource-level control, so the namespace is pinned.
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['cloudwatch:PutMetricData'],
+        resources: ['*'],
+        conditions: { StringEquals: { 'cloudwatch:namespace': METRIC_NAMESPACE } },
+      }),
+    );
+
     // Data volume: separate, encrypted, retained, so replacing the instance keeps the history.
     const dataVolume = new ec2.Volume(this, 'DataVolume', {
       availabilityZone: vpc.publicSubnets[0]!.availabilityZone,
@@ -193,7 +223,112 @@ export class SolarSystemStack extends Stack {
 
     Tags.of(this).add('project', 'solarsystem');
 
+    // Public side: CloudFront reads site/ and data/ from the private bucket. Nothing else is reachable.
+    const securityHeaders = new cloudfront.ResponseHeadersPolicy(this, 'SecurityHeaders', {
+      securityHeadersBehavior: {
+        strictTransportSecurity: { accessControlMaxAge: Duration.seconds(31536000), override: true },
+        contentTypeOptions: { override: true },
+        frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
+        referrerPolicy: { referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN, override: true },
+        contentSecurityPolicy: { contentSecurityPolicy: CONTENT_SECURITY_POLICY, override: true },
+      },
+    });
+    // Published objects are stored gzipped with their own Cache-Control: honour it, and keep Accept-Encoding out of the key.
+    const dataCachePolicy = new cloudfront.CachePolicy(this, 'DataCachePolicy', {
+      minTtl: Duration.seconds(0),
+      defaultTtl: Duration.seconds(30),
+      maxTtl: Duration.seconds(86400),
+      cookieBehavior: cloudfront.CacheCookieBehavior.none(),
+      headerBehavior: cloudfront.CacheHeaderBehavior.none(),
+      queryStringBehavior: cloudfront.CacheQueryStringBehavior.none(),
+      enableAcceptEncodingGzip: false,
+      enableAcceptEncodingBrotli: false,
+    });
+    const originAccessControl = new cloudfront.S3OriginAccessControl(this, 'OriginAccessControl', {
+      signing: cloudfront.Signing.SIGV4_ALWAYS,
+    });
+    const distribution = new cloudfront.Distribution(this, 'Distribution', {
+      priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+      httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
+      enableIpv6: true,
+      defaultRootObject: 'index.html',
+      // No custom domain or certificate: the default CloudFront certificate fixes the security policy at TLSv1, and
+      // the TLS 1.2 (2021) policy cannot be requested without an own certificate. Viewers are HTTPS only.
+      enableLogging: false,
+      defaultBehavior: {
+        origin: origins.S3BucketOrigin.withBucketDefaults(bucket, { originPath: '/site' }),
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+        cachedMethods: cloudfront.CachedMethods.CACHE_GET_HEAD,
+        cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        responseHeadersPolicy: securityHeaders,
+        compress: true,
+      },
+      additionalBehaviors: {
+        '/data/*': {
+          origin: origins.S3BucketOrigin.withBucketDefaults(bucket),
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+          cachedMethods: cloudfront.CachedMethods.CACHE_GET_HEAD,
+          cachePolicy: dataCachePolicy,
+          responseHeadersPolicy: securityHeaders,
+          compress: false,
+        },
+      },
+      errorResponses: [403, 404].map((httpStatus) => ({
+        httpStatus,
+        responseHttpStatus: 404,
+        // CloudFormation requires a page path with a response code; it is read through the default behaviour, from site/.
+        responsePagePath: '/404.html',
+        ttl: Duration.seconds(10),
+      })),
+    });
+    // The CDK helper for origin access control would grant s3:GetObject on the whole bucket, which would expose
+    // backups/. The origins above carry no access setting; attach the control here and write the narrow grant by hand.
+    const cfnDistribution = distribution.node.defaultChild as cloudfront.CfnDistribution;
+    cfnDistribution.addPropertyOverride('DistributionConfig.Origins.0.OriginAccessControlId', originAccessControl.originAccessControlId);
+    cfnDistribution.addPropertyOverride('DistributionConfig.Origins.1.OriginAccessControlId', originAccessControl.originAccessControlId);
+    cfnDistribution.addPropertyOverride('DistributionConfig.Origins.0.S3OriginConfig.OriginAccessIdentity', '');
+    cfnDistribution.addPropertyOverride('DistributionConfig.Origins.1.S3OriginConfig.OriginAccessIdentity', '');
+    // Formatted from the distribution id (not the distribution itself) so the bucket policy and distribution do not form a cycle.
+    const distributionArn = this.formatArn({
+      service: 'cloudfront',
+      region: '',
+      resource: 'distribution',
+      resourceName: distribution.distributionId,
+      arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+    });
+    bucket.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal('cloudfront.amazonaws.com')],
+        actions: ['s3:GetObject'],
+        resources: [bucket.arnForObjects('site/*'), bucket.arnForObjects('data/*')],
+        conditions: { StringEquals: { 'AWS:SourceArn': distributionArn } },
+      }),
+    );
+
+    // Alarms: a silent publisher sends no data at all, so missing data must count as breaching.
+    // The topic has no subscription; the owner subscribes by hand.
+    const alarmTopic = new sns.Topic(this, 'AlarmTopic');
+    const notify = new cwActions.SnsAction(alarmTopic);
+    const heartbeatAlarm = (id: string, metricName: string, unit: cloudwatch.Unit, statistic: string, comparison: cloudwatch.ComparisonOperator, threshold: number) => {
+      const alarm = new cloudwatch.Alarm(this, id, {
+        metric: new cloudwatch.Metric({ namespace: METRIC_NAMESPACE, metricName, unit, statistic, period: Duration.seconds(300) }),
+        threshold,
+        evaluationPeriods: 2,
+        comparisonOperator: comparison,
+        treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+      });
+      alarm.addAlarmAction(notify);
+      alarm.addOkAction(notify);
+    };
+    heartbeatAlarm('PublishedOkAlarm', 'PublishedOk', cloudwatch.Unit.COUNT, 'Sum', cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD, 1);
+    heartbeatAlarm('RecorderIdleAlarm', 'RecorderIdleSec', cloudwatch.Unit.SECONDS, 'Maximum', cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD, 900);
+
     new CfnOutput(this, 'BucketName', { value: bucket.bucketName });
     new CfnOutput(this, 'InstanceId', { value: instance.instanceId });
+    new CfnOutput(this, 'SiteUrl', { value: `https://${distribution.distributionDomainName}` });
+    new CfnOutput(this, 'DistributionId', { value: distribution.distributionId });
+    new CfnOutput(this, 'AlarmTopicArn', { value: alarmTopic.topicArn });
   }
 }

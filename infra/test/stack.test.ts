@@ -165,16 +165,20 @@ describe('bucket', () => {
       },
     });
   });
-  it('has the four lifecycle rules', () => {
+  it('has the four lifecycle rules from plan 1 and the two for published data', () => {
     const b = Object.values(t.findResources('AWS::S3::Bucket'))[0] as Json;
     const rules = b.Properties.LifecycleConfiguration.Rules as Json[];
-    expect(rules).toHaveLength(4);
+    expect(rules).toHaveLength(6);
     expect(rules).toContainEqual(expect.objectContaining({ Prefix: 'backups/', ExpirationInDays: 14, Status: 'Enabled' }));
     expect(rules).toContainEqual(expect.objectContaining({ NoncurrentVersionExpiration: { NoncurrentDays: 14 } }));
     expect(rules).toContainEqual(expect.objectContaining({ ExpiredObjectDeleteMarker: true }));
     expect(rules).toContainEqual(expect.objectContaining({ AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }));
-    // data/ never expires: the only rule with ExpirationInDays is the backups/ one.
-    expect(rules.filter((r) => r.ExpirationInDays !== undefined)).toHaveLength(1);
+    // Published data: earlier versions go after a day; only the versioned table chunks expire as current objects.
+    expect(rules).toContainEqual(
+      expect.objectContaining({ Prefix: 'data/', NoncurrentVersionExpiration: { NoncurrentDays: 1 }, Status: 'Enabled' }),
+    );
+    expect(rules).toContainEqual(expect.objectContaining({ Prefix: 'data/v1/tables/', ExpirationInDays: 2, Status: 'Enabled' }));
+    expect(rules.filter((r) => r.ExpirationInDays !== undefined).map((r) => r.Prefix).sort()).toEqual(['backups/', 'data/v1/tables/']);
   });
 });
 
@@ -200,8 +204,10 @@ describe('iam', () => {
     t.resourceCountIs('AWS::IAM::Policy', 1);
     expect(JSON.stringify(t.toJSON())).not.toContain('AmazonSSMManagedInstanceCore');
   });
-  it('allows exactly the agent actions, ssm:GetParameter, kms:Decrypt and s3:PutObject', () => {
-    expect(allActions().sort()).toEqual([...AGENT_ACTIONS, 'kms:Decrypt', 's3:PutObject', 'ssm:GetParameter'].sort());
+  it('allows exactly the agent actions, ssm:GetParameter, kms:Decrypt, s3:PutObject and cloudwatch:PutMetricData', () => {
+    expect(allActions().sort()).toEqual(
+      [...AGENT_ACTIONS, 'cloudwatch:PutMetricData', 'kms:Decrypt', 's3:PutObject', 'ssm:GetParameter'].sort(),
+    );
   });
   it('lists every action the SSM agent needs', () => {
     for (const a of AGENT_ACTIONS) expect(allActions()).toContain(a);
@@ -230,6 +236,13 @@ describe('iam', () => {
     expect(joined.some((r) => /\/backups\/\*"/.test(r))).toBe(true);
     expect(joined.some((r) => /\/data\/\*"/.test(r))).toBe(true);
     for (const r of joined) expect(r).toContain('Arn');
+  });
+  it('cloudwatch:PutMetricData is limited to the SOLarSystem namespace', () => {
+    const s = statements(t).filter((x) => asArray(x.Action).includes('cloudwatch:PutMetricData'));
+    expect(s).toHaveLength(1);
+    expect(asArray(s[0]!.Action)).toEqual(['cloudwatch:PutMetricData']);
+    expect(s[0]!.Resource).toBe('*');
+    expect(s[0]!.Condition).toEqual({ StringEquals: { 'cloudwatch:namespace': 'SOLarSystem' } });
   });
   it('ssm:GetParameter appears only on the one parameter ARN', () => {
     const withGet = statements(t).filter((x) => asArray(x.Action).includes('ssm:GetParameter'));
@@ -266,9 +279,15 @@ describe('template hygiene', () => {
     t.hasResourceProperties('AWS::EC2::Instance', { Tags: Match.arrayWith([{ Key: 'project', Value: 'solarsystem' }]) });
     t.hasResourceProperties('AWS::EC2::Volume', { Tags: Match.arrayWith([{ Key: 'project', Value: 'solarsystem' }]) });
   });
-  it('outputs BucketName and InstanceId', () => {
+  it('outputs BucketName, InstanceId, SiteUrl, DistributionId and AlarmTopicArn', () => {
     const outputs = t.toJSON().Outputs as Json;
-    expect(Object.keys(outputs).sort()).toEqual(['BucketName', 'InstanceId']);
+    expect(Object.keys(outputs).sort()).toEqual(['AlarmTopicArn', 'BucketName', 'DistributionId', 'InstanceId', 'SiteUrl']);
+    expect(JSON.stringify(outputs.SiteUrl)).toMatch(/https:\/\/.*DomainName/);
+  });
+  it('holds no email address and no parameter', () => {
+    const json = t.toJSON() as Json;
+    expect(JSON.stringify(json)).not.toMatch(/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[A-Za-z]/);
+    expect(Object.keys((json.Parameters ?? {}) as Json)).toEqual(['BootstrapVersion']); // CDK's own, no values of ours
   });
   it('is deterministic: two syntheses with the same context are identical', () => {
     expect(JSON.stringify(template().toJSON())).toBe(JSON.stringify(template().toJSON()));
@@ -559,5 +578,201 @@ describe('update script hardening', () => {
     expect(s.indexOf("trap '' HUP")).toBeLessThan(s.indexOf('mountpoint -q'));
     const sw = fn('switch_to');
     expect(sw.indexOf('can take up to 5 minutes')).toBeLessThan(sw.indexOf('systemctl stop'));
+  });
+});
+
+
+const CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://assets.coingecko.com https://coin-images.coingecko.com; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+describe('logical ids that must not change', () => {
+  const t = template();
+  it('keeps the logical ids of everything that must not be replaced', () => {
+    const ids = Object.keys((t.toJSON() as Json).Resources);
+    for (const id of ['Bucket83908E77', 'DataVolume175940C2', 'InstanceC1063A87', 'DataVolumeAttachment', 'InstanceRole3CCE2F1D', 'Vpc8378EB38', 'InstanceSg4966687D']) {
+      expect(ids).toContain(id);
+    }
+  });
+  it('does not change the instance properties that force replacement', () => {
+    const r = (t.toJSON() as Json).Resources;
+    const instance = r.InstanceC1063A87.Properties;
+    expect(instance.InstanceType).toBe('t4g.small');
+    expect(instance.AvailabilityZone).toBeDefined();
+    expect(instance.SubnetId).toBeUndefined(); // set through the network interface, as in plan 1
+    expect(instance.NetworkInterfaces[0].SubnetId).toEqual({ Ref: expect.stringMatching(/^VpcpublicSubnet1Subnet/) });
+    expect(JSON.stringify(instance.ImageId)).toContain('Fn::FindInMap');
+    expect(instance.BlockDeviceMappings).toEqual([
+      { DeviceName: '/dev/xvda', Ebs: { DeleteOnTermination: true, Encrypted: true, VolumeSize: 8, VolumeType: 'gp3' } },
+    ]);
+  });
+});
+
+describe('distribution', () => {
+  const t = template();
+  const dist = () => Object.values(t.findResources('AWS::CloudFront::Distribution'))[0] as Json;
+  const cfg = () => dist().Properties.DistributionConfig as Json;
+  it('has one distribution: HTTPS only, TLS 1.2, default root index.html, price class 100, no logging', () => {
+    t.resourceCountIs('AWS::CloudFront::Distribution', 1);
+    const c = cfg();
+    expect(c.Enabled).toBe(true);
+    expect(c.PriceClass).toBe('PriceClass_100');
+    expect(c.HttpVersion).toBe('http2and3');
+    expect(c.IPV6Enabled).toBe(true);
+    expect(c.DefaultRootObject).toBe('index.html');
+    expect(c.Logging).toBeUndefined();
+    expect(c.Aliases).toBeUndefined();
+    expect(c.WebACLId).toBeUndefined();
+    // Without a custom domain CloudFront fixes the security policy for its default certificate (TLSv1); the
+    // 2021 policy can only be requested together with an own certificate, which this stack deliberately lacks.
+    expect(c.ViewerCertificate).toBeUndefined();
+    expect(c.DefaultCacheBehavior.ViewerProtocolPolicy).toBe('redirect-to-https');
+    for (const b of c.CacheBehaviors) expect(b.ViewerProtocolPolicy).toBe('redirect-to-https');
+  });
+  it('reads the bucket through origin access control and never through an identity', () => {
+    t.resourceCountIs('AWS::CloudFront::OriginAccessControl', 1);
+    t.hasResourceProperties('AWS::CloudFront::OriginAccessControl', {
+      OriginAccessControlConfig: Match.objectLike({ OriginAccessControlOriginType: 's3', SigningBehavior: 'always', SigningProtocol: 'sigv4' }),
+    });
+    t.resourceCountIs('AWS::CloudFront::CloudFrontOriginAccessIdentity', 0);
+    for (const o of cfg().Origins as Json[]) {
+      expect(o.OriginAccessControlId).toBeDefined();
+      expect(o.S3OriginConfig).toEqual({ OriginAccessIdentity: '' });
+    }
+  });
+  it('default behaviour reads /site and /data/* reads the bucket root, both GET and HEAD only', () => {
+    const c = cfg();
+    const origin = (id: string) => (c.Origins as Json[]).find((o) => o.Id === id)!;
+    expect(origin(c.DefaultCacheBehavior.TargetOriginId).OriginPath).toBe('/site');
+    expect(c.CacheBehaviors).toHaveLength(1);
+    const data = c.CacheBehaviors[0];
+    expect(data.PathPattern).toBe('/data/*');
+    expect(origin(data.TargetOriginId).OriginPath).toBeUndefined();
+    for (const b of [c.DefaultCacheBehavior, data]) {
+      expect(b.AllowedMethods).toEqual(['GET', 'HEAD']);
+      expect(b.CachedMethods).toEqual(['GET', 'HEAD']);
+    }
+    expect(c.DefaultCacheBehavior.Compress).toBe(true);
+    expect(c.Origins).toHaveLength(2);
+  });
+  it('the data cache policy has TTLs 0 / 30 / 86400 and an empty cache key', () => {
+    const data = cfg().CacheBehaviors[0];
+    const policies = t.findResources('AWS::CloudFront::CachePolicy') as Json;
+    const entry = Object.entries(policies).find(([id]) => JSON.stringify(data.CachePolicyId) === JSON.stringify({ Ref: id }));
+    expect(entry).toBeDefined();
+    const c = entry![1].Properties.CachePolicyConfig;
+    expect(c.MinTTL).toBe(0);
+    expect(c.DefaultTTL).toBe(30);
+    expect(c.MaxTTL).toBe(86400);
+    const p = c.ParametersInCacheKeyAndForwardedToOrigin;
+    // Objects are stored gzipped: Accept-Encoding must not be in the key.
+    expect(p.EnableAcceptEncodingGzip).toBe(false);
+    expect(p.EnableAcceptEncodingBrotli).toBe(false);
+    expect(p.CookiesConfig).toEqual({ CookieBehavior: 'none' });
+    expect(p.HeadersConfig).toEqual({ HeaderBehavior: 'none' });
+    expect(p.QueryStringsConfig).toEqual({ QueryStringBehavior: 'none' });
+    expect(data.Compress).toBeFalsy();
+  });
+  it('answers 403 and 404 with a 404 cached for 10 seconds', () => {
+    const e = cfg().CustomErrorResponses as Json[];
+    expect(e).toHaveLength(2);
+    for (const code of [403, 404]) {
+      expect(e).toContainEqual({ ErrorCode: code, ResponseCode: 404, ResponsePagePath: '/404.html', ErrorCachingMinTTL: 10 });
+    }
+  });
+  it('has no function, lambda or rewrite association, so ~ paths pass through', () => {
+    const c = cfg();
+    for (const b of [c.DefaultCacheBehavior, ...c.CacheBehaviors]) {
+      expect(b.FunctionAssociations).toBeUndefined();
+      expect(b.LambdaFunctionAssociations).toBeUndefined();
+    }
+    t.resourceCountIs('AWS::CloudFront::Function', 0);
+  });
+  it('sends the five security headers with the exact CSP on both behaviours', () => {
+    t.resourceCountIs('AWS::CloudFront::ResponseHeadersPolicy', 1);
+    const [id, pol] = Object.entries(t.findResources('AWS::CloudFront::ResponseHeadersPolicy'))[0] as [string, Json];
+    const c = cfg();
+    for (const b of [c.DefaultCacheBehavior, ...c.CacheBehaviors]) expect(b.ResponseHeadersPolicyId).toEqual({ Ref: id });
+    const h = pol.Properties.ResponseHeadersPolicyConfig.SecurityHeadersConfig;
+    expect(h.StrictTransportSecurity).toEqual({ AccessControlMaxAgeSec: 31536000, Override: true });
+    expect(h.ContentTypeOptions).toEqual({ Override: true });
+    expect(h.FrameOptions).toEqual({ FrameOption: 'DENY', Override: true });
+    expect(h.ReferrerPolicy).toEqual({ ReferrerPolicy: 'strict-origin-when-cross-origin', Override: true });
+    expect(h.ContentSecurityPolicy).toEqual({ ContentSecurityPolicy: CSP, Override: true });
+  });
+});
+
+describe('bucket policy for CloudFront', () => {
+  const t = template();
+  const policies = () => Object.values(t.findResources('AWS::S3::BucketPolicy')) as Json[];
+  const stmts = () => policies().flatMap((p) => asArray(p.Properties.PolicyDocument.Statement) as Json[]);
+  it('lets CloudFront read site/* and data/* only, tied to this distribution', () => {
+    t.resourceCountIs('AWS::S3::BucketPolicy', 1);
+    const cf = stmts().filter((s) => s.Principal?.Service === 'cloudfront.amazonaws.com');
+    expect(cf.length).toBeGreaterThan(0);
+    const resources: string[] = [];
+    for (const s of cf) {
+      expect(s.Effect).toBe('Allow');
+      expect(asArray(s.Action)).toEqual(['s3:GetObject']);
+      const r = asArray(s.Resource).map((x) => JSON.stringify(x));
+      expect(r).toHaveLength(2);
+      resources.push(...r);
+      const arn = JSON.stringify(s.Condition.StringEquals['AWS:SourceArn']);
+      expect(arn).toContain('distribution/');
+      expect(arn).toContain('"Ref":"Distribution');
+    }
+    expect(resources.filter((r) => /\/site\/\*"/.test(r))).toHaveLength(1);
+    expect(resources.filter((r) => /\/data\/\*"/.test(r))).toHaveLength(1);
+    for (const r of resources) expect(r).toContain('Bucket83908E77');
+  });
+  it('names backups/ nowhere and grants no s3:GetObject on the whole bucket', () => {
+    for (const s of stmts()) {
+      expect(JSON.stringify(s)).not.toContain('backups/');
+      if (JSON.stringify(s.Action ?? '').includes('s3:GetObject')) {
+        for (const r of asArray(s.Resource)) expect(JSON.stringify(r)).not.toMatch(/,"\/\*"\]/);
+      }
+    }
+  });
+  it('the bucket is still private: public access fully blocked, TLS-only statement still present', () => {
+    t.hasResourceProperties('AWS::S3::Bucket', {
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true },
+    });
+    expect(stmts()).toContainEqual(expect.objectContaining({ Effect: 'Deny', Condition: { Bool: { 'aws:SecureTransport': 'false' } } }));
+    expect(stmts().filter((s) => s.Principal === '*' || s.Principal?.AWS === '*' ).every((s) => s.Effect === 'Deny')).toBe(true);
+  });
+});
+
+describe('alarms', () => {
+  const t = template();
+  const alarm = (name: string) =>
+    (Object.values(t.findResources('AWS::CloudWatch::Alarm')) as Json[]).find((a) => a.Properties.MetricName === name)!.Properties;
+  it('has one topic with no subscription and no email', () => {
+    t.resourceCountIs('AWS::SNS::Topic', 1);
+    t.resourceCountIs('AWS::SNS::Subscription', 0);
+    expect(Object.values(t.findResources('AWS::SNS::Topic'))[0]!.Properties.Subscription).toBeUndefined();
+  });
+  it('has two alarms that treat missing data as breaching and notify one topic, on alarm and on recovery', () => {
+    t.resourceCountIs('AWS::CloudWatch::Alarm', 2);
+    const topicId = Object.keys(t.findResources('AWS::SNS::Topic'))[0]!;
+    for (const name of ['PublishedOk', 'RecorderIdleSec']) {
+      const a = alarm(name);
+      expect(a.Namespace).toBe('SOLarSystem');
+      expect(a.Dimensions ?? []).toEqual([]);
+      expect(a.Period).toBe(300);
+      expect(a.EvaluationPeriods).toBe(2);
+      expect(a.TreatMissingData).toBe('breaching');
+      expect(a.AlarmActions).toEqual([{ Ref: topicId }]);
+      expect(a.OKActions).toEqual([{ Ref: topicId }]);
+    }
+  });
+  it('PublishedOk: Sum below 1; RecorderIdleSec: Maximum at or above 900', () => {
+    const ok = alarm('PublishedOk');
+    expect(ok.Statistic).toBe('Sum');
+    expect(ok.ComparisonOperator).toBe('LessThanThreshold');
+    expect(ok.Threshold).toBe(1);
+    expect(ok.DatapointsToAlarm === undefined || ok.DatapointsToAlarm === 2).toBe(true);
+    const idle = alarm('RecorderIdleSec');
+    expect(idle.Statistic).toBe('Maximum');
+    expect(idle.ComparisonOperator).toBe('GreaterThanOrEqualToThreshold');
+    expect(idle.Threshold).toBe(900);
   });
 });
