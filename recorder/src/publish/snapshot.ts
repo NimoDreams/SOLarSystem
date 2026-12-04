@@ -59,9 +59,11 @@ interface EventRow {
 }
 
 interface TokenDetailsRow {
-  mint: string; holders: number | null; top10_pct: number | null; mint_authority: number | null; freeze_authority: number | null; fetched_at: number;
+  mint: string; holders: number | null; top10_pct: number | null; mint_authority: number | null; freeze_authority: number | null;
+  /** When the values were read; null when the token was only ever checked (no usable answer yet). */
+  fetched_at: number | null;
 }
-interface PoolDetailsRow { address: string; locked_liquidity_pct: number | null; fetched_at: number }
+interface PoolDetailsRow { address: string; locked_liquidity_pct: number | null; fetched_at: number | null }
 
 const one = <T>(db: Db, sql: string, ...params: unknown[]): T => db.prepare(sql).get(...params) as T;
 

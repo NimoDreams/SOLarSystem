@@ -213,9 +213,9 @@ describe('takeSnapshot', () => {
       pool({ address: 'P3', liquidityUsd: 100, dex: 'orca', change24hPct: 1 }),
       pool({ address: 'P4', liquidityUsd: 100, dex: null as unknown as string }),
     ], { now: T, sweep: 'partial' });
-    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at) VALUES (?, ?, ?, ?, ?, ?)').run('M1', 120, 33.5, 1, 0, T - 5);
-    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at) VALUES (?, ?, ?)').run('P2', 100, T - 9);
-    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at) VALUES (?, ?, ?)').run('P1', 5, T - 8);
+    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run('M1', 120, 33.5, 1, 0, T - 5, T - 1);
+    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at, checked_at) VALUES (?, ?, ?, ?)').run('P2', 100, T - 9, T - 1);
+    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at, checked_at) VALUES (?, ?, ?, ?)').run('P1', 5, T - 8, T - 8);
     const m = takeSnapshot(rw, T).memecoins[0]!;
     expect(m).toMatchObject({ mint: 'M1', topPool: 'P2', quoteMint: 'Q1' });
     expect([...m.dexes].sort()).toEqual(['orca', 'raydium']);
@@ -230,7 +230,7 @@ describe('takeSnapshot', () => {
     const rw = track(openDb(file));
     ingestPools(rw, [pool()], { now: T, sweep: 'partial' });
     rw.prepare("UPDATE memecoins SET price_change_24h_pct = -12.5 WHERE mint = 'M1'").run();
-    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at) VALUES (?, NULL, NULL, NULL, NULL, ?)').run('M1', T);
+    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at, checked_at) VALUES (?, NULL, NULL, NULL, NULL, ?, ?)').run('M1', T, T);
     const m = takeSnapshot(rw, T).memecoins[0]!;
     expect(m.change24hPct).toBe(-12.5);
     expect(m.details).toMatchObject({ holders: null, top10Pct: null, mintAuthority: null, freezeAuthority: null, detailsFetchedAt: T, lockedLiquidityPct: null, lockedFetchedAt: null });
@@ -239,8 +239,8 @@ describe('takeSnapshot', () => {
   it('details is null for a token never fetched, and half-filled when only one half exists', () => {
     const rw = track(openDb(file));
     ingestPools(rw, [pool(), pool({ address: 'PB', baseMint: 'MB' }), pool({ address: 'PC', baseMint: 'MC' })], { now: T, sweep: 'partial' });
-    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at) VALUES (?, ?, ?)').run('PB', 50, T - 2);
-    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at) VALUES (?, ?, ?, ?, ?, ?)').run('MC', 9, 80, 0, 0, T - 3);
+    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at, checked_at) VALUES (?, ?, ?, ?)').run('PB', 50, T - 2, T - 2);
+    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run('MC', 9, 80, 0, 0, T - 3, T - 3);
     const by = new Map(takeSnapshot(rw, T).memecoins.map((m) => [m.mint, m]));
     expect(by.get('M1')?.details).toBeNull();
     expect(by.get('MB')?.details).toEqual({
@@ -249,6 +249,18 @@ describe('takeSnapshot', () => {
     expect(by.get('MC')?.details).toEqual({
       holders: 9, top10Pct: 80, mintAuthority: false, freezeAuthority: false, detailsFetchedAt: T - 3, lockedLiquidityPct: null, lockedFetchedAt: null,
     });
+  });
+
+  it('detailsFetchedAt and lockedFetchedAt are null for rows that were only ever checked, never read', () => {
+    const rw = track(openDb(file));
+    ingestPools(rw, [pool()], { now: T, sweep: 'partial' });
+    rw.prepare('INSERT INTO token_details (mint, checked_at) VALUES (?, ?)').run('M1', T - 4);
+    rw.prepare('INSERT INTO pool_details (address, checked_at) VALUES (?, ?)').run('P1', T - 4);
+    const m = takeSnapshot(rw, T).memecoins[0]!;
+    expect(m.details).toEqual({
+      holders: null, top10Pct: null, mintAuthority: null, freezeAuthority: null, detailsFetchedAt: null, lockedLiquidityPct: null, lockedFetchedAt: null,
+    });
+    expect(buildSystem(takeSnapshot(rw, T), new Map())).toBeDefined();
   });
 });
 
@@ -349,10 +361,10 @@ describe('a recorder-v4 database', () => {
   it('a v5 database whose new tables are still absent (only some exist) also works', () => {
     const raw = new Database(file);
     raw.exec(V4_DDL);
-    raw.exec('CREATE TABLE token_details (mint TEXT PRIMARY KEY, holders INTEGER, top10_pct REAL, mint_authority INTEGER, freeze_authority INTEGER, fetched_at INTEGER NOT NULL)');
+    raw.exec('CREATE TABLE token_details (mint TEXT PRIMARY KEY, holders INTEGER, top10_pct REAL, mint_authority INTEGER, freeze_authority INTEGER, fetched_at INTEGER, checked_at INTEGER NOT NULL)');
     raw.prepare("INSERT INTO pools (address, base_mint, quote_mint, dex, first_seen_at, updated_at) VALUES ('P1', 'M1', 'Q1', 'orca', ?, ?)").run(T, T);
     raw.prepare("INSERT INTO memecoins (mint, company_id, tier, tier_since) VALUES ('M1', 'unlisted:Q1', 'dust', ?)").run(T);
-    raw.prepare("INSERT INTO token_details (mint, holders, fetched_at) VALUES ('M1', 7, ?)").run(T);
+    raw.prepare("INSERT INTO token_details (mint, holders, fetched_at, checked_at) VALUES ('M1', 7, ?, ?)").run(T, T);
     raw.close();
     const ro = track(openDbReadOnly(file));
     const s = takeSnapshot(ro, T);
