@@ -98,9 +98,10 @@ describe('ingestPools', () => {
     );
     expect(memecoin(db, 'M1').price_change_24h_pct).toBe(-12.5);
     expect(db.prepare("select price_change_24h_pct c from pools where address = 'P1'").get()).toEqual({ c: 5 });
-    // a pool with no reading keeps its last change, as it keeps its price
+    // a later reading with no change clears it: a 24h change has no age of its own, so a stale one would read as current
     ingestPools(db, [pool({ address: 'P2', liquidityUsd: 8000, change24hPct: null })], { now: T + 5, sweep: 'partial' });
-    expect(memecoin(db, 'M1').price_change_24h_pct).toBe(-12.5);
+    expect(db.prepare("select price_change_24h_pct c from pools where address = 'P2'").get()).toEqual({ c: null });
+    expect(memecoin(db, 'M1').price_change_24h_pct).toBeNull();
   });
 
   it('a change in the 24h change alone writes no observation', () => {

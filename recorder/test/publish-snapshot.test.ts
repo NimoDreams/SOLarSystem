@@ -223,7 +223,8 @@ describe('takeSnapshot', () => {
       holders: 120, top10Pct: 33.5, mintAuthority: true, freezeAuthority: false, detailsFetchedAt: T - 5,
       lockedLiquidityPct: 100, lockedFetchedAt: T - 9,
     });
-    expect(typeof m.change24hPct === 'number' || m.change24hPct === null).toBe(true);
+    // the deepest pool's (P2) change
+    expect(m.change24hPct).toBe(7);
   });
 
   it('reads the memecoin 24h change column and turns an unknown authority into null', () => {
