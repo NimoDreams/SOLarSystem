@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../src/db.js';
+import { JOB_NAMES } from '../src/meta.js';
 import { collectStatus, formatStatus } from '../src/status.js';
 
 const T = Date.parse('2026-12-04T10:00:00Z') / 1000;
@@ -8,6 +9,9 @@ describe('collectStatus', () => {
   it('reports zeros on an empty database', () => {
     const s = collectStatus(openDb(':memory:'), { now: T, dailyCap: 22000 });
     expect(s).toMatchObject({ pools: 0, memecoinsByTier: {}, companiesWithSolanaToken: 0, planets: 0, unlistedStandIns: 0, accessRefusedSince: null, incompleteInARow: { activeSweep: 0, fullSweep: 0 }, eventsByKind: {}, callsToday: 0, dailyCap: 22000, dbBytes: null, recordingEndedAt: null });
+    expect(Object.keys(s.jobLastRun).sort()).toEqual([...JOB_NAMES].sort());
+    expect(Object.keys(s.jobFailures).sort()).toEqual([...JOB_NAMES].sort());
+    expect(Object.keys(s.jobNextRetry).sort()).toEqual([...JOB_NAMES].sort());
     expect(s.jobLastRun['newLaunches']).toBeNull();
     expect(formatStatus(s)).toContain('API calls today:');
   });

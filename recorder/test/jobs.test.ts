@@ -87,8 +87,26 @@ describe('buildJobs', () => {
   it('declares the intervals', () => {
     const jobs = buildJobs(fake(() => []).cg, db, o);
     expect(Object.fromEntries(jobs.map((j) => [j.name, typeof j.everySec === 'function' ? j.everySec() : j.everySec]))).toEqual({
-      newLaunches: 60, mostActive: 60, activeSweep: 1800, fullSweep: 43200, stockMarkets: 900, companyList: 86400,
+      newLaunches: 60, mostActive: 60, activeSweep: 1800, fullSweep: 43200, stockMarkets: 900, companyList: 86400, stockTokensPlanets: 900, stockTokensStars: 21600,
     });
+    expect(jobs.map((j) => j.name)).toHaveLength(8);
+  });
+
+  it('the stock token jobs read the planets\' and the stars\' mints, and stop when aborted', async () => {
+    const m = (c: string): string => `Xs${c}`.padEnd(40, 'k');
+    db.prepare('insert into company_tokens (mint, company_id) values (?, ?)').run(m('a'), 'planet');
+    db.prepare('insert into company_tokens (mint, company_id) values (?, ?)').run(m('b'), 'star');
+    db.prepare("insert into memecoins (mint, company_id, tier, tier_since) values ('x', 'planet', 'dust', 1)").run();
+    const paths: string[] = [];
+    const cg: CgClient = { async get(path) { paths.push(path); return { data: [] }; } };
+    const jobs = buildJobs(cg, db, o);
+    await job(jobs, 'stockTokensPlanets').run(T);
+    await job(jobs, 'stockTokensStars').run(T);
+    expect(paths).toEqual([`/onchain/networks/solana/tokens/multi/${m('a')}`, `/onchain/networks/solana/tokens/multi/${m('b')}`]);
+    const ac = new AbortController();
+    ac.abort();
+    await expect(job(jobs, 'stockTokensStars').run(T, ac.signal)).rejects.toThrow(AbortedError);
+    expect(paths).toHaveLength(2);
   });
 
   it('newLaunches fetches page 2 only when all 20 rows on page 1 were unknown pools', async () => {

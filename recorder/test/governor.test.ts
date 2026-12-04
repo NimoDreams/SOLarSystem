@@ -48,3 +48,23 @@ describe('governor', () => {
     expect(db.prepare('select calls from api_calls').get()).toEqual({ calls: 1 });
   });
 });
+
+describe('governor: the stock token jobs', () => {
+  it('the new jobs stop first', () => {
+    const { g } = setup();
+    g.record(59);
+    expect(g.allows('stockTokensStars')).toBe(true);
+    g.record(1);
+    expect(g.allows('stockTokensStars')).toBe(false);
+    expect(g.allows('tokenDetails')).toBe(true);
+    g.record(5);
+    expect(g.allows('tokenDetails')).toBe(false);
+    expect(g.allows('stockTokensPlanets')).toBe(true);
+    g.record(5);
+    expect(g.allows('stockTokensPlanets')).toBe(false);
+    expect(g.allows('companyList')).toBe(true);
+    g.record(5);
+    expect(g.allows('companyList')).toBe(false);
+  });
+});
+

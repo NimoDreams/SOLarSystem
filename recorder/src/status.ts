@@ -2,10 +2,9 @@ import Database from 'better-sqlite3';
 import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Db } from './db.js';
-import { getMeta } from './meta.js';
+import { JOB_NAMES, getMeta } from './meta.js';
 import { displayPath, resolveDbPath } from './paths.js';
 
-const JOBS = ['newLaunches', 'mostActive', 'activeSweep', 'fullSweep', 'stockMarkets', 'companyList'];
 
 export interface Status {
   pools: number;
@@ -59,9 +58,9 @@ export function collectStatus(db: Db, o: { now: number; dailyCap: number; dbPath
     eventsByKind: group(db, 'SELECT kind AS k, COUNT(*) AS n FROM events GROUP BY kind ORDER BY kind'),
     callsToday: calls?.calls ?? 0,
     dailyCap: o.dailyCap,
-    jobLastRun: Object.fromEntries(JOBS.map((j) => [j, metaNum(`job:${j}:last`)])),
-    jobFailures: Object.fromEntries(JOBS.map((j) => [j, metaNum(`job:${j}:failures`) ?? 0])),
-    jobNextRetry: Object.fromEntries(JOBS.map((j) => [j, metaNum(`job:${j}:retry_at`)])),
+    jobLastRun: Object.fromEntries(JOB_NAMES.map((j) => [j, metaNum(`job:${j}:last`)])),
+    jobFailures: Object.fromEntries(JOB_NAMES.map((j) => [j, metaNum(`job:${j}:failures`) ?? 0])),
+    jobNextRetry: Object.fromEntries(JOB_NAMES.map((j) => [j, metaNum(`job:${j}:retry_at`)])),
     dbBytes,
     recordingEndedAt: metaNum('recording_ended_at'),
     accessRefusedSince: metaNum('access_refused_since'),

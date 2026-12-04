@@ -11,7 +11,7 @@ const DEFAULT_DELAY_MS = 130;
 const MAX_MARKET_PAGES = 40;
 const UNLISTED = 'unlisted:';
 /** Solana addresses are base58 and 32 to 44 characters long. */
-const SOLANA_MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+export const SOLANA_MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 function clean(v: unknown, max: number): string {
   if (typeof v !== 'string') return '';
