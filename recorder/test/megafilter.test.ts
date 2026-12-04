@@ -33,7 +33,21 @@ function withName(j: Json, name: string): Json {
   return c;
 }
 
+function withAttr(j: Json, attrs: Json): Json {
+  const c = clone(j);
+  Object.assign(c.data[0].attributes, attrs);
+  return c;
+}
+
 describe('parseMegafilterPage', () => {
+  it('reads the 24h price change, and treats anything unusable as null', () => {
+    const f = fixture('megafilter-volume');
+    expect(parseMegafilterPage(f)[0]!.change24hPct).toBe(1.63);
+    expect(parseMegafilterPage(withAttr(f, { price_change_percentage: { h24: 'abc' } }))[0]!.change24hPct).toBeNull();
+    expect(parseMegafilterPage(withAttr(f, { price_change_percentage: null }))[0]!.change24hPct).toBeNull();
+    expect(parseMegafilterPage(withAttr(f, { price_change_percentage: {} }))[0]!.change24hPct).toBeNull();
+  });
+
   it('parses a real page into 20 well-formed rows', () => {
     for (const name of ['megafilter-newest', 'megafilter-volume']) {
       const rows = parseMegafilterPage(fixture(name));

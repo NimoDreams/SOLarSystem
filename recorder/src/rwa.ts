@@ -20,7 +20,8 @@ function clean(v: unknown, max: number): string {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const finiteOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const positiveOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+const nonNegativeOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
 
 interface ListEntry {
   id: string;
@@ -165,7 +166,7 @@ export async function refreshMarkets(cg: CgClient, db: Db, now: number): Promise
         const id = clean(e.id, MAX_ID);
         if (id === '') continue;
         const m = isObject(e.tokenized_market_data) ? e.tokenized_market_data : {};
-        const r = s.market.run(finiteOrNull(m.current_price), finiteOrNull(m.market_cap), finiteOrNull(m.total_volume), now, id);
+        const r = s.market.run(positiveOrNull(m.current_price), positiveOrNull(m.market_cap), nonNegativeOrNull(m.total_volume), now, id);
         updated += r.changes;
       }
     })();

@@ -39,7 +39,7 @@ function seed(): void {
   const db = openDb(dbFile);
   ingestPools(db, [{
     address: 'P1', createdAt: T - 600, dex: 'pump-fun', baseMint: 'M1', baseSymbol: 'MEME', baseName: 'Meme Coin',
-    quoteMint: 'Q1', quoteSymbol: 'TSLAx', liquidityUsd: 3000, volume24hUsd: 50, priceUsd: 0.5,
+    quoteMint: 'Q1', quoteSymbol: 'TSLAx', liquidityUsd: 3000, volume24hUsd: 50, priceUsd: 0.5, change24hPct: null,
   }], { now: T - 10, sweep: 'partial' });
   db.pragma('wal_checkpoint(TRUNCATE)');
   db.close();

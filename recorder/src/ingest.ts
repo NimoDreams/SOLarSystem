@@ -23,6 +23,7 @@ interface PoolStored {
   liquidity_usd: number | null;
   volume_24h_usd: number | null;
   price_usd: number | null;
+  price_change_24h_pct: number | null;
   /** When liquidity_usd was last really read (a non-null value arrived); never moved by zeroing. */
   liquidity_read_at: number | null;
 }
@@ -50,15 +51,16 @@ function prepareAll(db: Db) {
     ),
     poolExists: db.prepare('SELECT 1 FROM pools WHERE address = ?'),
     insertPool: db.prepare(
-      `INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, price_usd, updated_at, liquidity_read_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, price_usd, updated_at, liquidity_read_at, price_change_24h_pct)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     updatePool: db.prepare(
       `UPDATE pools SET liquidity_usd = COALESCE(?, liquidity_usd), volume_24h_usd = COALESCE(?, volume_24h_usd),
-         price_usd = COALESCE(?, price_usd), updated_at = ?, liquidity_read_at = COALESCE(?, liquidity_read_at) WHERE address = ?`,
+         price_usd = COALESCE(?, price_usd), updated_at = ?, liquidity_read_at = COALESCE(?, liquidity_read_at),
+         price_change_24h_pct = COALESCE(?, price_change_24h_pct) WHERE address = ?`,
     ),
     poolsOfMemecoin: db.prepare(
-      `SELECT address, dex, created_at, liquidity_usd, volume_24h_usd, price_usd, liquidity_read_at FROM pools p
+      `SELECT address, dex, created_at, liquidity_usd, volume_24h_usd, price_usd, price_change_24h_pct, liquidity_read_at FROM pools p
        WHERE base_mint = ? AND COALESCE((SELECT company_id FROM company_tokens WHERE mint = p.quote_mint), ? || p.quote_mint) = ?`,
     ),
     memecoin: db.prepare(
@@ -67,12 +69,12 @@ function prepareAll(db: Db) {
     companyMemecoinCount: db.prepare('SELECT COUNT(*) AS n FROM memecoins WHERE company_id = ?'),
     insertMemecoin: db.prepare(
       `INSERT INTO memecoins (mint, company_id, name, symbol, origin_dex, first_pool_created_at, last_active_at,
-         liquidity_usd, volume_24h_usd, price_usd, tier, tier_since, low_liquidity_streak, last_check_sweep)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         liquidity_usd, volume_24h_usd, price_usd, tier, tier_since, low_liquidity_streak, last_check_sweep, price_change_24h_pct)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     updateMemecoin: db.prepare(
       `UPDATE memecoins SET name = ?, symbol = ?, origin_dex = ?, first_pool_created_at = ?, last_active_at = ?,
-         liquidity_usd = ?, volume_24h_usd = ?, price_usd = ?, tier = ?, tier_since = ?, low_liquidity_streak = ?, last_check_sweep = ?
+         liquidity_usd = ?, volume_24h_usd = ?, price_usd = ?, tier = ?, tier_since = ?, low_liquidity_streak = ?, last_check_sweep = ?, price_change_24h_pct = ?
        WHERE mint = ? AND company_id = ?`,
     ),
     lastObservation: db.prepare(
@@ -168,6 +170,7 @@ function recompute(
   }
   const liquidity = deepest.liquidity_usd ?? 0;
   const price = deepest.price_usd;
+  const change = deepest.price_change_24h_pct;
   const originDex = earliest.dex ?? '';
   const firstCreated = earliest.created_at ?? now;
 
@@ -212,7 +215,7 @@ function recompute(
     const first = (s.companyMemecoinCount.get(companyId) as { n: number }).n === 0;
     s.insertMemecoin.run(
       mint, companyId, name, symbol, originDex, firstCreated, lastActive,
-      liquidity, volume, price, result.tier, now, result.lowLiquidityStreak, checkSweep,
+      liquidity, volume, price, result.tier, now, result.lowLiquidityStreak, checkSweep, change,
     );
     if (!s.launchExists.get(mint, companyId)) {
       write(firstCreated, 'launch', null, { dex: originDex, liquidityUsd: liquidity });
@@ -225,7 +228,7 @@ function recompute(
     s.updateMemecoin.run(
       name, symbol, originDex, firstCreated, lastActive, liquidity, volume, price,
       result.tier, changed ? now : stored.tier_since,
-      result.lowLiquidityStreak, checkSweep, mint, companyId,
+      result.lowLiquidityStreak, checkSweep, change, mint, companyId,
     );
     if (changed) {
       const kind = result.tier === 'moon' ? 'promoted' : stored.tier === 'moon' ? 'demoted'
@@ -266,11 +269,11 @@ export function ingestPools(
       // only a row that carries a liquidity value is a reading of it
       const readAt = row.liquidityUsd !== null ? o.now : null;
       if (s.poolExists.get(row.address)) {
-        s.updatePool.run(row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, readAt, row.address);
+        s.updatePool.run(row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, readAt, row.change24hPct ?? null, row.address);
       } else {
         s.insertPool.run(
           row.address, row.baseMint, row.quoteMint, row.dex, row.createdAt, o.now,
-          row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, readAt,
+          row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, readAt, row.change24hPct ?? null,
         );
         out.newPools++;
       }

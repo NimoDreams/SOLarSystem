@@ -23,14 +23,14 @@ function setupSchema(db: Db): void {
       address TEXT PRIMARY KEY, base_mint TEXT NOT NULL, quote_mint TEXT NOT NULL, dex TEXT,
       created_at INTEGER, first_seen_at INTEGER NOT NULL,
       liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL, updated_at INTEGER NOT NULL,
-      liquidity_read_at INTEGER
+      liquidity_read_at INTEGER, price_change_24h_pct REAL
     );
     CREATE INDEX IF NOT EXISTS pools_base_quote ON pools (base_mint, quote_mint);
     CREATE TABLE IF NOT EXISTS memecoins (
       mint TEXT NOT NULL, company_id TEXT NOT NULL, name TEXT, symbol TEXT, origin_dex TEXT,
       first_pool_created_at INTEGER, last_active_at INTEGER,
       liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL,
-      tier TEXT NOT NULL, tier_since INTEGER NOT NULL, low_liquidity_streak INTEGER NOT NULL DEFAULT 0, last_check_sweep INTEGER,
+      tier TEXT NOT NULL, tier_since INTEGER NOT NULL, low_liquidity_streak INTEGER NOT NULL DEFAULT 0, last_check_sweep INTEGER, price_change_24h_pct REAL,
       PRIMARY KEY (mint, company_id)
     );
     CREATE INDEX IF NOT EXISTS memecoins_company ON memecoins (company_id);
@@ -50,6 +50,10 @@ function setupSchema(db: Db): void {
   // A pools table created by an earlier build lacks this column; its rows stay NULL until really read.
   const poolColumns = db.prepare('SELECT name FROM pragma_table_info(?)').all('pools') as Array<{ name: string }>;
   if (!poolColumns.some((c) => c.name === 'liquidity_read_at')) db.exec('ALTER TABLE pools ADD COLUMN liquidity_read_at INTEGER');
+  // Tables created by an earlier build lack the 24h change; its rows stay NULL until a pool reports one. Added at the end, so an older recorder still opens the file.
+  if (!poolColumns.some((c) => c.name === 'price_change_24h_pct')) db.exec('ALTER TABLE pools ADD COLUMN price_change_24h_pct REAL');
+  const memecoinColumns = db.prepare('SELECT name FROM pragma_table_info(?)').all('memecoins') as Array<{ name: string }>;
+  if (!memecoinColumns.some((c) => c.name === 'price_change_24h_pct')) db.exec('ALTER TABLE memecoins ADD COLUMN price_change_24h_pct REAL');
 }
 
 export function openDb(path: string): Db {

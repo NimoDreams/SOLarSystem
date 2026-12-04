@@ -32,6 +32,7 @@ function pool(o: Partial<PoolRow> = {}): PoolRow {
     liquidityUsd: 3000,
     volume24hUsd: 50,
     priceUsd: 0.5,
+    change24hPct: null,
     ...o,
   };
 }
@@ -83,6 +84,32 @@ describe('ingestPools', () => {
     expect(count(db, 'events')).toBe(2);
     expect(count(db, 'observations')).toBe(1);
     expect(count(db, 'pools')).toBe(1);
+  });
+
+  it("a memecoin carries its deepest pool's 24h change", () => {
+    const db = openDb(':memory:');
+    ingestPools(
+      db,
+      [
+        pool({ address: 'P1', liquidityUsd: 3000, change24hPct: 5 }),
+        pool({ address: 'P2', createdAt: T - 100, liquidityUsd: 8000, change24hPct: -12.5 }),
+      ],
+      { now: T, sweep: 'partial' },
+    );
+    expect(memecoin(db, 'M1').price_change_24h_pct).toBe(-12.5);
+    expect(db.prepare("select price_change_24h_pct c from pools where address = 'P1'").get()).toEqual({ c: 5 });
+    // a pool with no reading keeps its last change, as it keeps its price
+    ingestPools(db, [pool({ address: 'P2', liquidityUsd: 8000, change24hPct: null })], { now: T + 5, sweep: 'partial' });
+    expect(memecoin(db, 'M1').price_change_24h_pct).toBe(-12.5);
+  });
+
+  it('a change in the 24h change alone writes no observation', () => {
+    const db = openDb(':memory:');
+    ingestPools(db, [pool({ change24hPct: 1 })], { now: T, sweep: 'partial' });
+    const before = count(db, 'observations');
+    ingestPools(db, [pool({ change24hPct: 9 })], { now: T + 60, sweep: 'partial' });
+    expect(count(db, 'observations')).toBe(before);
+    expect(memecoin(db, 'M1').price_change_24h_pct).toBe(9);
   });
 
   it('aggregates two pools into one memecoin: deepest liquidity, summed volume, earliest origin', () => {

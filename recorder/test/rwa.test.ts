@@ -206,7 +206,7 @@ describe('refreshCompanies never detaches a mint that has pools', () => {
   }
   const row = (liquidityUsd: number, quoteMint = MX): PoolRow => ({
     address: 'PoolC', createdAt: T - 3600, dex: 'raydium', baseMint: MEME, baseSymbol: 'MEME', baseName: 'Meme',
-    quoteMint, quoteSymbol: 'xX', liquidityUsd, volume24hUsd: 500, priceUsd: 1,
+    quoteMint, quoteSymbol: 'xX', liquidityUsd, volume24hUsd: 500, priceUsd: 1, change24hPct: null,
   });
   const owner = (db: Db, mint: string) =>
     (db.prepare('select company_id from company_tokens where mint = ?').get(mint) as { company_id: string } | undefined)?.company_id;
@@ -330,6 +330,21 @@ describe('refreshMarkets', () => {
     expect(company(db, 'a')).toMatchObject({ price_usd: null, market_cap_usd: null, volume_usd: null, markets_updated_at: T });
     expect(company(db, 'b')).toMatchObject({ price_usd: null, market_cap_usd: null, volume_usd: 12 });
     expect(company(db, 'c')).toMatchObject({ price_usd: null });
+  });
+
+  it('stores a zero or negative price or market cap as missing, and keeps a zero volume', async () => {
+    const db = openDb(':memory:');
+    const f = fake();
+    seed(db, ['a', 'b', 'c']);
+    f.override.set('/rwas/markets', [
+      { id: 'a', tokenized_market_data: { current_price: 0, market_cap: -5, total_volume: 0 } },
+      { id: 'b', tokenized_market_data: { current_price: -1, market_cap: 0, total_volume: -3 } },
+      { id: 'c', tokenized_market_data: { current_price: 0.01, market_cap: 7, total_volume: 2 } },
+    ]);
+    await refreshMarkets(f.cg, db, T);
+    expect(company(db, 'a')).toMatchObject({ price_usd: null, market_cap_usd: null, volume_usd: 0 });
+    expect(company(db, 'b')).toMatchObject({ price_usd: null, market_cap_usd: null, volume_usd: null });
+    expect(company(db, 'c')).toMatchObject({ price_usd: 0.01, market_cap_usd: 7, volume_usd: 2 });
   });
 
   it('stops after 40 pages', async () => {
