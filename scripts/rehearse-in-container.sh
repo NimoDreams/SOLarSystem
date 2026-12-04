@@ -145,6 +145,7 @@ CALLS=$WORK/calls.log
 STATE=$WORK/sysd
 install -d "$STUBS" "$STATE/active" "$STATE/enabled" /etc/systemd/system # the directory exists on a server
 : > "$CALLS"
+touch /etc/systemd/system/logrotate.timer # a server has the package's own timer; the stub looks for it here
 cat > "$STUBS/systemctl" <<'STUB'
 #!/bin/bash
 # Records every call; keeps active/enabled state; fails for a unit with no file in /etc/systemd/system.
@@ -344,6 +345,8 @@ assert_final_state() { # the state after the publisher is adopted
   expect "the shipper is not enabled" has_state is-enabled "$LOGSHIP" enabled
   expect "the shipper is not active" has_state is-active "$LOGSHIP" active
   expect_call "systemctl enable $LOGSHIP"
+  expect "the logrotate timer is not enabled" has_state is-enabled logrotate.timer enabled
+  expect_call "systemctl enable --now logrotate.timer"
   expect_call "$CTL_CALL"
   expect_before "systemctl start $REC" "$CTL_CALL"
   expect_before "systemctl start $PUB" "$CTL_CALL"

@@ -138,13 +138,15 @@ ship_logs() {
   local src="$1"
   has_logship "$src" || { echo "this release has no log shipping files; log shipping is left as it is"; return 0; }
   if ! rpm -q amazon-cloudwatch-agent >/dev/null 2>&1; then
-    dnf install -y amazon-cloudwatch-agent >/dev/null || { warn_logs "could not install amazon-cloudwatch-agent; run the update again later"; return 0; }
+    timeout 600 dnf install -y amazon-cloudwatch-agent >/dev/null || { warn_logs "could not install amazon-cloudwatch-agent; run the update again later"; return 0; }
   fi
   if ! rpm -q logrotate >/dev/null 2>&1; then
-    dnf install -y logrotate >/dev/null || warn_logs "could not install logrotate; the log file will not be rotated"
+    timeout 600 dnf install -y logrotate >/dev/null || warn_logs "could not install logrotate; the log file will not be rotated"
   fi
   install -d -m 755 /var/log/solarsystem /etc/logrotate.d || { warn_logs "could not create /var/log/solarsystem"; return 0; }
   install -m 644 "$src"/infra/lib/logrotate-solarsystem.conf /etc/logrotate.d/solarsystem || { warn_logs "could not install the logrotate config"; return 0; }
+  # The package's own timer runs logrotate daily; enabling it twice changes nothing.
+  systemctl enable --now logrotate.timer || warn_logs "could not enable logrotate.timer; the log file will not be rotated"
   install -m 644 "$src"/infra/lib/cloudwatch-agent.json /etc/solarsystem/cloudwatch-agent.json || { warn_logs "could not install the agent config"; return 0; }
   install -m 644 "$src"/infra/lib/systemd/solarsystem-logship.service /etc/systemd/system/ || { warn_logs "could not install the shipper unit"; return 0; }
   systemctl daemon-reload || { warn_logs "daemon-reload failed"; return 0; }

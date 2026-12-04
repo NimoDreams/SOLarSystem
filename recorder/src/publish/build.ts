@@ -242,7 +242,8 @@ export function buildMeta(s: Snapshot, files: MetaFile['files']): MetaFile {
     counts: {
       pools: zero(s.poolCount),
       companies: shown.length,
-      planets: shown.filter((c) => c.kind === 'planet').length,
+      planets: shown.filter((c) => c.kind === 'planet' && !c.company.unlisted).length,
+      standIns: shown.filter((c) => c.kind === 'planet' && c.company.unlisted).length,
       stars: shown.filter((c) => c.kind === 'star').length,
       memecoins: Object.fromEntries(TIERS.map((t) => [t, memecoins[t]])) as Record<Tier, number>,
     },

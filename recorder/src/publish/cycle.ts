@@ -1,6 +1,7 @@
 import { CACHE_SECONDS, keys, type MetaFile } from '@solarsystem/shared';
 import type { Db } from '../db.js';
 import { buildArrivals, buildMeta, buildPlanets, buildSystem, buildTables, contentHash, encode, type PlanetNorm } from './build.js';
+import { describeError } from './errors.js';
 import type { Heartbeat } from './heartbeat.js';
 import type { SampleStore } from './samples.js';
 import type { Sink } from './sink.js';
@@ -9,8 +10,6 @@ import { takeSnapshot } from './snapshot.js';
 export interface Publisher {
   cycle(now: number): Promise<{ written: string[]; skipped: number }>;
 }
-
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function createPublisher(o: {
   db: Db;
@@ -29,6 +28,15 @@ export function createPublisher(o: {
   let prev: { apiCallsTotal: number; lastRecordedAt: number | null } | null = null;
   let lastChangeAt: number | null = null;
 
+  /** A failed put says which file and what kind of failure, never the SDK's message (it holds account and bucket names). */
+  async function putFile(key: string, bytes: Buffer, cache: number): Promise<void> {
+    try {
+      await o.sink.put(key, bytes, cache);
+    } catch (e) {
+      throw new Error(`put ${key}: ${describeError(e)}`);
+    }
+  }
+
   async function run(now: number): Promise<{ written: string[]; skipped: number }> {
     const s = takeSnapshot(o.db, now);
     if (prev === null || prev.apiCallsTotal !== s.apiCallsTotal || prev.lastRecordedAt !== s.lastRecordedAt) lastChangeAt = now;
@@ -39,14 +47,14 @@ export function createPublisher(o: {
       try {
         o.samples.record(s);
       } catch (e) {
-        o.log(`could not record a planet sample: ${message(e)}`);
+        o.log(`could not record a planet sample: ${describeError(e)}`);
       }
     }
     let norms = new Map<string, PlanetNorm>();
     try {
       norms = o.samples.norms(now);
     } catch (e) {
-      o.log(`could not read planet history, publishing without it: ${message(e)}`);
+      o.log(`could not read planet history, publishing without it: ${describeError(e)}`);
     }
 
     const written: string[] = [];
@@ -57,7 +65,7 @@ export function createPublisher(o: {
         skipped++;
         return hash;
       }
-      await o.sink.put(key, bytes, cache);
+      await putFile(key, bytes, cache);
       putHashes.set(key, hash);
       written.push(key);
       return hash;
@@ -72,7 +80,7 @@ export function createPublisher(o: {
       const chunks = buildTables(s, now);
       for (const chunk of chunks) {
         // chunks are never "unchanged": a new version has new paths
-        await o.sink.put(keys.table(now, chunk.chunk), encode(chunk), CACHE_SECONDS.table);
+        await putFile(keys.table(now, chunk.chunk), encode(chunk), CACHE_SECONDS.table);
         written.push(keys.table(now, chunk.chunk));
       }
       tables = { version: now, chunks: chunks.length };
@@ -81,7 +89,7 @@ export function createPublisher(o: {
 
     // Last, and always: it never names a file that is not already in place.
     const meta = buildMeta(s, { system, arrivals, planets, tables });
-    await o.sink.put(keys.meta, encode(meta), CACHE_SECONDS.meta);
+    await putFile(keys.meta, encode(meta), CACHE_SECONDS.meta);
     written.push(keys.meta);
     return { written, skipped };
   }
@@ -106,7 +114,7 @@ export function createPublisher(o: {
     try {
       await o.heartbeat.report({ publishedOk, recorderIdleSec: lastChangeAt === null ? 0 : Math.max(0, now - lastChangeAt) });
     } catch (e) {
-      o.log(`heartbeat failed: ${message(e)}`);
+      o.log(`heartbeat failed: ${describeError(e)}`);
     }
   }
 }
