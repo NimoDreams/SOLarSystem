@@ -814,7 +814,10 @@ describe('logs to CloudWatch', () => {
   it('ship_logs installs the three files, the package only when missing, and loads the agent config', () => {
     const f = fn('ship_logs');
     expect(f).toContain('rpm -q amazon-cloudwatch-agent');
-    expect(f).toContain('dnf install -y');
+    expect(f).toContain('timeout 600 dnf install -y amazon-cloudwatch-agent');
+    expect(f).toContain('timeout 600 dnf install -y logrotate');
+    expect(f).not.toMatch(/^\s*dnf install/m);
+    expect(f).toContain('systemctl enable --now logrotate.timer || warn_logs');
     expect(f).toContain('"$src"/infra/lib/systemd/solarsystem-logship.service');
     expect(f).toContain('"$src"/infra/lib/logrotate-solarsystem.conf');
     expect(f).toContain('"$src"/infra/lib/cloudwatch-agent.json');
