@@ -177,11 +177,13 @@ else
   # Only what the recorder needs, as the service user, in a unit whose every
   # process is killed when the build ends; the lock descriptor is not passed on.
   # It can write only its build directory and cannot see the data volume at all.
+  # npm refuses to load one file as both its user and its global config, so the
+  # global one points at a root-owned path that is never created.
   systemd-run --unit=solarsystem-build --wait --collect --pipe --quiet -p User=solarsystem -p Group=solarsystem \
     -p KillMode=control-group -p WorkingDirectory="$BUILD/r" -p NoNewPrivileges=yes -p PrivateTmp=yes \
     -p ProtectSystem=strict -p ReadWritePaths="$BUILD" -p InaccessiblePaths="$DATA" \
     -E HOME="$BUILD/home" -E npm_config_cache="$BUILD/npm-cache" -E npm_config_userconfig=/dev/null \
-    -E npm_config_globalconfig=/dev/null -E GIT_CONFIG_NOSYSTEM=1 -E GIT_CONFIG_GLOBAL=/dev/null -E PATH=/usr/local/bin:/usr/bin:/bin \
+    -E npm_config_globalconfig=/etc/solarsystem/no-npmrc -E GIT_CONFIG_NOSYSTEM=1 -E GIT_CONFIG_GLOBAL=/dev/null -E PATH=/usr/local/bin:/usr/bin:/bin \
     /bin/bash -euo pipefail -c 'npm ci --workspace shared --workspace recorder --include-workspace-root && npm run build --workspace shared --workspace recorder' 9>&-
   # The recorder only reads its code: root owns it, nobody else can write it.
   chown -R root:root "$BUILD/r"

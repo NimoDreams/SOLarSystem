@@ -521,8 +521,13 @@ describe('update script hardening', () => {
   it('R40c: the build has a fresh HOME and npm cache inside staging, neutral git and npm config, and nothing on the data volume', () => {
     for (const x of [
       'HOME="$BUILD/home"', 'npm_config_cache="$BUILD/npm-cache"', 'npm_config_userconfig=/dev/null',
-      'npm_config_globalconfig=/dev/null', 'GIT_CONFIG_NOSYSTEM=1', 'GIT_CONFIG_GLOBAL=/dev/null', 'PATH=/usr/local/bin:/usr/bin:/bin',
+      'npm_config_globalconfig=/etc/solarsystem/no-npmrc', 'GIT_CONFIG_NOSYSTEM=1', 'GIT_CONFIG_GLOBAL=/dev/null', 'PATH=/usr/local/bin:/usr/bin:/bin',
     ]) expect(runCmd).toContain(x);
+    // npm exits at once when its user and global config are the same file
+    const cfg = (k: string) => new RegExp(`npm_config_${k}=(\\S+)`).exec(runCmd)?.[1];
+    expect(cfg('userconfig')).toBeTruthy();
+    expect(cfg('globalconfig')).toBeTruthy();
+    expect(cfg('globalconfig')).not.toBe(cfg('userconfig'));
     // the data volume appears only to be hidden from the build
     expect(runCmd).toContain('-p InaccessiblePaths="$DATA"');
     expect(runCmd.replace('-p InaccessiblePaths="$DATA"', '')).not.toMatch(/\/var\/lib\/solarsystem|\$DATA|\$HOME_DIR/);
