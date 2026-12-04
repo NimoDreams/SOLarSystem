@@ -15,7 +15,15 @@ describe('published contract', () => {
     expect(keys.system).toBe('system.json');
     expect(keys.arrivals).toBe('arrivals.json');
     expect(keys.planet('nvidia')).toBe('planets/nvidia.json');
-    expect(keys.planet('a/b ?')).toBe('planets/a%2Fb%20%3F.json');
+    expect(keys.planet('unlisted:Q1')).toBe('planets/unlisted~3aQ1.json');
+    expect(keys.planet('a/b ?')).toBe('planets/a~2fb~20~3f.json');
+    expect(keys.planet('~')).toBe('planets/~7e.json');
+    expect(keys.planet('a.b_c-d')).toBe('planets/a.b_c-d.json');
+    expect(keys.planet('\u00e9')).toBe('planets/~c3~a9.json');
+    expect(keys.planet('')).toBe('planets/~.json');
+    expect(keys.planet('.')).toBe('planets/~2e.json');
+    expect(keys.planet('..')).toBe('planets/~2e~2e.json');
+    expect(keys.planet('.a')).toBe('planets/.a.json');
     expect(keys.table(1764871200, 3)).toBe('tables/1764871200/memecoins-3.json');
   });
   it('fixes the tier codes and constants', () => {

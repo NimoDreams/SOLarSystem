@@ -9,11 +9,30 @@ export const TABLE_CHUNK_ROWS = 2000;
 export const ARRIVALS_LIMIT = 200;
 export const CACHE_SECONDS = { meta: 15, system: 30, arrivals: 15, planet: 30, table: 86400 } as const;
 
+/**
+ * A company id as a file name made only of characters that need no URL escaping, so the stored key and the
+ * URL path are byte-identical. Percent-encoding must not be used: S3 and static servers decode the request
+ * path before the lookup, so a stored key containing "%3A" could never be requested. UTF-8 bytes that are
+ * ASCII letters, digits, ".", "_" or "-" stay; every other byte becomes "~" and two lowercase hex digits
+ * ("~" itself too, so the mapping is one-to-one). An id of only dots would be a dot segment, so its dots are
+ * escaped; the empty id is "~", which no other id produces.
+ */
+function planetName(companyId: string): string {
+  if (companyId === '') return '~';
+  const onlyDots = /^\.+$/.test(companyId);
+  let out = '';
+  for (const byte of new TextEncoder().encode(companyId)) {
+    const ch = String.fromCharCode(byte);
+    out += /[A-Za-z0-9_-]/.test(ch) || (ch === '.' && !onlyDots) ? ch : `~${byte.toString(16).padStart(2, '0')}`;
+  }
+  return out;
+}
+
 export const keys = {
   meta: 'meta.json',
   system: 'system.json',
   arrivals: 'arrivals.json',
-  planet: (companyId: string): string => `planets/${encodeURIComponent(companyId)}.json`,
+  planet: (companyId: string): string => `planets/${planetName(companyId)}.json`,
   table: (version: number, chunk: number): string => `tables/${version}/memecoins-${chunk}.json`,
 };
 

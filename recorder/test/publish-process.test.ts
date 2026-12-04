@@ -54,7 +54,7 @@ describe('publisher process', () => {
     expect(meta.version).toBe(1);
     expect(Object.keys(meta.files.planets)).toEqual(['unlisted:Q1']);
     expect(existsSync(join(out, 'data/v1/system.json'))).toBe(true);
-    expect(existsSync(join(out, 'data/v1/planets/unlisted%3AQ1.json'))).toBe(true);
+    expect(existsSync(join(out, 'data/v1/planets/unlisted~3aQ1.json'))).toBe(true);
     expect(existsSync(join(dir, 'publisher.db'))).toBe(true);
     expect(r.stdout).toMatch(/published \d+ files, \d+ unchanged, \d+ ms/);
     expect(r.stdout + r.stderr).not.toContain(out);

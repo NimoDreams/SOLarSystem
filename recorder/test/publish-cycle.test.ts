@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CACHE_SECONDS, TABLE_CHUNK_ROWS, type MetaFile } from '@solarsystem/shared';
+import { CACHE_SECONDS, keys as fileKeys, TABLE_CHUNK_ROWS, type MetaFile } from '@solarsystem/shared';
 import { openDb, type Db } from '../src/db.js';
 import { ingestPools, relinkUnlisted } from '../src/ingest.js';
 import type { PoolRow } from '../src/megafilter.js';
@@ -66,7 +66,7 @@ describe('cycle', () => {
     const keys = keysOf(sink.puts);
     expect(keys).toContain('system.json');
     expect(keys).toContain('arrivals.json');
-    expect(keys).toContain('planets/unlisted%3AQ1.json');
+    expect(keys).toContain('planets/unlisted~3aQ1.json');
     expect(keys).toContain(`tables/${T}/memecoins-0.json`);
     expect(keys[keys.length - 1]).toBe('meta.json');
     expect(r.written).toEqual(keys);
@@ -75,8 +75,18 @@ describe('cycle', () => {
     expect(cache.get('meta.json')).toBe(CACHE_SECONDS.meta);
     expect(cache.get('system.json')).toBe(CACHE_SECONDS.system);
     expect(cache.get('arrivals.json')).toBe(CACHE_SECONDS.arrivals);
-    expect(cache.get('planets/unlisted%3AQ1.json')).toBe(CACHE_SECONDS.planet);
+    expect(cache.get('planets/unlisted~3aQ1.json')).toBe(CACHE_SECONDS.planet);
     expect(cache.get(`tables/${T}/memecoins-0.json`)).toBe(CACHE_SECONDS.table);
+  });
+
+  it('every key put needs no URL escaping, so the stored key and the URL path are the same', async () => {
+    const { publisher, sink } = setup();
+    await publisher.cycle(T);
+    expect(sink.puts.map((p) => p.key)).toContain('planets/unlisted~3aQ1.json');
+    for (const { key } of sink.puts) {
+      expect(key).toMatch(/^[A-Za-z0-9._~/-]+$/);
+      expect(decodeURIComponent(key)).toBe(key);
+    }
   });
 
   it('a second cycle with no change writes meta.json only, and logs the counts', async () => {
@@ -95,7 +105,7 @@ describe('cycle', () => {
     ingestPools(db, [pool({ liquidityUsd: 3100 })], { now: T + 30, sweep: 'partial' });
     const before = sink.puts.length;
     await publisher.cycle(T + 60);
-    expect(keysOf(sink.puts.slice(before)).sort()).toEqual(['meta.json', 'planets/unlisted%3AQ1.json', 'system.json'].sort());
+    expect(keysOf(sink.puts.slice(before)).sort()).toEqual(['meta.json', 'planets/unlisted~3aQ1.json', 'system.json'].sort());
   });
 
   it('meta.files hashes equal the hashes of the bytes that were put', async () => {
@@ -105,7 +115,7 @@ describe('cycle', () => {
     expect(m.files.system).toBe(contentHash(sink.last('system.json')!));
     expect(m.files.arrivals).toBe(contentHash(sink.last('arrivals.json')!));
     for (const [id, h] of Object.entries(m.files.planets)) {
-      expect(h).toBe(contentHash(sink.last(`planets/${encodeURIComponent(id)}.json`)!));
+      expect(h).toBe(contentHash(sink.last(`${fileKeys.planet(id)}`)!));
     }
   });
 
