@@ -205,6 +205,25 @@ describe('cycle', () => {
   });
 });
 
+describe('error descriptions in the log', () => {
+  const awsError = (): Error => Object.assign(Object.assign(new Error('User arn:aws:sts::ACCT-ID:assumed-role/R/i-0abc is not authorized on arn:aws:s3:::some-bucket'), { name: 'AccessDenied' }), { $metadata: { httpStatusCode: 403 } });
+
+  it('a failed put throws the key, the error name and the status, never the SDK message', async () => {
+    const { publisher, sink } = setup();
+    sink.put = async () => { throw awsError(); };
+    const err = await publisher.cycle(T).catch((e: Error) => e);
+    expect((err as Error).message).toBe('put system.json: AccessDenied (403)');
+  });
+
+  it('a failing heartbeat is logged by name and status only', async () => {
+    const { publisher, logs } = setup({ hb: { report: async () => { throw awsError(); } } });
+    await publisher.cycle(T);
+    const text = logs.join('\n');
+    expect(text).toContain('heartbeat failed: AccessDenied (403)');
+    expect(text).not.toMatch(/arn:|ACCT-ID|some-bucket/);
+  });
+});
+
 describe('sample store failures and recording', () => {
   it('a throwing samples.record, samples.norms never stop publishing', async () => {
     const bad: SampleStore = {

@@ -49,7 +49,10 @@ export interface MetaFile {
   counts: {
     pools: number;
     companies: number;
+    /** Listed companies with a memecoin. An unlisted stand-in is not counted here (design section 5). */
     planets: number;
+    /** Unlisted stand-ins with a memecoin: in system.json as planets with `unlisted: true`, counted apart. */
+    standIns: number;
     stars: number;
     memecoins: Record<Tier, number>;
   };

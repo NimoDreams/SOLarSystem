@@ -304,7 +304,7 @@ As built (plan 2): the publisher, a second process beside the recorder (`recorde
 
 | File | Contents | Written | Cache |
 |---|---|---|---|
-| `meta.json` | schema version, `generatedAt`, `state` (`live`, `paused` while access is refused, `ended`), recording start, end and last-recorded times, counts (pools, companies, planets, stars, memecoins by tier), the rule values the recorder ran with, and a content hash for every other current file plus the current table version | every 60 s, last in each cycle | 15 s |
+| `meta.json` | schema version, `generatedAt`, `state` (`live`, `paused` while access is refused, `ended`), recording start, end and last-recorded times, counts (pools, companies, planets, unlisted stand-ins, stars, memecoins by tier; a stand-in is not counted as a planet), the rule values the recorder ran with, and a content hash for every other current file plus the current table version | every 60 s, last in each cycle | 15 s |
 | `system.json` | all companies, by id: planet or star, unlisted flag, issuers with their mints, market fields; per planet its sums (liquidity, 24h volume, launches in 24h), 7-day average volume, usual activity, days of history, tier counts, and a compact array of its non-faded memecoins (mint, tier, first pool time, liquidity, volume) | 60 s, when changed | 30 s |
 | `arrivals.json` | the latest 200 events, rebuilt from scratch every cycle, so a relinked memecoin never shows an event twice | 60 s, when changed | 15 s |
 | `planets/<key>.json` | full rows for that planet's non-faded memecoins; `<key>` is `keys.planet(id)` from `shared` (`~` escapes) | when changed, at most every 60 s | 30 s |

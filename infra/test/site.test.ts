@@ -57,7 +57,7 @@ const meta = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   recordingStartedAt: NOW - 86_400,
   recordingEndedAt: null,
   lastRecordedAt: NOW - 50,
-  counts: { pools: 7000, companies: 1100, planets: 45, stars: 1055, memecoins: { moon: 22, asteroid: 1700, dust: 4100, faded: 800 } },
+  counts: { pools: 7000, companies: 1100, planets: 45, standIns: 2, stars: 1055, memecoins: { moon: 22, asteroid: 1700, dust: 4100, faded: 800 } },
   rules: {},
   files: { system: 'a', arrivals: 'b', planets: {}, tables: null },
   ...over,

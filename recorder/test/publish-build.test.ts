@@ -252,12 +252,23 @@ describe('buildMeta', () => {
     const meta = buildMeta(s, { system: 'h1', arrivals: 'h2', planets: { b: 'p2', a: 'p1' }, tables: { version: 7, chunks: 1 } });
     expect(meta).toMatchObject({
       version: 1, generatedAt: T, state: 'paused', recordingStartedAt: T - 5000, lastRecordedAt: T - 30,
-      counts: { pools: 3, companies: 2, planets: 1, stars: 1, memecoins: { moon: 1, asteroid: 0, dust: 0, faded: 1 } },
+      counts: { pools: 3, companies: 2, planets: 1, standIns: 0, stars: 1, memecoins: { moon: 1, asteroid: 0, dust: 0, faded: 1 } },
       files: { system: 'h1', arrivals: 'h2', planets: { a: 'p1', b: 'p2' }, tables: { version: 7, chunks: 1 } },
     });
     expect(Object.keys(meta.files.planets)).toEqual(['a', 'b']);
     expect(meta.rules.moonLiquidityUsd).toBe(RULES.moonLiquidityUsd.value);
     expect(Object.keys(meta.rules).length).toBe(Object.keys(RULES).length);
+  });
+});
+
+describe('buildMeta stand-ins', () => {
+  it('counts a stand-in with a memecoin under standIns, never under planets', () => {
+    const s = snap({
+      companies: [co('a', { hasSolana: false }), co('unlisted:Q1', { unlisted: true }), co('star')],
+      memecoins: [coin('M1', 'a'), coin('M2', 'unlisted:Q1')],
+    });
+    const meta = buildMeta(s, { system: 'h', arrivals: 'h', planets: {}, tables: null });
+    expect(meta.counts).toMatchObject({ companies: 3, planets: 1, standIns: 1, stars: 1 });
   });
 });
 
