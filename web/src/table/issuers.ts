@@ -5,11 +5,14 @@ interface IssuerLike {
   name: string | null;
 }
 
-/** The known issuers, in their fixed order, matched case-insensitively on the name or the id. */
-const KNOWN: ReadonlyArray<{ match: string; colour: string }> = [
-  { match: 'xstocks', colour: '--issuer-xstocks' },
-  { match: 'ondo', colour: '--issuer-ondo' },
-  { match: 'backpack', colour: '--issuer-backpack' },
+/**
+ * The known issuers, in their fixed order. An issuer is known when its id or its name, trimmed and
+ * lower-cased, is exactly one of these: never by a part of it, so "Not Ondo Partners" is another issuer.
+ */
+const KNOWN: ReadonlyArray<{ names: readonly string[]; colour: string }> = [
+  { names: ['xstocks', 'xstocks-ecosystem'], colour: '--issuer-xstocks' },
+  { names: ['ondo', 'ondo finance', 'ondo-tokenized-assets'], colour: '--issuer-ondo' },
+  { names: ['backpack', 'backpack securities', 'backpack-securities-ecosystem'], colour: '--issuer-backpack' },
 ];
 
 /** Further issuers take these in order; any beyond them, and the `unknown` issuer, are grey. */
@@ -18,8 +21,9 @@ const UNKNOWN = '--issuer-unknown';
 
 /** The position of a known issuer in the fixed order, or null for any other. */
 export function knownRank(issuer: IssuerLike): number | null {
-  const text = `${issuer.id} ${issuer.name ?? ''}`.toLowerCase();
-  const i = KNOWN.findIndex((k) => text.includes(k.match));
+  const id = issuer.id.trim().toLowerCase();
+  const name = issuer.name?.trim().toLowerCase() ?? null;
+  const i = KNOWN.findIndex((k) => k.names.includes(id) || (name !== null && k.names.includes(name)));
   return i < 0 ? null : i;
 }
 

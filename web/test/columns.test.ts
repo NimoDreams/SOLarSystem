@@ -172,6 +172,13 @@ describe('issuer colours', () => {
     expect(issuerColour({ id: 'c', name: 'C' }, 2)).toBe('--issuer-6');
     expect(issuerColour({ id: 'd', name: 'D' }, 3)).toBe('--issuer-unknown');
     expect(issuerColour({ id: 'unknown', name: null }, 0)).toBe('--issuer-unknown');
+    expect(issuerColour({ id: 'ondo-tokenized-assets', name: 'Ondo Finance' }, 0)).toBe('--issuer-ondo');
+    expect(issuerColour({ id: 'q', name: '  BACKPACK Securities ' }, 0)).toBe('--issuer-backpack');
+  });
+
+  it('a known name inside another name is another issuer', () => {
+    expect(issuerColour({ id: 'not-ondo-partners', name: 'Not Ondo Partners' }, 0)).toBe('--issuer-4');
+    expect(issuerColour({ id: 'xstocks-copy', name: 'xStocks Copy' }, 1)).toBe('--issuer-5');
   });
 
   it('orders further issuers by how many companies they issue for, then id', () => {

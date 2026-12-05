@@ -50,11 +50,20 @@ const asText = (n: number | null): string => (n === null ? '' : String(n));
 /** A typed number as the URL would keep it; null for nothing or anything it would refuse. */
 const toNumber = (field: NumberField, d: string): number | null => (d.trim() === '' ? null : kept({ [field]: Number(d) })[field]);
 
-function NumberInput({ label, draft, onDraft }: { label: string; draft: string; onDraft: (d: string) => void }) {
+function NumberInput(p: { label: string; draft: string; onDraft: (d: string) => void; invalid?: boolean; describedBy?: string }) {
   return (
     <label className="filter filter-number">
-      <span className="filter-label">{label}</span>
-      <input type="number" min={0} step="any" inputMode="decimal" value={draft} onChange={(e) => onDraft(e.target.value)} />
+      <span className="filter-label">{p.label}</span>
+      <input
+        type="number"
+        min={0}
+        step="any"
+        inputMode="decimal"
+        value={p.draft}
+        aria-invalid={p.invalid === true ? true : undefined}
+        aria-describedby={p.invalid === true ? p.describedBy : undefined}
+        onChange={(e) => p.onDraft(e.target.value)}
+      />
     </label>
   );
 }
@@ -74,35 +83,45 @@ function LiquidityFilter() {
   );
 }
 
-/** Both ends of the age range are written together, and only while the minimum is not above the maximum. */
+/** The age range as typed: both ends, and whether they contradict each other (minimum above maximum). */
+function ageRange(minText: string, maxText: string): { lo: number | null; hi: number | null; invalid: boolean } {
+  const lo = toNumber('ageMinDays', minText);
+  const hi = toNumber('ageMaxDays', maxText);
+  const invalid = lo !== null && hi !== null && lo > hi;
+  // A contradictory range filters nothing: the view holds no age bound while the inputs say why.
+  return invalid ? { lo: null, hi: null, invalid } : { lo, hi, invalid };
+}
+
+// Both drafts are one string, so each is checked against the other: a number input never holds '|'.
+const pairText = (lo: string, hi: string): string => `${lo}|${hi}`;
+const splitPair = (d: string): [string, string] => {
+  const i = d.indexOf('|');
+  return [d.slice(0, i), d.slice(i + 1)];
+};
+
+/** Both ends of the age range are written together; while the minimum is above the maximum, neither is. */
 function AgeFilter() {
   const { view, set } = useView();
-  const [min, setMin] = useDraft(asText(view.ageMinDays), (d) => asText(toNumber('ageMinDays', d)));
-  const [max, setMax] = useDraft(asText(view.ageMaxDays), (d) => asText(toNumber('ageMaxDays', d)));
+  const [draft, setDraft] = useDraft(pairText(asText(view.ageMinDays), asText(view.ageMaxDays)), (d) => {
+    const r = ageRange(...splitPair(d));
+    return pairText(asText(r.lo), asText(r.hi));
+  });
+  const [min, max] = splitPair(draft);
+  const { invalid } = ageRange(min, max);
   const write = (minText: string, maxText: string): void => {
-    const lo = toNumber('ageMinDays', minText);
-    const hi = toNumber('ageMaxDays', maxText);
-    if (lo !== null && hi !== null && lo > hi) return;
-    set({ ageMinDays: lo, ageMaxDays: hi }, { push: false });
+    setDraft(pairText(minText, maxText));
+    const r = ageRange(minText, maxText);
+    set({ ageMinDays: r.lo, ageMaxDays: r.hi }, { push: false });
   };
   return (
     <>
-      <NumberInput
-        label="Minimum age (days)"
-        draft={min}
-        onDraft={(d) => {
-          setMin(d);
-          write(d, max);
-        }}
-      />
-      <NumberInput
-        label="Maximum age (days)"
-        draft={max}
-        onDraft={(d) => {
-          setMax(d);
-          write(min, d);
-        }}
-      />
+      <NumberInput label="Minimum age (days)" draft={min} onDraft={(d) => write(d, max)} invalid={invalid} describedBy="age-range-note" />
+      <NumberInput label="Maximum age (days)" draft={max} onDraft={(d) => write(min, d)} invalid={invalid} describedBy="age-range-note" />
+      {invalid && (
+        <span className="filter-note" id="age-range-note">
+          Minimum is above maximum.
+        </span>
+      )}
     </>
   );
 }

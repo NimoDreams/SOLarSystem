@@ -75,8 +75,8 @@ const since = (t: number | null, now: number): number | null => (t === null ? nu
 
 const C = {
   name: { id: 'name', heading: 'Name', numeric: false, value: companyLabel, title: companyLabel },
-  ticker: { id: 'ticker', heading: 'Ticker', numeric: false, value: ticker },
-  type: { id: 'type', heading: 'Type', numeric: false, value: (c) => c.assetType },
+  ticker: { id: 'ticker', heading: 'Ticker', numeric: false, value: ticker, title: (c) => ticker(c) ?? NA },
+  type: { id: 'type', heading: 'Type', numeric: false, value: (c) => c.assetType, title: (c) => c.assetType ?? NA },
   issuers: { id: 'issuers', heading: 'Issuers', numeric: false, value: issuersText, cell: (c) => <IssuerChips issuers={c.issuers} />, title: issuersText },
   price: { id: 'price', heading: 'Solana price', numeric: true, value: (c) => c.solana.priceUsd, cell: (c) => money(c.solana.priceUsd), defaultDesc: true },
   mcap: { id: 'mcap', heading: 'Market cap (all chains)', numeric: true, value: (c) => c.marketCapUsd, cell: (c) => money(c.marketCapUsd), defaultDesc: true },

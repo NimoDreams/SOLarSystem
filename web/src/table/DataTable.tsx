@@ -11,9 +11,12 @@ const OVERSCAN = 20;
 /** The scroll area's height when it cannot be measured (no layout, as in tests). */
 const FALLBACK_HEIGHT = 600;
 
-/** The rows to render: those in view plus `overscan` above and below, as [start, end). */
+/**
+ * The rows to render: those in view plus `overscan` above and below, as [start, end). The offset is
+ * clamped to the last full screen, so a list that shrank under a scrolled view never leaves an empty window.
+ */
 export function visibleRange(scrollTop: number, viewportHeight: number, rowHeight: number, count: number, overscan: number): { start: number; end: number } {
-  const top = Math.max(0, scrollTop);
+  const top = Math.min(Math.max(0, scrollTop), Math.max(0, count * rowHeight - viewportHeight));
   const end = Math.min(count, Math.ceil((top + viewportHeight) / rowHeight) + overscan);
   const start = Math.min(end, Math.max(0, Math.floor(top / rowHeight) - overscan));
   return { start, end };
@@ -110,7 +113,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
         <thead>
           <tr aria-rowindex={1}>
             {p.columns.map((c) => (
-              <th key={c.id} scope="col" className={c.numeric ? 'num' : undefined} aria-sort={c === active ? (desc ? 'descending' : 'ascending') : 'none'}>
+              <th key={c.id} scope="col" className={c.numeric ? 'num' : undefined} aria-sort={c === active ? (desc ? 'descending' : 'ascending') : undefined}>
                 <button type="button" onClick={() => sortBy(c)}>
                   {c.heading}
                   <span className="sort-mark" aria-hidden="true">

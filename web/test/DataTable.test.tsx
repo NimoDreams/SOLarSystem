@@ -42,7 +42,13 @@ describe('visibleRange', () => {
   it('covers the rows in view plus the overscan, clamped to the list', () => {
     expect(visibleRange(0, 600, 30, 20000, 20)).toEqual({ start: 0, end: 40 });
     expect(visibleRange(3000, 600, 30, 20000, 20)).toEqual({ start: 80, end: 140 });
-    expect(visibleRange(30 * 19990, 600, 30, 20000, 20)).toEqual({ start: 19970, end: 20000 });
+    // At the end, the window holds the last screen and its overscan.
+    expect(visibleRange(30 * 19990, 600, 30, 20000, 20)).toEqual({ start: 19960, end: 20000 });
+  });
+
+  it('a scroll offset past the end (the list shrank) still shows the last rows', () => {
+    expect(visibleRange(1_000_000, 600, 30, 10, 20)).toEqual({ start: 0, end: 10 });
+    expect(visibleRange(1_000_000, 600, 30, 100, 20)).toEqual({ start: 60, end: 100 });
     expect(visibleRange(0, 600, 30, 5, 20)).toEqual({ start: 0, end: 5 });
     expect(visibleRange(-50, 600, 30, 0, 20)).toEqual({ start: 0, end: 0 });
   });
@@ -84,7 +90,7 @@ describe('DataTable', () => {
     const name = screen.getByRole('columnheader', { name: /Name/ });
     const size = screen.getByRole('columnheader', { name: /Size/ });
     expect(name.getAttribute('aria-sort')).toBe('ascending');
-    expect(size.getAttribute('aria-sort')).toBe('none');
+    expect(size.hasAttribute('aria-sort')).toBe(false);
     fireEvent.click(within(name).getByRole('button'));
     expect(onSort).toHaveBeenLastCalledWith({ col: 'name', desc: true });
     // A new column starts in its own direction: numbers biggest first.

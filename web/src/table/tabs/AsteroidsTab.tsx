@@ -40,7 +40,7 @@ export function AsteroidsTab() {
   return (
     <>
       <p className="table-note">
-        Full list as of {when(tablesAsOf)}; live figures {every(SCHEDULE.publishSec)}.
+        {tablesAsOf === null ? 'Full list' : `Full list as of ${when(tablesAsOf)}`}; live figures {every(SCHEDULE.publishSec)}.
       </p>
       <div className="filters">
         <TextFilter />

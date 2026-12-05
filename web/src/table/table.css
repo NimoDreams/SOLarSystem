@@ -96,6 +96,18 @@
   color: var(--ink);
 }
 
+.filter input[aria-invalid='true'] {
+  border-bottom-color: var(--down);
+}
+
+.filter-note {
+  align-self: flex-end;
+  padding-bottom: 4px;
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--down);
+}
+
 .filter-text input {
   width: 220px;
 }

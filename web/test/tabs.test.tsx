@@ -197,6 +197,12 @@ describe('the tabs over fixtures', () => {
     expect(screen.getByText('Loading the full list.')).toBeTruthy();
   });
 
+  it('without the time of the full list, the note says only that it is the full list', () => {
+    at('?tab=asteroids');
+    page(fakeStore({ ...ready, tablesAsOf: null }));
+    expect(screen.getByText('Full list; live figures each minute.')).toBeTruthy();
+  });
+
   it('the Asteroids tab never lists moons, and hides faded by default', () => {
     at('?tab=asteroids&tier=moon,asteroid');
     page(fakeStore(ready));
@@ -270,12 +276,20 @@ describe('the tabs over fixtures', () => {
     fireEvent.change(screen.getByLabelText('Minimum age (days)'), { target: { value: '0.5' } });
     fireEvent.change(screen.getByLabelText('Maximum age (days)'), { target: { value: '2' } });
     expect(new URLSearchParams(window.location.search).get('age')).toBe('0.5-2');
-    // A minimum above the maximum is not written: the drafts stay as typed.
-    fireEvent.change(screen.getByLabelText('Minimum age (days)'), { target: { value: '9' } });
-    expect(new URLSearchParams(window.location.search).get('age')).toBe('0.5-2');
-    expect((screen.getByLabelText('Minimum age (days)') as HTMLInputElement).value).toBe('9');
-    // Once the maximum allows it, both ends are written.
-    fireEvent.change(screen.getByLabelText('Maximum age (days)'), { target: { value: '20' } });
+    // A minimum above the maximum: no age bound filters, the drafts stay as typed, and both inputs say why.
+    const minInput = screen.getByLabelText('Minimum age (days)') as HTMLInputElement;
+    const maxInput = screen.getByLabelText('Maximum age (days)') as HTMLInputElement;
+    fireEvent.change(minInput, { target: { value: '9' } });
+    expect(new URLSearchParams(window.location.search).get('age')).toBeNull();
+    expect([minInput.value, maxInput.value]).toEqual(['9', '2']);
+    expect([minInput.getAttribute('aria-invalid'), maxInput.getAttribute('aria-invalid')]).toEqual(['true', 'true']);
+    expect(screen.getByText('Minimum is above maximum.')).toBeTruthy();
+    // Faded is still chosen: both rows show, as no age bound applies.
+    expect(caption()).toBe('Asteroids: 2 of 2');
+    // Once the maximum allows it, both ends are written and the note goes.
+    fireEvent.change(maxInput, { target: { value: '20' } });
     expect(new URLSearchParams(window.location.search).get('age')).toBe('9-20');
+    expect(minInput.hasAttribute('aria-invalid')).toBe(false);
+    expect(screen.queryByText('Minimum is above maximum.')).toBeNull();
   });
 });

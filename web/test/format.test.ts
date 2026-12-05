@@ -17,10 +17,27 @@ describe('format', () => {
     expect(money(Number.NaN)).toBe(NA);
   });
 
+  it('money rounds before it chooses a format', () => {
+    expect(money(999.996)).toBe('$1,000');
+    expect(money(999.994)).toBe('$999.99');
+    expect(money(999_999.6)).toBe('$1.00M');
+    expect(money(999_996_000)).toBe('$1.00B');
+    expect(money(0.99996)).toBe('$1.00');
+  });
+
+  it('a tiny positive amount is never $0', () => {
+    expect(money(0.0000000012)).toBe('$0.0000000012');
+    expect(money(1e-12)).toBe('$0.000000000001');
+    expect(money(4e-13)).toBe('under $0.000000000001');
+  });
+
   it('percent', () => {
     expect(percent(1.63)).toBe('+1.63%');
     expect(percent(-0.66)).toBe('-0.66%');
     expect(percent(0)).toBe('0.00%');
+    expect(percent(-0.001)).toBe('0.00%');
+    expect(percent(0.004)).toBe('0.00%');
+    expect(percent(-0.006)).toBe('-0.01%');
     expect(percent(null)).toBe(NA);
   });
 
