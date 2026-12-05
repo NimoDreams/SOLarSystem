@@ -85,6 +85,29 @@ describe('parseView', () => {
   });
 });
 
+describe('the view mode', () => {
+  it('is the sky without `view`, and the drawer of tables with view=tables, both ways', () => {
+    expect(parseView('').mode).toBe('sky');
+    expect(parseView('?view=tables').mode).toBe('tables');
+    expect(toSearch({ ...DEFAULT_VIEW, mode: 'tables' })).toBe('?view=tables');
+    expect(toSearch({ ...DEFAULT_VIEW, mode: 'sky' })).toBe('');
+    expect(toSearch(parseView('?view=tables&tab=moons&sort=-liquidity'))).toBe('?view=tables&tab=moons&sort=-liquidity');
+  });
+
+  it('falls back to the sky for any other value', () => {
+    for (const v of ['sky', 'TABLES', 'tables ', '%3Cscript%3E', '', 'tables%00'.repeat(3)]) {
+      expect(parseView(`?view=${v}`).mode, v).toBe('sky');
+      expect(toSearch(parseView(`?view=${v}`)), v).toBe('');
+    }
+  });
+
+  it('an old link without `view` opens the sky and keeps its tab, sort and filters for the drawer', () => {
+    const v = parseView('?tab=moons&sort=-liquidity&q=pepe');
+    expect(v).toMatchObject({ mode: 'sky', tab: 'moons', sort: { col: 'liquidity', desc: true }, q: 'pepe' });
+    expect(toSearch({ ...v, mode: 'tables' })).toBe('?view=tables&tab=moons&sort=-liquidity&q=pepe');
+  });
+});
+
 describe('toSearch', () => {
   it('writes parameters in the fixed order and omits defaults', () => {
     const v = {
@@ -101,9 +124,10 @@ describe('toSearch', () => {
       q: 'hi there',
       sort: { col: 'liquidity', desc: true },
       tab: 'stars' as const,
+      mode: 'tables' as const,
     };
     expect(toSearch(v)).toBe(
-      `?tab=stars&sort=-liquidity&q=hi%20there&planet=p&tier=moon&origin=pump&age=1-&liq=5&company=nvidia&coin=${MINT}&how=x`,
+      `?view=tables&tab=stars&sort=-liquidity&q=hi%20there&planet=p&tier=moon&origin=pump&age=1-&liq=5&company=nvidia&coin=${MINT}&how=x`,
     );
     expect(toSearch({ ...DEFAULT_VIEW, tab: 'planets', q: 'a' })).toBe('?q=a');
   });

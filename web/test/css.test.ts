@@ -85,4 +85,30 @@ describe('stylesheets', () => {
     expect(frame.indexOf('height: 100vh')).toBeGreaterThanOrEqual(0);
     expect(frame.indexOf('height: 100dvh')).toBeGreaterThan(frame.indexOf('height: 100vh'));
   });
+  it('over the sky, a container that only places its children never takes the pointer; the panels do', () => {
+    const shell = css('shell/shell.css');
+    for (const selector of ['.sky-left', '.sky-side', '.sky-side .side-panel', '.sky-colophon']) {
+      expect(rules(shell, selector).some((b) => declares(b, 'pointer-events', 'none')), selector).toBe(true);
+    }
+    for (const selector of ['.sky-side .panel-card', '.sky-left .freshness,\n.sky-left .feed', '.sky-colophon > *']) {
+      expect(rules(shell, selector).some((b) => declares(b, 'pointer-events', 'auto')), selector).toBe(true);
+    }
+  });
+
+  it('raises the drawer over 0.5 s on the curve of visual direction 8, and cuts it under reduced motion', () => {
+    const shell = css('shell/shell.css');
+    for (const selector of ['.drawer', '.drawer-open']) {
+      expect(rules(shell, selector).join(''), selector).toMatch(/transition\s*:[^;]*transform 0\.5s cubic-bezier\(0\.2, 0\.7, 0\.2, 1\)/);
+    }
+    expect(shell).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.drawer,\s*\.drawer-open\s*\{\s*transition: none;/);
+  });
+
+  it('draws the compass with classes and presentation attributes only, never a style', () => {
+    const source = readFileSync(join(src, 'shell/Compass.tsx'), 'utf8');
+    expect(source).not.toMatch(/\bstyle\s*=/);
+    // Gold only on HOTTEST NOW and the surge glow.
+    const shell = css('shell/shell.css');
+    const gold = [...shell.matchAll(/([^{}]+)\{[^}]*var\(--gold(?:-glow)?\)[^}]*\}/g)].map((m) => m[1]!.trim()).filter((sel) => sel.includes('compass'));
+    expect(gold.sort()).toEqual(['.compass-glow-core', '.compass-glow-edge', '.compass-hot']);
+  });
 });

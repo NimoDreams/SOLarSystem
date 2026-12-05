@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEATURES, hasWebGL, SCENE_BUILT, viewMode } from '../src/state/scene.js';
+import { FEATURES, hasWebGL, pageMode } from '../src/state/scene.js';
 
 const NOTICE = 'Your browser cannot show the sky (WebGL is unavailable). The tables hold the same data.';
 
@@ -9,29 +9,41 @@ function fakeDocument(answer: () => unknown): Document {
 }
 
 describe('scene', () => {
-  it('the sky is not built yet', () => {
-    expect(SCENE_BUILT).toBe(false);
+  it('the sky is on in this build; constellations and replay come with later plans', () => {
+    expect(FEATURES).toEqual({ sky: true, constellations: false, replay: false });
   });
 
-  it('no sky feature is on yet: the sky, constellations and replay come later', () => {
-    expect(FEATURES).toEqual({ sky: false, constellations: false, replay: false });
+  const ON = { ...FEATURES, sky: true };
+
+  it('under 900 px the page is the tables alone, with no notice, whatever WebGL says', () => {
+    expect(pageMode(ON, true, true, false)).toEqual({ mode: 'tables-only', notice: null });
+    expect(pageMode(ON, false, true, false)).toEqual({ mode: 'tables-only', notice: null });
+    expect(pageMode(ON, true, true, true)).toEqual({ mode: 'tables-only', notice: null });
   });
 
-  it('without a built scene the page is tables only, with no notice, whatever WebGL says', () => {
-    expect(viewMode(false, true)).toEqual({ mode: 'tables-only', notice: null });
-    expect(viewMode(false, false)).toEqual({ mode: 'tables-only', notice: null });
+  it('without WebGL the page is the tables alone, with the notice', () => {
+    expect(pageMode(ON, false, false, false)).toEqual({ mode: 'tables-only', notice: NOTICE });
   });
 
-  it('a built scene without WebGL is tables only, with a notice', () => {
-    expect(viewMode(true, false)).toEqual({ mode: 'tables-only', notice: NOTICE });
+  it('after the WebGL context was lost the page is the tables alone, with the notice', () => {
+    expect(pageMode(ON, true, false, true)).toEqual({ mode: 'tables-only', notice: NOTICE });
   });
 
-  it('a built scene with WebGL is the sky', () => {
-    expect(viewMode(true, true)).toEqual({ mode: 'sky', notice: null });
+  it('otherwise the page is the sky', () => {
+    expect(pageMode(ON, true, false, false)).toEqual({ mode: 'sky', notice: null });
   });
 
-  it('hasWebGL is true when a canvas gives a WebGL context', () => {
+  it('a build without the sky is the tables alone, with no notice', () => {
+    expect(pageMode({ ...FEATURES, sky: false }, true, false, false)).toEqual({ mode: 'tables-only', notice: null });
+    expect(pageMode({ ...FEATURES, sky: false }, false, false, true)).toEqual({ mode: 'tables-only', notice: null });
+  });
+
+  it('hasWebGL is true when a canvas gives a WebGL context, and lets that context go', () => {
     expect(hasWebGL(fakeDocument(() => ({})))).toBe(true);
+    let released = 0;
+    const gl = { getExtension: (name: string) => (name === 'WEBGL_lose_context' ? { loseContext: () => void (released += 1) } : null) };
+    expect(hasWebGL(fakeDocument(() => gl))).toBe(true);
+    expect(released).toBe(1);
   });
 
   it('hasWebGL is false when getContext returns null', () => {

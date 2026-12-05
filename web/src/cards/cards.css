@@ -496,6 +496,21 @@
   color: var(--ink-55);
 }
 
+/* Over the sky (App.tsx, shell.css): a box in the top left column (232 px wide), its list tall enough for six rows
+   and scrolling inside for the rest. A row is its two lines at a fixed line height, its padding and its hairline. */
+.feed-sky {
+  --feed-row: calc(1.4 * var(--size-feed) + 1.4 * var(--size-feed-second) + 13px);
+}
+
+.feed-sky .feed-row {
+  line-height: 1.4;
+}
+
+.feed-sky .feed-list {
+  flex: none;
+  height: calc(6 * var(--feed-row));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .panel-card,
   .feed-new {

@@ -21,10 +21,19 @@
   cursor: grabbing;
 }
 
-/* The arrow keys and Esc act while the sky has the focus: the ring sits inside the edge, where it is never clipped. */
+/* The arrow keys and Esc act while the sky has the focus. The ring sits inside the edge, where it is never clipped,
+   and is drawn by a layer above the canvases: an outline of the host itself is painted under them and never shows. */
 .sky:focus-visible {
-  outline: 1px solid var(--focus);
-  outline-offset: -4px;
+  outline: none;
+}
+
+.sky:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: 1;
+  border: 1px solid var(--focus);
+  pointer-events: none;
 }
 
 /* The hover tooltip: text beside the pointer, on the side with room. Its place is set from the pointer through the
@@ -80,34 +89,4 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
-}
-
-/* The sky alone in the window: the dev-only page of `?scene=1`, until the sky becomes the page (plan 4, task 5). */
-.sky-page {
-  position: fixed;
-  inset: 0;
-}
-
-/* The selection's panel and card on the dev-only page, over the sky's right side until task 5 places them. */
-.sky-page-panel {
-  position: absolute;
-  top: 36px;
-  right: 36px;
-  bottom: 60px;
-  display: flex;
-  width: 360px;
-  pointer-events: none;
-}
-
-.sky-page-panel > * {
-  pointer-events: auto;
-}
-
-.sky-page-attribution {
-  position: absolute;
-  right: 36px;
-  bottom: 30px;
-  font-style: italic;
-  font-size: var(--size-attribution);
-  color: var(--ink-60);
 }

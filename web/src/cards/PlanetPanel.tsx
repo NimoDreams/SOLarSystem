@@ -124,7 +124,7 @@ export function PlanetPanel({ company }: { company: CompanyView }) {
         <Figure label="Launches in 24h" value={count(p?.launches24h ?? null)} source={SOURCE.recorded} at={recorded} />
       </div>
       <MoonList company={company} title={title} />
-      <button type="button" className="text-button see-all" onClick={() => set({ tab: 'asteroids', planet: company.id, company: null, coin: null })}>
+      <button type="button" className="text-button see-all" onClick={() => set({ mode: 'tables', tab: 'asteroids', planet: company.id, company: null, coin: null })}>
         See all in table
       </button>
     </section>

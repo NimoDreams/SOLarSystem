@@ -10,11 +10,16 @@ import { StarCard } from './StarCard.js';
 import { TokenCard } from './TokenCard.js';
 import './cards.css';
 
-/** Focuses the heading `selector` finds inside `root` while `key` is set; gives the focus back when it is cleared or changes. */
+/**
+ * Focuses the heading `selector` finds inside `root` while `key` is set; gives the focus back when it is cleared or
+ * changes. An element marked `data-keeps-focus` (the sky) keeps it: a planet clicked in the sky opens its panel and
+ * the arrow keys still turn the sky.
+ */
 function useFocusOnOpen(root: RefObject<HTMLElement | null>, selector: string, key: string | null): void {
   useEffect(() => {
     if (key === null) return;
     const before = document.activeElement;
+    if (before instanceof HTMLElement && before.dataset['keepsFocus'] !== undefined) return;
     const heading = root.current?.querySelector(selector);
     if (heading instanceof HTMLElement) heading.focus();
     return () => {

@@ -19,6 +19,7 @@ function Probe({ id }: { id: string }) {
       <button onClick={() => set({ q: 'forced' }, { push: true })}>push q</button>
       <button onClick={() => set({ company: 'nvidia' }, { push: false })}>replace open</button>
       <button onClick={() => set({ company: 'nvidia', coin: MINT })}>coin</button>
+      <button onClick={() => set({ mode: 'tables' })}>drawer</button>
     </div>
   );
 }
@@ -181,5 +182,16 @@ describe('useView', () => {
     const { rerender } = render(<Spy />);
     rerender(<Spy />);
     expect(seen[1]).toBe(seen[0]);
+  });
+
+  it('opening the drawer pushes history and Back closes it', async () => {
+    render(<Probe id="a" />);
+    const pushed = vi.spyOn(history, 'pushState');
+    click('drawer');
+    expect(window.location.search).toBe('?view=tables');
+    expect(pushed).toHaveBeenCalledTimes(1);
+    expect(shown()).toMatchObject({ mode: 'tables' });
+    await back();
+    expect(shown()).toMatchObject({ mode: 'sky' });
   });
 });

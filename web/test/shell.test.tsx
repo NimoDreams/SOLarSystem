@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App.js';
 import { createStore, StoreProvider, type Data, type Store } from '../src/data/store.js';
 
+// The tables page: these tests are about it, and jsdom has no WebGL to ask for.
+const NO_WEBGL = (): boolean => false;
+
 afterEach(cleanup);
 
 /** A store that has fetched nothing: it never starts. */
@@ -19,7 +22,7 @@ const idle = (): Store =>
 const renderApp = (store: Store = idle()) =>
   render(
     <StoreProvider store={store}>
-      <App />
+      <App webgl={NO_WEBGL} />
     </StoreProvider>,
   );
 
@@ -80,7 +83,7 @@ describe('the shell', () => {
   it('cannot render without a store', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      expect(() => render(<App />)).toThrow(/StoreProvider/);
+      expect(() => render(<App webgl={NO_WEBGL} />)).toThrow(/StoreProvider/);
     } finally {
       quiet.mockRestore();
     }

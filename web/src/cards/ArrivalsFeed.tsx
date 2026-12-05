@@ -127,8 +127,11 @@ const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNe
   );
 });
 
-/** The feed; `inert` while a panel covers it (narrow screens). */
-export function ArrivalsFeed({ inert = false }: { inert?: boolean }) {
+/**
+ * The feed; `inert` while a panel covers it (narrow screens). On the tables page it folds into a disclosure under
+ * 1,200 px; over the sky (`fold` false) it is always the open list in its box at the top left.
+ */
+export function ArrivalsFeed({ inert = false, fold = true }: { inert?: boolean; fold?: boolean }) {
   const { arrivals, companies, meta, rules, rulesInForce } = useData();
   const now = useNow();
   const wide = useMediaQuery(WIDE, true);
@@ -168,9 +171,9 @@ export function ArrivalsFeed({ inert = false }: { inert?: boolean }) {
       New arrivals
     </>
   );
-  if (wide) {
+  if (wide || !fold) {
     return (
-      <section className="feed" aria-labelledby={headingId} inert={inert}>
+      <section className={fold ? 'feed' : 'feed feed-sky'} aria-labelledby={headingId} inert={inert}>
         <h2 id={headingId} className="feed-title">
           {title}
         </h2>
