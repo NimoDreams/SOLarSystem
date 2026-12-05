@@ -6,7 +6,7 @@ import { SidePanel } from './cards/SidePanel.js';
 import { useData } from './data/store.js';
 import { HowItWorks } from './how/HowItWorks.js';
 import { HowLink } from './how/HowLink.js';
-import { Drawer } from './shell/Drawer.js';
+import { ChoicesCloseDrawer, Drawer } from './shell/Drawer.js';
 import { ViewSwitch } from './shell/ViewSwitch.js';
 import { NARROW, useMediaQuery } from './state/media.js';
 import { FEATURES, hasWebGL, pageMode, type Features } from './state/scene.js';
@@ -136,7 +136,9 @@ function SkyPage({ loadSky, onLost }: { loadSky: () => Promise<SkyComponent>; on
         <SkipLink onSkip={() => flushSync(() => set({ mode: 'tables' }))} />
         <div className="sky-left">
           <Masthead className="masthead sky-masthead" />
-          <ArrivalsFeed fold={false} />
+          <ChoicesCloseDrawer>
+            <ArrivalsFeed fold={false} />
+          </ChoicesCloseDrawer>
         </div>
         <ViewSwitch />
         <Drawer open={view.mode === 'tables'}>

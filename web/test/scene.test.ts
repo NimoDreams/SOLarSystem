@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FEATURES, hasWebGL, pageMode } from '../src/state/scene.js';
 
 const NOTICE = 'Your browser cannot show the sky (WebGL is unavailable). The tables hold the same data.';
+const FAILED = 'The sky could not be shown this time. Reloading the page will try again; the tables hold the same data.';
 
 /** A document whose canvas answers getContext with `answer`. */
 function fakeDocument(answer: () => unknown): Document {
@@ -25,8 +26,15 @@ describe('scene', () => {
     expect(pageMode(ON, false, false, false)).toEqual({ mode: 'tables-only', notice: NOTICE });
   });
 
-  it('after the WebGL context was lost the page is the tables alone, with the notice', () => {
-    expect(pageMode(ON, true, false, true)).toEqual({ mode: 'tables-only', notice: NOTICE });
+  it('after the sky failed (its script did not load, or its context was lost) the page is the tables alone, and the notice says a reload will try again', () => {
+    expect(pageMode(ON, true, false, true)).toEqual({ mode: 'tables-only', notice: FAILED });
+  });
+
+  it('the three notices are each true of their case: no WebGL, the sky failed, and none on the sky', () => {
+    expect(pageMode(ON, false, false, false).notice).toBe(NOTICE);
+    expect(pageMode(ON, true, false, true).notice).toBe(FAILED);
+    expect(pageMode(ON, true, false, false).notice).toBeNull();
+    expect(FAILED).not.toMatch(/chunk|context/i);
   });
 
   it('otherwise the page is the sky', () => {

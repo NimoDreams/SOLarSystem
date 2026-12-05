@@ -87,12 +87,20 @@ describe('stylesheets', () => {
   });
   it('over the sky, a container that only places its children never takes the pointer; the panels do', () => {
     const shell = css('shell/shell.css');
-    for (const selector of ['.sky-left', '.sky-side', '.sky-side .side-panel', '.sky-colophon']) {
+    for (const selector of ['.sky-left', '.sky-side', '.sky-colophon']) {
       expect(rules(shell, selector).some((b) => declares(b, 'pointer-events', 'none')), selector).toBe(true);
     }
-    for (const selector of ['.sky-side .panel-card', '.sky-left .freshness,\n.sky-left .feed', '.sky-colophon > *']) {
+    // The panel is the scroll area: it takes the pointer, so the wheel and its scrollbar both scroll it.
+    for (const selector of ['.sky-side .side-panel,\n.sky-side .panel-card', '.sky-left .freshness,\n.sky-left .feed', '.sky-colophon > *']) {
       expect(rules(shell, selector).some((b) => declares(b, 'pointer-events', 'auto')), selector).toBe(true);
     }
+  });
+
+  it('the drawer keeps the footer\'s strip clear: its foot is the strip, and its rows may shrink to fit above it', () => {
+    const shell = css('shell/shell.css');
+    expect(rules(shell, '.drawer').join('')).toMatch(/padding:\s*20px 26px var\(--footer-strip\)/);
+    expect(rules(shell, '.sky-colophon').join('')).toMatch(/height:\s*var\(--footer-strip\)/);
+    expect(rules(shell, '.drawer .table-scroll').some((b) => declares(b, 'min-height', '0'))).toBe(true);
   });
 
   it('raises the drawer over 0.5 s on the curve of visual direction 8, and cuts it under reduced motion', () => {

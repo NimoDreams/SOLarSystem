@@ -53,6 +53,7 @@ describe('the page under 900 px', () => {
 });
 
 const NOTICE = 'Your browser cannot show the sky (WebGL is unavailable). The tables hold the same data.';
+const FAILED = 'The sky could not be shown this time. Reloading the page will try again; the tables hold the same data.';
 
 /** A renderer that draws nothing and records what it was given. */
 function fakeRenderer() {
@@ -118,14 +119,14 @@ describe('the page at 900 px and wider', () => {
     expect(skyHost()).toBeNull();
   });
 
-  it('falls back to the tables with the notice when the WebGL context is lost, and stays usable (Review Focus 4)', async () => {
+  it('falls back to the tables, saying a reload will try again, when the WebGL context is lost, and stays usable (Review Focus 4)', async () => {
     const { calls } = await skyPage();
     expect(calls.made).toBe(1);
     expect(skyHost()).not.toBeNull();
     act(() => calls.lost[0]!());
     expect(skyHost()).toBeNull();
     expect(calls.disposed).toBe(1);
-    expect(screen.getByRole('status').textContent).toBe(NOTICE);
+    expect(screen.getByRole('status').textContent).toBe(FAILED);
     // The tables page works: a row opens its panel.
     const row = [...document.querySelectorAll<HTMLElement>('tr[data-key]')].find((r) => r.textContent?.includes('NVIDIA'))!;
     fireEvent.click(row);
@@ -135,13 +136,14 @@ describe('the page at 900 px and wider', () => {
     expect(calls.made).toBe(1);
   });
 
-  it('falls back to the tables with the notice when the sky\'s chunk cannot be fetched', async () => {
+  it('falls back to the tables, saying a reload will try again, when the sky\'s script cannot be fetched', async () => {
     screenIs({ narrow: false });
     renderWith(fakeStore(DATA), <App webgl={() => true} loadSky={() => Promise.reject(new Error('offline'))} />);
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByRole('status').textContent).toBe(NOTICE);
+    expect(screen.getByRole('status').textContent).toBe(FAILED);
+    expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
   });
 
   it('draws no frame while the sky has no size (Review Focus 5)', async () => {
@@ -184,6 +186,31 @@ describe('the page at 900 px and wider', () => {
     expect(drawer().hasAttribute('inert')).toBe(true);
     expect(screen.getByRole('complementary', { name: 'Selection' })).toBeTruthy();
     expect(calls.selections.at(-1)?.planet).toBe('nvidia');
+  });
+
+  it('closing the panel of a row chosen in the drawer puts the focus on the sky, not in the shut drawer', async () => {
+    at('?view=tables');
+    await skyPage();
+    const row = [...drawer().querySelectorAll<HTMLElement>('tr[data-key]')].find((r) => r.textContent?.includes('NVIDIA'))!;
+    row.focus();
+    fireEvent.click(row);
+    expect(drawer().hasAttribute('inert')).toBe(true);
+    const panel = screen.getByRole('complementary', { name: 'Selection' });
+    fireEvent.click(within(panel).getByRole('button', { name: /Close/ }));
+    expect(window.location.search).toBe('');
+    expect(document.activeElement).toBe(skyHost());
+  });
+
+  it('a feed row chosen while the drawer is open shuts the drawer and writes the selection in one history entry', async () => {
+    at('?view=tables');
+    await skyPage();
+    expect(drawer().hasAttribute('inert')).toBe(false);
+    const pushed = vi.spyOn(window.history, 'pushState');
+    const feed = screen.getByRole('region', { name: 'New arrivals' });
+    fireEvent.click(within(feed).getByRole('button', { name: 'NVDA' }));
+    expect(pushed).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?company=nvidia');
+    expect(drawer().hasAttribute('inert')).toBe(true);
   });
 
   it('an old link with a tab and no view opens the sky; the drawer opens on that tab', async () => {

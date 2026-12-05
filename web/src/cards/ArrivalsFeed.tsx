@@ -7,8 +7,8 @@ import { useData } from '../data/store.js';
 import { HowLink, ruleSection } from '../how/HowLink.js';
 import { age, coinLabel } from '../format.js';
 import { useMediaQuery, WIDE } from '../state/media.js';
+import { useChooseRow } from '../shell/Drawer.js';
 import { useNow } from '../state/now.js';
-import { useView } from '../state/useView.js';
 import { planetLabel } from '../table/columns.js';
 import { useDisclosure } from './disclosure.js';
 import { disclosureButton, Popover } from './Popover.js';
@@ -85,7 +85,7 @@ function whyAbout(e: ArrivalEvent, planet: string): string {
 }
 
 const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNew: boolean; rules: Record<RuleId, Rule>; inForce: ReadonlySet<RuleId>; now: number }) {
-  const { set } = useView();
+  const choose = useChooseRow();
   const id = useId();
   const d = useDisclosure(id);
   const { e } = p;
@@ -97,12 +97,12 @@ const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNe
     d.toggle();
   };
   const coin = (
-    <button type="button" className="text-button feed-coin" onClick={() => set({ company: e.companyId, coin: e.mint })}>
+    <button type="button" className="text-button feed-coin" onClick={() => choose({ company: e.companyId, coin: e.mint })}>
       {coinLabel(e)}
     </button>
   );
   const planet = (
-    <button type="button" className="text-button feed-planet" onClick={() => set({ company: e.companyId, coin: null })}>
+    <button type="button" className="text-button feed-planet" onClick={() => choose({ company: e.companyId, coin: null })}>
       {p.planet}
     </button>
   );
