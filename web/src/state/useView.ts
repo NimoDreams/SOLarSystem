@@ -5,10 +5,22 @@ import { DEFAULT_VIEW, parseView, toSearch, type View } from './url.js';
 // The URL is the state: the snapshot is parsed from location.search and cached by that string.
 let cachedSearch: string | null = null;
 let cachedView: View = DEFAULT_VIEW;
+// The view's query string when the browser refused to write it to the URL (browsers throttle or throw after
+// many history calls); null while the URL holds the view. The next successful write or Back clears it.
+let unwritten: string | null = null;
 const listeners = new Set<() => void>();
 
+// Counts moves to another place in the page: each pushed entry, and each Back or Forward. Writes that replace
+// the entry (the filters) leave it alone, so a filter can tell its own writes from a move elsewhere.
+let place = 0;
+
+/** Changes whenever the page moves to another place (a push, Back or Forward); not on a replaced entry. */
+export function viewPlace(): number {
+  return place;
+}
+
 function getSnapshot(): View {
-  const search = window.location.search;
+  const search = unwritten ?? window.location.search;
   if (search !== cachedSearch) {
     cachedSearch = search;
     cachedView = parseView(search);
@@ -22,12 +34,19 @@ function notify(): void {
   for (const l of [...listeners]) l();
 }
 
+/** Back and Forward: the URL the browser now holds is the view again. */
+function popped(): void {
+  unwritten = null;
+  place += 1;
+  notify();
+}
+
 function subscribe(listener: () => void): () => void {
-  if (listeners.size === 0) window.addEventListener('popstate', notify);
+  if (listeners.size === 0) window.addEventListener('popstate', popped);
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener('popstate', notify);
+    if (listeners.size === 0) window.removeEventListener('popstate', popped);
   };
 }
 
@@ -55,8 +74,15 @@ function set(patch: Partial<View>, o: { push?: boolean } = {}): void {
   if (search === toSearch(current)) return;
   const push = o.push ?? PUSHING.some((k) => JSON.stringify(next[k]) !== JSON.stringify(current[k]));
   const url = window.location.pathname + search;
-  if (push) window.history.pushState(null, '', url);
-  else window.history.replaceState(null, '', url);
+  if (push) place += 1;
+  try {
+    if (push) window.history.pushState(null, '', url);
+    else window.history.replaceState(null, '', url);
+    unwritten = null;
+  } catch {
+    // The view still changes; only the URL (and so a shared link or a reload) lags behind it.
+    unwritten = search;
+  }
   notify();
 }
 

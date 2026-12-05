@@ -36,9 +36,21 @@ const page = (store: Store, now = T0) =>
 const at = (search: string): void => history.replaceState(null, '', `/${search}`);
 const caption = (): string => screen.getByRole('table').querySelector('caption')!.textContent!;
 const bodyRows = (): HTMLElement[] => screen.getAllByRole('row').filter((r) => r.getAttribute('data-key') !== null);
+const query = (name: string): string | null => new URLSearchParams(window.location.search).get(name);
+/** Lets the filters' write delay pass (the tests that type use fake timers). */
+const pause = (): void =>
+  act(() => {
+    vi.advanceTimersByTime(250);
+  });
+const fakeTimers = (): void => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+};
 
 beforeEach(() => at(''));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('the tabs over the sample', () => {
   let store: Store;
@@ -243,13 +255,16 @@ describe('the tabs over fixtures', () => {
   });
 
   it('the text filter keeps what is typed while the URL holds the cleaned text', () => {
+    fakeTimers();
     page(fakeStore(ready));
     const input = screen.getByLabelText('Filter') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'nv ' } });
+    pause();
     expect(input.value).toBe('nv ');
     expect(new URLSearchParams(window.location.search).get('q')).toBe('nv');
     expect(caption()).toBe('Planets: 1 of 1');
     fireEvent.change(input, { target: { value: 'zzz' } });
+    pause();
     expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();
     // A change from elsewhere (Back, a tab change) replaces the draft.
     act(() => {
@@ -260,6 +275,7 @@ describe('the tabs over fixtures', () => {
   });
 
   it('the asteroid filters write the URL', () => {
+    fakeTimers();
     at('?tab=asteroids');
     page(fakeStore(ready));
     fireEvent.click(screen.getByLabelText('faded'));
@@ -270,16 +286,19 @@ describe('the tabs over fixtures', () => {
     fireEvent.change(screen.getByLabelText('Origin'), { target: { value: 'pump-fun' } });
     expect(new URLSearchParams(window.location.search).get('origin')).toBe('pump-fun');
     fireEvent.change(screen.getByLabelText('Minimum liquidity (USD)'), { target: { value: '5000' } });
+    pause();
     expect(new URLSearchParams(window.location.search).get('liq')).toBe('5000');
     expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Minimum liquidity (USD)'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('Minimum age (days)'), { target: { value: '0.5' } });
     fireEvent.change(screen.getByLabelText('Maximum age (days)'), { target: { value: '2' } });
+    pause();
     expect(new URLSearchParams(window.location.search).get('age')).toBe('0.5-2');
     // A minimum above the maximum: no age bound filters, the drafts stay as typed, and both inputs say why.
     const minInput = screen.getByLabelText('Minimum age (days)') as HTMLInputElement;
     const maxInput = screen.getByLabelText('Maximum age (days)') as HTMLInputElement;
     fireEvent.change(minInput, { target: { value: '9' } });
+    pause();
     expect(new URLSearchParams(window.location.search).get('age')).toBeNull();
     expect([minInput.value, maxInput.value]).toEqual(['9', '2']);
     expect([minInput.getAttribute('aria-invalid'), maxInput.getAttribute('aria-invalid')]).toEqual(['true', 'true']);
@@ -288,8 +307,57 @@ describe('the tabs over fixtures', () => {
     expect(caption()).toBe('Asteroids: 2 of 2');
     // Once the maximum allows it, both ends are written and the note goes.
     fireEvent.change(maxInput, { target: { value: '20' } });
+    pause();
     expect(new URLSearchParams(window.location.search).get('age')).toBe('9-20');
     expect(minInput.hasAttribute('aria-invalid')).toBe(false);
     expect(screen.queryByText('Minimum is above maximum.')).toBeNull();
+  });
+
+  it('the text and number filters write the URL once typing pauses, at once on blur, and on unmount', () => {
+    fakeTimers();
+    at('?tab=asteroids');
+    const { unmount } = page(fakeStore(ready));
+    const input = screen.getByLabelText('Filter') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'n' } });
+    fireEvent.change(input, { target: { value: 'nv' } });
+    // The draft shows at once; the URL waits until typing pauses.
+    expect(input.value).toBe('nv');
+    expect(query('q')).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(query('q')).toBeNull();
+    pause();
+    expect(query('q')).toBe('nv');
+    const liquidity = screen.getByLabelText('Minimum liquidity (USD)');
+    fireEvent.change(liquidity, { target: { value: '5000' } });
+    expect(query('liq')).toBeNull();
+    fireEvent.blur(liquidity);
+    expect(query('liq')).toBe('5000');
+    fireEvent.change(screen.getByLabelText('Minimum age (days)'), { target: { value: '3' } });
+    expect(query('age')).toBeNull();
+    unmount();
+    expect(query('age')).toBe('3-');
+  });
+
+  it('a filter write still pending is dropped by Back and by a tab change, never applied to the new view', () => {
+    fakeTimers();
+    page(fakeStore(ready));
+    const input = screen.getByLabelText('Filter') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'nv' } });
+    // Back to an entry with the same (empty) text: the pending text is dropped and the input shows the view's.
+    act(() => {
+      history.pushState(null, '', '/?how=sources');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    pause();
+    expect(window.location.search).toBe('?how=sources');
+    expect(input.value).toBe('');
+    // A tab change while a write is pending: the new tab starts with no text.
+    fireEvent.change(screen.getByLabelText('Filter'), { target: { value: 'nv' } });
+    fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name: 'Stars' }));
+    pause();
+    expect(window.location.search).toBe('?tab=stars&how=sources');
+    expect((screen.getByLabelText('Filter') as HTMLInputElement).value).toBe('');
   });
 });
