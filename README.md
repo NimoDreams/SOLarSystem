@@ -4,6 +4,17 @@ SOLarSystem records live Solana token market data from the CoinGecko API into a 
 
 Data by CoinGecko API.
 
+## CoinGecko endpoints used
+
+Only the recorder calls CoinGecko; the browser never does. The web app's "How it works" page lists the same endpoints with how often each is read.
+
+- `/onchain/pools/megafilter`: the main pool listing, the Solana pools quoted in a stock token (new launches, most active, the active and full sweeps).
+- `/onchain/networks/solana/tokens/{mint}/pools`: the wider collection, every 2 hours: the traded pools of the stock tokens the main listing does not cover, with the pair either way round.
+- `/rwas/list` and `/rwas/{id}`: the tokenized assets, their issuers and Solana mints.
+- `/rwas/markets`: each stock's cross-chain price, market cap and 24h figures.
+- `/onchain/networks/solana/tokens/multi/{mints}`: the Solana price, liquidity and volume of the stock tokens.
+- `/onchain/networks/solana/tokens/{mint}/info` and `/onchain/networks/solana/pools/multi/{addresses}`: token details (holders, authorities, locked liquidity), and a direct read of moon pools the wider collection did not see.
+
 ## Run the recorder locally
 
 You need Node 24 (`nvm use` reads `.nvmrc`) and a CoinGecko Pro API key, either in the environment as `COINGECKO_API_KEY` or in a `.env` file in the folder above the repository.
