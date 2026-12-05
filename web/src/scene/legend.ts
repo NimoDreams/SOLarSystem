@@ -5,14 +5,17 @@ export const SCENE = {
   focalRef: 953,
   tiltLimitDeg: 30,
   easeRate: 4.2,
-  radiusMin: 7,
-  radiusMax: 46,
+  radiusMin: 6,
+  radiusMax: 30,
   arcPerRadius: 3.4,
   arcBase: 34,
-  bigPlanetRadius: 28,
-  bigElevationDeg: 1.5,
-  smallElevationMinDeg: 3,
-  smallElevationMaxDeg: 9,
+  // The planet band: three loose rows (middle, upper, lower). A row's start is shifted by this share of its average
+  // arc (upper right, lower left); each planet is nudged by up to this share of its own arc and this many degrees.
+  rowElevationsDeg: [3, 13, -7],
+  rowStartShift: 1 / 3,
+  rowAzJitter: 0.22,
+  rowElJitterDeg: 3.3,
+  bigPlanetRadius: 22,
   focusZoomMax: 3.4,
   focusZoomRadius: 150,
   focusOffsetX: 0.13,
@@ -39,7 +42,7 @@ export const SCENE = {
   beltInner: 1.55,
   beltOuter: 2.45,
   beltOuterBig: 2.7,
-  beltBigRadius: 30,
+  beltBigRadius: 22,
   beltSquashMin: 0.34,
   beltSquashRange: 0.08,
   beltTiltMax: 0.35,
@@ -102,6 +105,11 @@ function bigUsd(n: number): string {
   return usd(n);
 }
 
+const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
+
+/** A small count in words, as running text has it: 3 is "three". */
+const countWord = (n: number): string => COUNT_WORDS[n] ?? String(n);
+
 /**
  * What each mark of the sky means, printed on "How it works". Every number in a text comes from SCENE or from
  * the rules; a text takes them as arguments (the real ones by default) so a test can build it from others.
@@ -118,7 +126,8 @@ export const LEGEND: ReadonlyArray<{ id: string; title: string; text: (scene?: S
     id: 'planet-direction',
     title: 'Where a planet sits',
     text: (s = SCENE) =>
-      'Where a planet sits shows its heat: how unusual its activity is right now. The hottest planet is straight ahead when the page opens, the next is to its right, the next to its left, and so on outward, so the quietest planets meet behind you. ' +
+      'Where a planet sits shows its heat: how unusual its activity is right now. The hottest planet is straight ahead when the page opens. Hotter planets sit nearer the front and the quietest meet behind you. ' +
+      `They are spread over ${countWord(s.rowElevationsDeg.length)} loose rows around eye level, each planet a little off its row, so the hottest few sit together in front of you. ` +
       `Ranks are brought up to date every ${span(s.rerankEverySec)}. When they change, planets glide to their new places over ${s.rerankGlideSec} seconds, never while you hold the pointer down or have a planet selected. ` +
       'A company not yet on the stock list sits at the quiet end, after the ranked planets, in grey.',
   },

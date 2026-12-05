@@ -10,9 +10,9 @@ const DAY = 86400;
 const NOW = 1_800_000_000;
 
 describe('beltShape', () => {
-  it('runs from 1.55 r to 2.45 r, or to 2.7 r for a planet over 30 px', () => {
-    expect(beltShape('a', 30)).toMatchObject({ inner: 1.55, outer: 2.45 });
-    expect(beltShape('a', 30.01)).toMatchObject({ inner: 1.55, outer: 2.7 });
+  it('runs from 1.55 r to 2.45 r, or to 2.7 r for a planet over the big-belt radius', () => {
+    expect(beltShape('a', SCENE.beltBigRadius)).toMatchObject({ inner: 1.55, outer: 2.45 });
+    expect(beltShape('a', SCENE.beltBigRadius + 0.01)).toMatchObject({ inner: 1.55, outer: 2.7 });
   });
   it('takes its squash and tilt from the id', () => {
     for (const id of ['nvidia', 'tesla', 'x', '']) {

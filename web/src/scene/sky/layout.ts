@@ -13,9 +13,13 @@ export interface PlanetPlace {
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * Places planets on the band. Ranked planets by heat rank, then the rest by id. Slot 0 faces the viewer,
- * slot 1 sits to its right, slot 2 to its left, and so on outward. Each planet claims an arc of
- * radius * 3.4 + 34, scaled so all arcs fill 360 degrees, and sits in the middle of it.
+ * Places planets in the band's loose rows. Ranked planets by heat rank, then the rest by id: that order is the slot.
+ * Slots are dealt to the rows in turn (middle, upper, lower), so the hottest planets sit together in front of the
+ * viewer and every row runs round the whole circle. Within a row the first planet sits at the row's start, the next to
+ * its right, the next to its left, and so on outward. Each claims an arc of radius * arcPerRadius + arcBase, scaled so
+ * the row's arcs fill 360 degrees, and sits in the middle of it. The outer rows start a share of their average arc to
+ * the right and to the left of the middle row's, so nothing stacks in columns. Each planet is then nudged within its
+ * arc and up or down by fixed amounts from its id; the hottest keeps azimuth 0 exactly.
  */
 export function layoutPlanets(
   ps: ReadonlyArray<{ id: string; weight: number | null; heatRank: number | null }>,
@@ -41,31 +45,42 @@ export function layoutPlanets(
     return byId(a.id, b.id);
   });
 
+  const rows = SCENE.rowElevationsDeg.length;
   const radii = ordered.map((p) => radiusOf(p.weight));
   const claims = radii.map((r) => r * SCENE.arcPerRadius + SCENE.arcBase);
-  const total = claims.reduce((a, b) => a + b, 0);
-  const arcs = claims.map((c) => (c * 360) / total);
+  // Each row's claims and how many planets it holds.
+  const totals = new Array<number>(rows).fill(0);
+  const counts = new Array<number>(rows).fill(0);
+  claims.forEach((c, slot) => {
+    totals[slot % rows]! += c;
+    counts[slot % rows]! += 1;
+  });
+  // How far each row has been filled to the right and to the left of its start, in degrees.
+  const right = new Array<number>(rows).fill(0);
+  const left = new Array<number>(rows).fill(0);
 
-  let right = arcs[0]! / 2;
-  let left = -arcs[0]! / 2;
   ordered.forEach((p, slot) => {
-    const arc = arcs[slot]!;
-    let az: number;
-    if (slot === 0) az = 0;
-    else if (slot % 2 === 1) {
-      az = right + arc / 2;
-      right += arc;
+    const row = slot % rows;
+    const arc = (claims[slot]! * 360) / totals[row]!;
+    // The middle row starts facing the viewer; the upper row starts to the right of that, the lower to the left.
+    const side = row === 0 ? 0 : row % 2 === 1 ? 1 : -1;
+    const start = (side * SCENE.rowStartShift * 360) / counts[row]!;
+    const nth = Math.floor(slot / rows);
+    let base: number;
+    if (nth === 0) {
+      base = 0;
+      right[row] = arc / 2;
+      left[row] = -arc / 2;
+    } else if (nth % 2 === 1) {
+      base = right[row]! + arc / 2;
+      right[row]! += arc;
     } else {
-      az = left - arc / 2;
-      left -= arc;
+      base = left[row]! - arc / 2;
+      left[row]! -= arc;
     }
-    const radius = radii[slot]!;
-    const up = Math.floor(slot / 2) % 2 === 0;
-    const mag =
-      radius > SCENE.bigPlanetRadius
-        ? SCENE.bigElevationDeg
-        : SCENE.smallElevationMinDeg + (SCENE.smallElevationMaxDeg - SCENE.smallElevationMinDeg) * hash01(p.id, 'el');
-    out.set(p.id, { dir: { az: wrapAz(az), el: up ? mag : -mag }, radius, slot });
+    const nudge = slot === 0 ? 0 : (2 * hash01(p.id, 'row-az') - 1) * SCENE.rowAzJitter * arc;
+    const el = SCENE.rowElevationsDeg[row]! + (2 * hash01(p.id, 'row-el') - 1) * SCENE.rowElJitterDeg;
+    out.set(p.id, { dir: { az: wrapAz(start + base + nudge), el }, radius: radii[slot]!, slot });
   });
   return out;
 }
