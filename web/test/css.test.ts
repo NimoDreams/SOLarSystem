@@ -72,6 +72,12 @@ describe('stylesheets', () => {
     expect(declares(panel, 'overflow-y', 'auto')).toBe(true);
   });
 
+  it('never lets the arrivals list scroll sideways: the hidden text after a row\'s last button is clipped', () => {
+    const list = rules(css('cards/cards.css'), '.feed-list').join('');
+    expect(declares(list, 'overflow-x', 'hidden')).toBe(true);
+    expect(declares(list, 'overflow-y', 'auto')).toBe(true);
+  });
+
   it('asks for dark scrollbars and controls, and a frame as tall as the dynamic viewport', () => {
     expect(rules(css('theme/base.css'), ':root').some((b) => declares(b, 'color-scheme', 'dark'))).toBe(true);
     const frame = rules(css('theme/base.css'), '.frame').join('');
