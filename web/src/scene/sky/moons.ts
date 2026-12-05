@@ -1,0 +1,61 @@
+// A planet's moons (visual direction 5.3): exactly its moon bodies in system.json, each on its own orbit outside
+// the belt, longest a moon innermost, so orbits do not swap when volumes change. Every number is in SCENE.
+import type { Body } from '@solarsystem/shared';
+import type { CoinView } from '../../data/merge.js';
+import { SCENE } from '../legend.js';
+import type { SkyMoon } from '../types.js';
+import { hash01 } from './hash.js';
+
+const TIER_MOON = 0;
+
+interface MoonIn {
+  mint: string;
+  name: string | null;
+  tierSince: number | null;
+  volume: number | null;
+}
+
+const bySeniority = (a: MoonIn, b: MoonIn): number => {
+  const sa = a.tierSince;
+  const sb = b.tierSince;
+  if (sa !== sb) {
+    if (sa === null) return 1;
+    if (sb === null) return -1;
+    return sa - sb;
+  }
+  return a.mint < b.mint ? -1 : a.mint > b.mint ? 1 : 0;
+};
+
+/** A moon's radius in css px: 24h volume on a log scale, from the smallest up to a share of the planet's radius. */
+function moonRadius(volume: number | null, planetRadius: number): number {
+  const min = SCENE.moonRadiusMin;
+  if (volume === null || !Number.isFinite(volume) || volume <= 0) return min;
+  const lo = Math.log10(SCENE.moonVolumeMinUsd);
+  const k = (Math.log10(volume) - lo) / (Math.log10(SCENE.moonVolumeMaxUsd) - lo);
+  const r = min + (planetRadius * SCENE.moonRadiusShare - min) * Math.min(1, Math.max(0, k));
+  return Math.max(min, r);
+}
+
+/**
+ * The moons of one planet, innermost first: one per moon body (tier 0) of the planet this minute, never anything
+ * else. A row of `rows` (the planet's moons as the moons file or the tables give them, matched by mint) supplies
+ * only the name and since when it is a moon; the volume is the body's, else the row's. A body with no row has no
+ * name and goes after the moons whose start is known. A row with no moon body is not drawn.
+ */
+export function buildMoons(bodies: ReadonlyArray<Body>, rows: ReadonlyArray<CoinView>, planetRadius: number): SkyMoon[] {
+  const byMint = new Map(rows.map((r) => [r.mint, r]));
+  const moons = bodies
+    .filter((b) => b[1] === TIER_MOON)
+    .map(([mint, , , , volume]): MoonIn => {
+      const row = byMint.get(mint);
+      return { mint, name: row?.name ?? null, tierSince: row?.tierSince ?? null, volume: volume ?? row?.volume24hUsd ?? null };
+    });
+  return moons.sort(bySeniority).map((m, k) => ({
+    mint: m.mint,
+    name: m.name,
+    orbit: SCENE.moonOrbitStart + SCENE.moonOrbitStep * k,
+    radius: moonRadius(m.volume, planetRadius),
+    speed: SCENE.moonSpeedInner - ((SCENE.moonSpeedInner - SCENE.moonSpeedOuter) * Math.min(k, SCENE.moonSpeedSteps)) / SCENE.moonSpeedSteps,
+    phase: 2 * Math.PI * hash01(m.mint, 'phase'),
+  }));
+}

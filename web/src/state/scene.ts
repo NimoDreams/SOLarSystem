@@ -1,6 +1,12 @@
 /** Whether the sky scene exists in this build. Plan 4 sets this to true. */
 export const SCENE_BUILT = false;
 
+/** What of the sky this build shows: the sky itself, the constellations and replay, each switched on by its plan. */
+export const FEATURES = { sky: false, constellations: false, replay: false } as const;
+
+/** A set of the sky's features, on or off; `FEATURES` is this build's. */
+export type Features = { readonly [K in keyof typeof FEATURES]: boolean };
+
 const NO_WEBGL_NOTICE = 'Your browser cannot show the sky (WebGL is unavailable). The tables hold the same data.';
 
 /** Whether this browser can create a WebGL context. Any failure counts as no. */

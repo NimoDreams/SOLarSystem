@@ -21,7 +21,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { closeOpenDisclosure } from '../cards/disclosure.js';
 import { useData } from '../data/store.js';
 import { count, NA, when } from '../format.js';
-import { SCENE_BUILT } from '../state/scene.js';
+import { LEGEND, SCENE } from '../scene/legend.js';
+import { FEATURES, type Features } from '../state/scene.js';
 import { useView } from '../state/useView.js';
 import { HowLink, ruleSection } from './HowLink.js';
 import { howOften, shownNow } from './howOften.js';
@@ -115,10 +116,10 @@ function RuleLinks({ ids: named, inForce, go }: { ids: readonly RuleId[]; inForc
   );
 }
 
-function Bodies({ rules, inForce, go }: { rules: Rules; inForce: InForce; go: Go }) {
+function Bodies({ rules, inForce, go, features }: { rules: Rules; inForce: InForce; go: Go; features: Features }) {
   return (
     <Section id="bodies" title="What each body is">
-      {shownNow(GLOSSARY, SCENE_BUILT).map((g) => (
+      {shownNow(GLOSSARY, features).map((g) => (
         <div key={g.id} id={`body-${g.id}`} className="how-entry">
           <h3 className="how-h3">{g.title}</h3>
           <p>{g.text(rules, inForce)}</p>
@@ -170,6 +171,20 @@ function Heat({ rules, inForce, go }: { rules: Rules; inForce: InForce; go: Go }
       <h3 className="how-h3">Surging</h3>
       <p>{`${r.surgeRatio.statement} ${r.surgeActivityUsd.statement}`}</p>
       <RuleLinks ids={['heatLaunchUsd', 'normDays', 'heatCushionUsd', 'heatRatioCap', 'surgeRatio', 'surgeActivityUsd']} inForce={inForce} go={go} />
+    </Section>
+  );
+}
+
+/** What each mark of the sky means, printed from LEGEND with the values the scene and the recorder run with. */
+function Sky({ rules }: { rules: Rules }) {
+  return (
+    <Section id="sky" title="Reading the sky">
+      {LEGEND.map((e) => (
+        <div key={e.id} id={`sky-${e.id}`} className="how-entry">
+          <h3 className="how-h3">{e.title}</h3>
+          <p>{e.text(SCENE, rules)}</p>
+        </div>
+      ))}
     </Section>
   );
 }
@@ -238,11 +253,11 @@ function Details({ meta }: { meta: MetaFile | null }) {
   );
 }
 
-function Limits({ rules, inForce }: { rules: Rules; inForce: InForce }) {
+function Limits({ rules, inForce, features }: { rules: Rules; inForce: InForce; features: Features }) {
   return (
     <Section id="limits" title="Known limits">
       <ul className="how-list">
-        {shownNow(LIMITS, SCENE_BUILT)
+        {shownNow(LIMITS, features)
           .filter((l) => holds(l, inForce))
           .map((l) => (
           <li key={l.id}>{l.text(rules)}</li>
@@ -296,7 +311,7 @@ function Live({ meta }: { meta: MetaFile | null }) {
 }
 
 /** The contents: each section, the rules nested under one entry. Before meta has loaded, only what is shown. */
-function Contents({ go, ruleIds, loaded }: { go: Go; ruleIds: readonly RuleId[]; loaded: boolean }) {
+function Contents({ go, ruleIds, loaded, sky }: { go: Go; ruleIds: readonly RuleId[]; loaded: boolean; sky: boolean }) {
   const item = (id: string, title: string): ReactNode => (
     <li key={id}>
       <SectionLink id={id} go={go}>
@@ -315,6 +330,7 @@ function Contents({ go, ruleIds, loaded }: { go: Go; ruleIds: readonly RuleId[];
           </li>
         )}
         {loaded && item('heat', 'How heat is worked out')}
+        {loaded && sky && item('sky', 'Reading the sky')}
         {item('sources', 'Where the data comes from')}
         {item('details', 'Token details')}
         {loaded && item('limits', 'Known limits')}
@@ -325,14 +341,14 @@ function Contents({ go, ruleIds, loaded }: { go: Go; ruleIds: readonly RuleId[];
   );
 }
 
-/** The page while view.how is set; nothing otherwise. */
-export function HowItWorks() {
+/** The page while view.how is set; nothing otherwise. `features` says what of the sky to explain (this build's by default). */
+export function HowItWorks({ features = FEATURES }: { features?: Features }) {
   const { view } = useView();
   if (view.how === null) return null;
-  return <HowPage section={view.how} />;
+  return <HowPage section={view.how} features={features} />;
 }
 
-function HowPage({ section }: { section: string }) {
+function HowPage({ section, features }: { section: string; features: Features }) {
   const { set } = useView();
   const { meta, rules, rulesInForce } = useData();
   // The rules are printed from the values the recorder runs, so not before meta has said what they are.
@@ -395,16 +411,17 @@ function HowPage({ section }: { section: string }) {
           is printed from the values the recorder runs with, so it changes when they do.
         </p>
         <p className="how-attribution">Data by CoinGecko API</p>
-        <Contents go={go} ruleIds={ruleIds} loaded={loaded} />
+        <Contents go={go} ruleIds={ruleIds} loaded={loaded} sky={features.sky} />
         {!loaded && <p className="how-intro">The rules, and what each body is, are printed here once the data has loaded.</p>}
-        {loaded && <Bodies rules={rules} inForce={rulesInForce} go={go} />}
+        {loaded && <Bodies rules={rules} inForce={rulesInForce} go={go} features={features} />}
         {ruleIds.map((id) => (
           <RuleSection key={id} rule={rules[id]} />
         ))}
         {loaded && <Heat rules={rules} inForce={rulesInForce} go={go} />}
+        {loaded && features.sky && <Sky rules={rules} />}
         <Sources inForce={rulesInForce} />
         <Details meta={meta} />
-        {loaded && <Limits rules={rules} inForce={rulesInForce} />}
+        {loaded && <Limits rules={rules} inForce={rulesInForce} features={features} />}
         <Not />
         <Live meta={meta} />
       </div>

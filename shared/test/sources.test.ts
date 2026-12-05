@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { FACTORIES } from '../src/factories.js';
 import { GLOSSARY, LIMITS } from '../src/glossary.js';
 import { buildRules, span, usd, type Rule, type RuleId } from '../src/rules.js';
 import { ROLLING_WINDOW, SCHEDULE } from '../src/schedule.js';
@@ -106,8 +109,12 @@ describe('GLOSSARY and LIMITS', () => {
   });
   it('covers every design term and marks the sky-only ones', () => {
     expect(GLOSSARY.map((g) => g.id)).toEqual(['planet', 'star', 'moon', 'asteroid', 'dust', 'faded', 'belt', 'factory', 'constellation']);
-    expect(GLOSSARY.filter((g) => g.shownIn === 'sky').map((g) => g.id)).toEqual(['belt', 'factory', 'constellation']);
-    expect(LIMITS.filter((l) => l.shownIn === 'sky').map((l) => l.id)).toEqual(['replay-start', 'constellations']);
+    expect(GLOSSARY.filter((g) => g.shownIn === 'sky').map((g) => g.id)).toEqual(['belt', 'factory']);
+    expect(GLOSSARY.filter((g) => g.shownIn === 'constellations').map((g) => g.id)).toEqual(['constellation']);
+    expect(GLOSSARY.filter((g) => g.shownIn === 'replay')).toEqual([]);
+    expect(LIMITS.filter((l) => l.shownIn === 'sky')).toEqual([]);
+    expect(LIMITS.filter((l) => l.shownIn === 'constellations').map((l) => l.id)).toEqual(['constellations']);
+    expect(LIMITS.filter((l) => l.shownIn === 'replay').map((l) => l.id)).toEqual(['replay-start']);
     for (const l of LIMITS) expect(l.text(buildRules()).length).toBeGreaterThan(10);
   });
   it('the moon entry states entry and both ways out, from the rule values', () => {
@@ -172,5 +179,18 @@ describe('GLOSSARY and LIMITS', () => {
     expect(text).toMatch(/volume/i);
     expect(text).toMatch(/no value/i);
     expect(text).not.toMatch(/[\d$]/);
+  });
+  it('builds the factory entry from FACTORIES: their count and dex ids, nothing typed', () => {
+    const factory = GLOSSARY.find((g) => g.id === 'factory')!;
+    const text = factory.text(rules);
+    expect(text).toContain(`There are ${FACTORIES.length}: `);
+    for (const f of FACTORIES) expect(text).toContain(f.dex);
+    expect(text).toContain(`${FACTORIES.at(-2)!.dex} and ${FACTORIES.at(-1)!.dex}.`);
+    expect(text.match(/\d+/g)).toEqual([String(FACTORIES.length)]);
+  });
+  it('types no launchpad in the glossary source: the factory entry reads FACTORIES', () => {
+    const src = readFileSync(fileURLToPath(new URL('../src/glossary.ts', import.meta.url)), 'utf8');
+    for (const f of FACTORIES) expect(src.includes(f.dex), f.dex).toBe(false);
+    expect(src).not.toMatch(/\bfive\b/i);
   });
 });
