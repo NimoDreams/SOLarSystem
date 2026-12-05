@@ -1,0 +1,59 @@
+import { keys } from '@solarsystem/shared';
+import { describe, expect, it, vi } from 'vitest';
+import { hashOf, type Fetcher } from '../src/data/fetch.js';
+import { createStore } from '../src/data/store.js';
+import { readMeta } from '../src/data/validate.js';
+import { sampleFiles } from './data-fixtures.js';
+
+const files = sampleFiles();
+const BASE = '/data/v1/';
+
+describe('the sample snapshot, end to end', () => {
+  it('names in meta the hash of every file the browser receives', async () => {
+    const m = readMeta(JSON.parse(files.get(keys.meta)!.toString('utf8')))!;
+    const named: Array<[string, string]> = [
+      [keys.system, m.files.system],
+      [keys.arrivals, m.files.arrivals],
+      [keys.moons, m.files.moons],
+      ...Object.entries(m.files.planets).map(([id, hash]): [string, string] => [keys.planet(id), hash]),
+    ];
+    expect(named).toHaveLength(3 + 41);
+    for (const [key, hash] of named) {
+      const bytes = files.get(key);
+      expect(bytes, key).toBeDefined();
+      expect(await hashOf(new Uint8Array(bytes!)), key).toBe(hash);
+    }
+  });
+
+  it('loads into the store: companies, arrivals, moons, every table row and a planet', async () => {
+    const fetcher: Fetcher = async (url) => {
+      const bytes = files.get(url.slice(BASE.length));
+      return bytes === undefined ? { ok: false, status: 404, bytes: new Uint8Array() } : { ok: true, status: 200, bytes: new Uint8Array(bytes) };
+    };
+    const timers: unknown[] = [];
+    const setTimer = ((fn: unknown) => timers.push(fn)) as unknown as typeof setTimeout;
+    const warn = vi.fn();
+    const store = createStore({ fetcher, base: BASE, now: () => Date.UTC(2027, 0, 1), sample: true, setTimer, isHidden: () => false, warn });
+    store.start();
+    await vi.waitFor(() => expect(timers).toHaveLength(1));
+    const raw = (key: string): Record<string, unknown[]> => JSON.parse(files.get(key)!.toString('utf8'));
+    const d = store.get();
+    expect(d.freshness.label).toBe('Sample data from 5 Dec 2026 UTC');
+    expect(d.companies).toHaveLength(raw(keys.system)['companies']!.length);
+    expect(d.arrivals).toHaveLength(raw(keys.arrivals)['events']!.length);
+    expect(d.moons).toHaveLength(raw(keys.moons)['moons']!.length);
+    expect(d.companies.filter((c) => c.heatRank !== null).length).toBe(d.meta!.counts.planets);
+    store.needTables();
+    await vi.waitFor(() => expect(store.get().tablesState).toBe('ready'), { timeout: 5000 });
+    const tableRows = [0, 1, 2, 3].reduce((n, i) => n + raw(keys.table(d.meta!.files.tables!.version, i))['rows']!.length, 0);
+    const bodies = new Set(d.companies.flatMap((c) => (c.planet?.bodies ?? []).map((b) => `${b[0]}|${c.id}`)));
+    const coins = store.get().coins;
+    expect(coins.length).toBeGreaterThanOrEqual(tableRows);
+    expect(coins.filter((c) => c.live).length).toBe(bodies.size);
+    expect(new Set(coins.map((c) => `${c.mint}|${c.companyId}`)).size).toBe(coins.length);
+    const nvidia = await store.loadPlanet('nvidia');
+    expect(nvidia?.memecoins.length).toBe(raw(keys.planet('nvidia'))['memecoins']!.length);
+    expect(warn).not.toHaveBeenCalled();
+    store.stop();
+  });
+});

@@ -1,14 +1,16 @@
+import { useData } from './data/store.js';
+
 /** The page shell: wordmark, freshness label, the ruled frame, the tables region and the attribution. */
 export function App() {
+  const { freshness } = useData();
   return (
     <div className="frame">
       <header className="masthead">
         <h1 className="wordmark">
           <span className="wordmark-sol">SOL</span>arSystem
         </h1>
-        {/* Task 9 fills this from meta.json. */}
-        <span className="freshness" aria-live="polite">
-          Loading
+        <span className="freshness" aria-live="polite" title={freshness.detail}>
+          {freshness.label}
         </span>
       </header>
       <main className="tables" aria-label="Tables"></main>
