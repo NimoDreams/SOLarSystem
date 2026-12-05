@@ -57,4 +57,4 @@ The recorder runs on a small AWS server described in `infra/`. Every step, from 
 
 A public CloudFront address serves the live data files the publisher writes (under `/data/v1/`, starting with `meta.json`) and the web app, built from `web/` and uploaded by hand (runbook section 15). The web app replaced the one-page placeholder of earlier releases.
 
-SOLarSystem is not affiliated with or endorsed by CoinGecko. Nothing here is financial advice.
+SOLarSystem is a hackathon entry. It is not affiliated with or endorsed by CoinGecko, Superteam, Solana, or any issuer or launchpad. Nothing in it is financial advice.
