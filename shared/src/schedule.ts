@@ -30,7 +30,8 @@ const whole = (n: number): number => (Number.isFinite(n) && n > 0 ? Math.floor(n
 /**
  * How often token details are read at a given count of moons and asteroids, from SCHEDULE alone. Each run reads
  * a few tokens; moons are due every moonDetailsSec and go first, asteroids share what is left. A full round of the
- * asteroids takes at least asteroidDaysAtBest days (null when there are none, or nothing is left for them).
+ * asteroids takes at least asteroidDaysAtBest days, and never less than an asteroid's wait before it is due again
+ * (null when there are none, or nothing is left for them).
  */
 export function detailsCadence(counts: { moon: number; asteroid: number }): {
   moonEverySec: number;
@@ -48,6 +49,10 @@ export function detailsCadence(counts: { moon: number; asteroid: number }): {
     infoCallsPerDay,
     moonCallsPerDay,
     asteroidCallsPerDay,
-    asteroidDaysAtBest: asteroids === 0 || asteroidCallsPerDay <= 0 ? null : asteroids / asteroidCallsPerDay,
+    // Never under the wait before an asteroid is due again, however few there are.
+    asteroidDaysAtBest:
+      asteroids === 0 || asteroidCallsPerDay <= 0
+        ? null
+        : Math.max(asteroids / asteroidCallsPerDay, SCHEDULE.asteroidDetailsSec / DAY_SEC),
   };
 }

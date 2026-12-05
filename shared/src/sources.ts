@@ -56,7 +56,7 @@ export const SOURCES: readonly Source[] = [
     id: 'stock-tokens-planets',
     job: 'stockTokensPlanets',
     endpoint: '/onchain/networks/solana/tokens/multi/{mints}',
-    supplies: `The Solana price, liquidity and volume over ${ROLLING_WINDOW} of the stock tokens of companies that have memecoins, many mints in one call.`,
+    supplies: `The Solana price, liquidity and volume over ${ROLLING_WINDOW} of the stock tokens of companies that have memecoins.`,
     every: ['stockTokensPlanetsSec'],
   },
   {
@@ -71,7 +71,7 @@ export const SOURCES: readonly Source[] = [
     job: 'tokenDetails',
     endpoint: '/onchain/networks/solana/tokens/{mint}/info',
     supplies:
-      'Holder count, the share held by the largest holders, and whether mint and freeze authority are still set, one token a call. Locked liquidity comes from /onchain/networks/solana/pools/multi/{addresses}, many pools in one call. Moons refresh first, then asteroids in turn.',
+      'Holder count, the share held by the largest holders, and whether mint and freeze authority are still set. Locked liquidity comes from /onchain/networks/solana/pools/multi/{addresses}. Moons refresh first, then asteroids in turn.',
     every: ['tokenDetailsRunSec', 'moonDetailsSec', 'asteroidDetailsSec'],
   },
 ];

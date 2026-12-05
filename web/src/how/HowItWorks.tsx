@@ -7,6 +7,7 @@ import {
   LIMITS,
   RULE_VALUES,
   ROLLING_WINDOW,
+  SCHEDULE,
   SOURCES,
   span,
   usd,
@@ -14,11 +15,12 @@ import {
   type Rule,
   type RuleId,
 } from '@solarsystem/shared';
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useData } from '../data/store.js';
 import { count, NA, when } from '../format.js';
 import { SCENE_BUILT } from '../state/scene.js';
 import { useView } from '../state/useView.js';
+import { HowLink, ruleSection } from './HowLink.js';
 import { howOften, shownNow } from './howOften.js';
 import './how.css';
 
@@ -73,15 +75,10 @@ type Go = (id: string) => void;
 
 /** A link to a section of this page: in the app it moves there without loading a page; opened apart, it is a URL. */
 function SectionLink({ id, go, children }: { id: string; go: Go; children: ReactNode }) {
-  const onClick = (e: MouseEvent<HTMLAnchorElement>): void => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    go(id);
-  };
   return (
-    <a className="how-link" href={`?how=${id}`} onClick={onClick}>
+    <HowLink className="how-link" to={id} go={go}>
       {children}
-    </a>
+    </HowLink>
   );
 }
 
@@ -102,7 +99,7 @@ function RuleLinks({ ids, go }: { ids: readonly RuleId[]; go: Go }) {
     <p className="how-rule-links">
       <span className="how-label">Rules</span>
       {ids.map((id) => (
-        <SectionLink key={id} id={`rule-${id}`} go={go}>
+        <SectionLink key={id} id={ruleSection(id)} go={go}>
           {RULE_TITLES[id]}
         </SectionLink>
       ))}
@@ -126,7 +123,7 @@ function Bodies({ rules, go }: { rules: Rules; go: Go }) {
 
 function RuleSection({ rule }: { rule: Rule }) {
   return (
-    <Section id={`rule-${rule.id}`} title={RULE_TITLES[rule.id]}>
+    <Section id={ruleSection(rule.id)} title={RULE_TITLES[rule.id]}>
       <p>{rule.statement}</p>
       <p>
         <em>Why:</em> {rule.reason}
@@ -149,8 +146,8 @@ function Heat({ rules, go }: { rules: Rules; go: Go }) {
       </p>
       <h3 className="how-h3">Usual activity</h3>
       <p>
-        {r.normDays.statement} A planet with no days recorded yet has no usual level: it is compared with itself, so it
-        is neither hotter nor quieter than usual and is not surging.
+        {r.normDays.statement} A planet with no days recorded yet has no usual level: it is compared with itself, so
+        its ratio is one.
       </p>
       <h3 className="how-h3">The ratio</h3>
       <p>
@@ -220,6 +217,7 @@ function Details({ meta }: { meta: MetaFile | null }) {
         authority are still set, and how much of its pool's liquidity is locked. They are read a few tokens at a time.
       </p>
       <p>{`Moons go first: each moon is re-read about every ${span(c.moonEverySec)}.`}</p>
+      <p>{`An asteroid is read again no sooner than ${span(SCHEDULE.asteroidDetailsSec)} after its last read.`}</p>
       <p>
         Asteroids are read in turn: newly seen ones first, the most traded of them first, then the ones read longest
         ago. {round}
@@ -299,7 +297,7 @@ function Contents({ go }: { go: Go }) {
         {item('bodies', 'What each body is')}
         <li>
           <span className="how-toc-group">The rules</span>
-          <ul>{RULE_IDS.map((id) => item(`rule-${id}`, RULE_TITLES[id]))}</ul>
+          <ul>{RULE_IDS.map((id) => item(ruleSection(id), RULE_TITLES[id]))}</ul>
         </li>
         {item('heat', 'How heat is worked out')}
         {item('sources', 'Where the data comes from')}

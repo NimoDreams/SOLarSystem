@@ -1,8 +1,8 @@
-import type { MouseEvent } from 'react';
 import { ArrivalsFeed } from './cards/ArrivalsFeed.js';
 import { SidePanel } from './cards/SidePanel.js';
 import { useData } from './data/store.js';
 import { HowItWorks } from './how/HowItWorks.js';
+import { HowLink } from './how/HowLink.js';
 import { NARROW, useMediaQuery } from './state/media.js';
 import { useView } from './state/useView.js';
 import { TablesPage } from './table/TablesPage.js';
@@ -10,17 +10,11 @@ import { TablesPage } from './table/TablesPage.js';
 /** The page shell: wordmark, freshness label, the ruled frame, the feed, the tables, the panel and the attribution. */
 export function App() {
   const { freshness } = useData();
-  const { view, set } = useView();
+  const { view } = useView();
   // Under 900 px an open panel covers the feed and the tables: they are inert behind it.
   const covered = useMediaQuery(NARROW, false) && view.company !== null;
   // The How it works page covers the whole app, which is inert behind it.
   const howOpen = view.how !== null;
-  const openHow = (e: MouseEvent<HTMLAnchorElement>): void => {
-    // A modified click opens the link apart, as a link does.
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    set({ how: '' });
-  };
   return (
     <>
       <div className="frame" inert={howOpen}>
@@ -40,9 +34,9 @@ export function App() {
           <SidePanel />
         </div>
         <footer className="colophon">
-          <a className="colophon-link" href="?how=" onClick={openHow}>
+          <HowLink className="colophon-link" to="">
             How it works
-          </a>
+          </HowLink>
           <span className="attribution">Data by CoinGecko API</span>
         </footer>
       </div>

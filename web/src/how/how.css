@@ -7,7 +7,7 @@
   z-index: 40;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* No padding here: the sticky title sticks to the very top of the scrolling page. */
+  /* No vertical padding (the sheet's margin gives the gap): the sticky title sticks to the very top. */
   padding: 0 36px;
   background-color: var(--paper);
   background-image: radial-gradient(ellipse at center, transparent 55%, var(--vignette) 100%);

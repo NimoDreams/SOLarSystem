@@ -4,6 +4,7 @@ import { explainEvent, type ArrivalEvent, type Rule, type RuleId } from '@solars
 import { memo, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { CompanyView } from '../data/merge.js';
 import { useData } from '../data/store.js';
+import { HowLink, ruleSection } from '../how/HowLink.js';
 import { age, coinLabel } from '../format.js';
 import { useMediaQuery, WIDE } from '../state/media.js';
 import { useNow } from '../state/now.js';
@@ -11,7 +12,6 @@ import { useView } from '../state/useView.js';
 import { planetLabel } from '../table/columns.js';
 import { useDisclosure } from './disclosure.js';
 import { disclosureButton, Popover } from './Popover.js';
-import { ruleHref } from './TierBadge.js';
 import './cards.css';
 
 const eventKey = (e: ArrivalEvent): string => `${e.at}|${e.kind}|${e.mint}|${e.companyId}`;
@@ -118,9 +118,9 @@ const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNe
       <Popover id={id} open={d.open} hide={d.hide}>
         <span className="popover-text">{why.text}</span>
         {why.ruleIds[0] !== undefined && (
-          <a className="popover-link" href={ruleHref(why.ruleIds[0])}>
+          <HowLink className="popover-link" to={ruleSection(why.ruleIds[0])}>
             How this works
-          </a>
+          </HowLink>
         )}
       </Popover>
     </li>

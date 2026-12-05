@@ -17,6 +17,9 @@ describe('SOURCES', () => {
   it('prints no interval, page count or number in what a source supplies, but the rolling window of its figures', () => {
     for (const s of SOURCES) expect(s.supplies.replaceAll(ROLLING_WINDOW, '')).not.toMatch(/\d|minute|hour|day|week|once|twice/i);
   });
+  it('says what a source supplies, not how many calls it takes', () => {
+    for (const s of SOURCES) expect(s.supplies, s.id).not.toMatch(/\bcalls?\b/i);
+  });
   it('says a rolling figure is over the last 24 hours, never daily', () => {
     for (const id of ['new-launches', 'most-active', 'active-sweep', 'stock-tokens-planets']) {
       const s = SOURCES.find((x) => x.id === id)!;
@@ -60,6 +63,7 @@ describe('GLOSSARY and LIMITS', () => {
   const holds = (text: string, p: string): boolean =>
     p.startsWith('$') ? new RegExp(`${p.replace(/[$]/g, '\\$')}(?![\\d,])`).test(text) : text.includes(p);
   /** The default values a text types. The rolling window of the daily figures is a name, not a rule value, so it is taken out first. */
+  // Blind spot: a demotion wait typed with the exact rolling-window words ("the last 24 hours") would be stripped and pass.
   const typedDefaults = (text: string): string[] => defaults.filter((d) => holds(text.replaceAll(ROLLING_WINDOW, ''), d));
 
   it('uses distinct, unusual values for the check', () => {

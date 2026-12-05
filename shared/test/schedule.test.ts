@@ -23,6 +23,12 @@ describe('detailsCadence', () => {
     expect(Math.ceil(c.asteroidDaysAtBest!)).toBe(2);
   });
 
+  it('never puts a round of the asteroids under the wait before an asteroid is due again', () => {
+    const c = detailsCadence({ moon: 0, asteroid: 10 });
+    expect(10 / c.asteroidCallsPerDay).toBeLessThan(SCHEDULE.asteroidDetailsSec / DAY);
+    expect(c.asteroidDaysAtBest).toBe(SCHEDULE.asteroidDetailsSec / DAY);
+  });
+
   it('has no round of asteroids when there are none', () => {
     const c = detailsCadence({ moon: 0, asteroid: 0 });
     expect(c.moonCallsPerDay).toBe(0);

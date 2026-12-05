@@ -142,7 +142,9 @@ describe('the How it works page', () => {
       expect(heat, id).toContain(rules[id].statement);
     }
     expect(heat).toMatch(/no days recorded/i);
-    expect(heat).toMatch(/compared with itself/i);
+    expect(heat).toMatch(/compared with itself, so its ratio is one\./i);
+    // Whether it is surging is the surge rules' to say, not this sentence's.
+    expect(heat).not.toMatch(/not surging/i);
     expect(heat).toMatch(/rank/i);
   });
 
@@ -153,6 +155,7 @@ describe('the How it works page', () => {
     const details = text(section('details'));
     const c = detailsCadence({ moon: 27, asteroid: 1418 });
     expect(details).toContain(`about every ${span(SCHEDULE.moonDetailsSec)}`);
+    expect(details).toContain(`no sooner than ${span(SCHEDULE.asteroidDetailsSec)} after its last read`);
     expect(details).toContain(`at least about ${Math.ceil(c.asteroidDaysAtBest!)} days`);
     expect(details).toMatch(/newly seen/i);
     expect(details).toMatch(/longest ago/i);
@@ -236,6 +239,54 @@ describe('the How it works page', () => {
     expect(document.activeElement).toBe(link);
   });
 
+  it("opens the heat explanation's How this works link in place, at that rule, and closes the popover", () => {
+    open('?company=nvidia');
+    const badge = document.querySelector<HTMLButtonElement>('.heat-rank');
+    expect(badge).not.toBeNull();
+    fireEvent.click(badge!);
+    const link = screen.getByRole('link', { name: 'How this works' });
+    const href = link.getAttribute('href')!;
+    expect(href).toMatch(/^\?how=rule-[A-Za-z]+$/);
+    const before = history.length;
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    act(() => {
+      link.dispatchEvent(click);
+    });
+    expect(click.defaultPrevented).toBe(true);
+    expect(history.length).toBe(before + 1);
+    expect(search().get('how')).toBe(href.slice('?how='.length));
+    expect(search().get('company')).toBe('nvidia');
+    expect(document.activeElement).toBe(section(href.slice('?how='.length)).querySelector('h2'));
+    expect(screen.queryByRole('link', { name: 'How this works' })).toBeNull();
+  });
+
+  it('leaves a ctrl, meta, shift or middle click on a How link to the browser', () => {
+    const { container } = open('?company=nvidia');
+    // On the root, after the app's own handlers: notes what the app left to the browser, then keeps jsdom from navigating.
+    let leftToBrowser = false;
+    container.addEventListener('click', (e) => {
+      leftToBrowser = !e.defaultPrevented;
+      e.preventDefault();
+    });
+    fireEvent.click(document.querySelector<HTMLButtonElement>('.heat-rank')!);
+    const link = screen.getByRole('link', { name: 'How this works' });
+    const colophon = screen.getByRole('link', { name: 'How it works' });
+    for (const [el, init] of [
+      [link, { ctrlKey: true }],
+      [link, { metaKey: true }],
+      [link, { shiftKey: true }],
+      [link, { button: 1 }],
+      [colophon, { metaKey: true }],
+    ] as const) {
+      leftToBrowser = false;
+      act(() => {
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }));
+      });
+      expect(leftToBrowser, JSON.stringify(init)).toBe(true);
+      expect(search().has('how'), JSON.stringify(init)).toBe(false);
+    }
+  });
+
   it('closes on Esc before the card behind it, which stays open', () => {
     open('?company=nvidia&how=');
     act(() => {
@@ -247,7 +298,7 @@ describe('the How it works page', () => {
 
   it('the source files type no threshold or interval', () => {
     const files = walk(path.join(WEB, 'src/how')).filter((f) => /\.tsx?$/.test(f));
-    expect(files.map((f) => path.basename(f)).sort()).toEqual(['HowItWorks.tsx', 'howOften.ts']);
+    expect(files.map((f) => path.basename(f)).sort()).toEqual(['HowItWorks.tsx', 'HowLink.tsx', 'howOften.ts']);
     const typed = ['50,000', '25,000', '10,000', '1,000', '30 days', '7 days', '15 minutes', '30 minutes', '6 hours', '12 hours', '1 minute', '60 seconds', '24 hours'];
     for (const f of files) {
       const src = read(f);
