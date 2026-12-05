@@ -1,0 +1,163 @@
+import { useState } from 'react';
+import type { Tier } from '@solarsystem/shared';
+import { useView } from '../state/useView.js';
+import { DEFAULT_VIEW, parseView, toSearch, type View } from '../state/url.js';
+import { DEFAULT_TIERS } from './columns.js';
+
+/** A patch as the URL keeps it: written and read back, so cleaned the same way `set` cleans it. */
+const kept = (patch: Partial<View>): View => parseView(toSearch({ ...DEFAULT_VIEW, ...patch }));
+
+/**
+ * What an input shows: the text as typed, not the view's cleaned value, so spaces and a half-typed
+ * number survive. It is replaced from the view only when the view changes to something the draft
+ * does not clean to (Back, a tab change).
+ */
+function useDraft(value: string, clean: (draft: string) => string): [string, (d: string) => void] {
+  const [draft, setDraft] = useState(value);
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) {
+    setSeen(value);
+    if (value !== clean(draft)) setDraft(value);
+  }
+  return [draft, setDraft];
+}
+
+/** The text filter above every table. */
+export function TextFilter() {
+  const { view, set } = useView();
+  const [draft, setDraft] = useDraft(view.q, (d) => kept({ q: d }).q);
+  return (
+    <label className="filter filter-text">
+      <span className="filter-label">Filter</span>
+      <input
+        type="search"
+        value={draft}
+        placeholder="name, ticker or address"
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          set({ q: e.target.value }, { push: false });
+        }}
+      />
+    </label>
+  );
+}
+
+type NumberField = 'ageMinDays' | 'ageMaxDays' | 'minLiquidityUsd';
+
+const asText = (n: number | null): string => (n === null ? '' : String(n));
+/** A typed number as the URL would keep it; null for nothing or anything it would refuse. */
+const toNumber = (field: NumberField, d: string): number | null => (d.trim() === '' ? null : kept({ [field]: Number(d) })[field]);
+
+function NumberInput({ label, draft, onDraft }: { label: string; draft: string; onDraft: (d: string) => void }) {
+  return (
+    <label className="filter filter-number">
+      <span className="filter-label">{label}</span>
+      <input type="number" min={0} step="any" inputMode="decimal" value={draft} onChange={(e) => onDraft(e.target.value)} />
+    </label>
+  );
+}
+
+function LiquidityFilter() {
+  const { view, set } = useView();
+  const [draft, setDraft] = useDraft(asText(view.minLiquidityUsd), (d) => asText(toNumber('minLiquidityUsd', d)));
+  return (
+    <NumberInput
+      label="Minimum liquidity (USD)"
+      draft={draft}
+      onDraft={(d) => {
+        setDraft(d);
+        set({ minLiquidityUsd: toNumber('minLiquidityUsd', d) }, { push: false });
+      }}
+    />
+  );
+}
+
+/** Both ends of the age range are written together, and only while the minimum is not above the maximum. */
+function AgeFilter() {
+  const { view, set } = useView();
+  const [min, setMin] = useDraft(asText(view.ageMinDays), (d) => asText(toNumber('ageMinDays', d)));
+  const [max, setMax] = useDraft(asText(view.ageMaxDays), (d) => asText(toNumber('ageMaxDays', d)));
+  const write = (minText: string, maxText: string): void => {
+    const lo = toNumber('ageMinDays', minText);
+    const hi = toNumber('ageMaxDays', maxText);
+    if (lo !== null && hi !== null && lo > hi) return;
+    set({ ageMinDays: lo, ageMaxDays: hi }, { push: false });
+  };
+  return (
+    <>
+      <NumberInput
+        label="Minimum age (days)"
+        draft={min}
+        onDraft={(d) => {
+          setMin(d);
+          write(d, max);
+        }}
+      />
+      <NumberInput
+        label="Maximum age (days)"
+        draft={max}
+        onDraft={(d) => {
+          setMax(d);
+          write(min, d);
+        }}
+      />
+    </>
+  );
+}
+
+const TIER_CHOICES = ['asteroid', 'dust', 'faded'] as const satisfies readonly Tier[];
+const sameTiers = (a: readonly Tier[], b: readonly Tier[]): boolean => a.length === b.length && a.every((t) => b.includes(t));
+
+/** The Asteroids tab's filters: planet, tier, origin, age range and minimum liquidity. */
+export function AsteroidFilters({ planets, origins }: { planets: Array<{ id: string; label: string }>; origins: string[] }) {
+  const { view, set } = useView();
+  const tiers: Tier[] = (view.tiers ?? DEFAULT_TIERS).filter((t) => t !== 'moon');
+  const toggle = (t: Tier): void => {
+    const next = tiers.includes(t) ? tiers.filter((x) => x !== t) : [...tiers, t];
+    // The default is left out of the URL; an empty choice cannot be written, so it is the default too.
+    set({ tiers: next.length === 0 || sameTiers(next, DEFAULT_TIERS) ? null : next }, { push: false });
+  };
+  const planetKnown = view.planet === null || planets.some((p) => p.id === view.planet);
+  const originKnown = view.origin === null || origins.includes(view.origin);
+  return (
+    <div className="filters" role="group" aria-label="Asteroid filters">
+      <label className="filter">
+        <span className="filter-label">Planet</span>
+        <select value={view.planet ?? ''} onChange={(e) => set({ planet: e.target.value === '' ? null : e.target.value }, { push: false })}>
+          <option value="">All planets</option>
+          {!planetKnown && <option value={view.planet!}>{view.planet}</option>}
+          {planets.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <fieldset className="filter filter-tiers">
+        <legend className="filter-label">Tier</legend>
+        {TIER_CHOICES.map((t) => (
+          <label key={t} className="tier-choice">
+            <input type="checkbox" checked={tiers.includes(t)} onChange={() => toggle(t)} />
+            {t}
+          </label>
+        ))}
+      </fieldset>
+      <label className="filter">
+        <span className="filter-label">Origin</span>
+        <select value={view.origin ?? ''} onChange={(e) => set({ origin: e.target.value === '' ? null : e.target.value }, { push: false })}>
+          <option value="">All origins</option>
+          {!originKnown && <option value={view.origin!}>{view.origin}</option>}
+          {origins.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </select>
+      </label>
+      <AgeFilter />
+      <LiquidityFilter />
+    </div>
+  );
+}

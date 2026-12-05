@@ -1,0 +1,39 @@
+import { useMemo } from 'react';
+import type { CompanyView } from '../../data/merge.js';
+import { useData } from '../../data/store.js';
+import { useNow } from '../../state/now.js';
+import { useView } from '../../state/useView.js';
+import { filterCompanies, STAR_COLUMNS, resolveSort } from '../columns.js';
+import { DataTable } from '../DataTable.js';
+import { TextFilter } from '../Filters.js';
+import { NO_MATCH } from './copy.js';
+
+const companyKey = (c: CompanyView): string => c.id;
+
+export function StarsTab() {
+  const { view, set } = useView();
+  const { companies } = useData();
+  const now = useNow();
+  const all = useMemo(() => companies.filter((c) => c.kind === 'star'), [companies]);
+  const rows = useMemo(() => filterCompanies(all, view), [all, view]);
+  const sort = resolveSort('stars', STAR_COLUMNS, view.sort);
+  return (
+    <>
+      <div className="filters">
+        <TextFilter />
+      </div>
+      <DataTable
+        label="Stars"
+        columns={STAR_COLUMNS}
+        rows={rows}
+        total={all.length}
+        rowKey={companyKey}
+        sort={{ col: sort.col.id, desc: sort.desc }}
+        onSort={(s) => set({ sort: s })}
+        onOpen={(c) => set({ company: c.id })}
+        now={now}
+        empty={NO_MATCH}
+      />
+    </>
+  );
+}

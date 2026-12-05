@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { age, coinLabel, count, every, money, NA, percent, shortAddress, when } from '../src/format.js';
+
+const MINT = 'Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8';
+
+describe('format', () => {
+  it('money', () => {
+    expect(money(null)).toBe(NA);
+    expect(money(0)).toBe('$0');
+    expect(money(61200)).toBe('$61,200');
+    expect(money(1234567)).toBe('$1.23M');
+    expect(money(5374648968)).toBe('$5.37B');
+    expect(money(4.2e12)).toBe('$4.20T');
+    expect(money(0.0421)).toBe('$0.0421');
+    expect(money(181.234)).toBe('$181.23');
+    expect(money(0.00000123)).toBe('$0.00000123');
+    expect(money(Number.NaN)).toBe(NA);
+  });
+
+  it('percent', () => {
+    expect(percent(1.63)).toBe('+1.63%');
+    expect(percent(-0.66)).toBe('-0.66%');
+    expect(percent(0)).toBe('0.00%');
+    expect(percent(null)).toBe(NA);
+  });
+
+  it('age', () => {
+    expect(age(1000, 1000 + 240)).toBe('4 min');
+    expect(age(0, 3 * 3600)).toBe('3 h');
+    expect(age(0, 12 * 86400)).toBe('12 d');
+    expect(age(null, 5)).toBe(NA);
+    expect(age(100, 130)).toBe('under 1 min');
+    // A clock behind the data never shows a negative age.
+    expect(age(200, 100)).toBe('under 1 min');
+  });
+
+  it('when, in UTC', () => {
+    expect(when(Date.UTC(2026, 11, 2, 14, 0, 30) / 1000)).toBe('2 Dec 14:00 UTC');
+    expect(when(Date.UTC(2026, 0, 9, 3, 7) / 1000)).toBe('9 Jan 03:07 UTC');
+    expect(when(null)).toBe(NA);
+  });
+
+  it('count', () => {
+    expect(count(7104)).toBe('7,104');
+    expect(count(0)).toBe('0');
+    expect(count(null)).toBe(NA);
+  });
+
+  it('every, from a schedule in seconds', () => {
+    expect(every(60)).toBe('each minute');
+    expect(every(1800)).toBe('every 30 minutes');
+    expect(every(3600)).toBe('each hour');
+    expect(every(21600)).toBe('every 6 hours');
+  });
+
+  it('shortAddress and coinLabel', () => {
+    expect(shortAddress(MINT)).toBe('Xs3o\u2026qpH8');
+    expect(coinLabel({ name: null, symbol: null, mint: MINT })).toBe(shortAddress(MINT));
+    expect(coinLabel({ name: null, symbol: 'DOG', mint: MINT })).toBe('DOG');
+    expect(coinLabel({ name: 'Doge', symbol: 'DOG', mint: MINT })).toBe('Doge');
+  });
+});
