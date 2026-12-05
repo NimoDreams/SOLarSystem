@@ -808,6 +808,32 @@ describe('SkyView: things that happen', () => {
     expect(calls.plays.map((p) => (p.e as { mint: string }).mint)).toEqual(['b']);
   });
 
+  /** One poll as the store publishes it: new data time, and the arrivals list (the same array when it did not change). */
+  const poll = (store: ReturnType<typeof fakeStore>, sec: number, arrivals: ArrivalEvent[]) =>
+    store.update({ meta: { ...META, generatedAt: sec }, arrivals });
+
+  it('counts an unchanged list as seen on every poll, so a launch after a quiet spell longer than the gap still flies', () => {
+    const { calls, store } = setup();
+    const step = 100;
+    const polls = Math.ceil(SCENE.arrivalGapSec / step) + 1;
+    for (let i = 1; i <= polls; i++) poll(store, NOW + i * step, OLD);
+    expect(polls * step).toBeGreaterThan(SCENE.arrivalGapSec);
+    expect(calls.plays).toEqual([]);
+    const sec = NOW + (polls + 1) * step;
+    poll(store, sec, [launch({ mint: 'after-quiet', at: sec - 5 }), ...OLD]);
+    expect(calls.plays.map((p) => p.e)).toEqual([{ kind: 'launch', companyId: hot.id, mint: 'after-quiet', factory: 'pump-fun', flight: true }]);
+  });
+
+  it('a list first seen after a real gap in polling counts as a first list: it plays nothing, and the next poll plays what is new', () => {
+    const { calls, store } = setup();
+    const late = NOW + SCENE.arrivalGapSec + 1;
+    const first = [launch({ mint: 'during-gap', at: late - 5 }), ...OLD];
+    poll(store, late, first);
+    expect(calls.plays).toEqual([]);
+    poll(store, late + 60, [launch({ mint: 'next', at: late + 55 }), ...first]);
+    expect(calls.plays.map((p) => (p.e as { mint: string }).mint)).toEqual(['next']);
+  });
+
   it('holds new ranks until the beat, showing the newest content at the old places, then glides and settles', () => {
     let wall = 10_000;
     vi.spyOn(performance, 'now').mockImplementation(() => wall);
