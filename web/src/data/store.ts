@@ -62,7 +62,10 @@ const sameRules = (a: Record<RuleId, number>, b: Record<RuleId, number>): boolea
 
 export function createStore(o: StoreOptions) {
   const warn = o.warn ?? ((reason: string) => console.warn(`SOLarSystem: ${reason}`));
-  const nowSec = (): number => Math.floor(o.now() / 1000);
+  // The injected functions are taken out once and called bare, never as methods of `o`: a browser
+  // global such as setTimeout throws "Illegal invocation" when called with another object as `this`.
+  const { fetcher, now, setTimer, isHidden } = o;
+  const nowSec = (): number => Math.floor(now() / 1000);
 
   // What is applied: always one consistent set.
   let meta: MetaFile | null = null;
@@ -151,7 +154,7 @@ export function createStore(o: StoreOptions) {
   }
 
   async function load<T>(key: string, hash: string | undefined, read: (json: unknown) => T | null): Promise<Loaded<T>> {
-    const got = await loadJson(o.fetcher, o.base, key, hash);
+    const got = await loadJson(fetcher, o.base, key, hash);
     if ('error' in got) return got.error === 'stale' ? 'stale' : 'failed';
     const value = read(got.json);
     if (value === null) {
@@ -256,7 +259,7 @@ export function createStore(o: StoreOptions) {
   /** One poll with a deadline; the next is scheduled when it ends or is abandoned, so polls never overlap. */
   function round(gen: number): void {
     if (stopped || gen !== generation) return;
-    if (o.isHidden()) {
+    if (isHidden()) {
       paused = true;
       return;
     }
@@ -276,9 +279,9 @@ export function createStore(o: StoreOptions) {
       } catch {
         warn('a poll failed');
       }
-      if (!stopped && gen === generation) o.setTimer(() => round(gen), POLL_MS);
+      if (!stopped && gen === generation) setTimer(() => round(gen), POLL_MS);
     };
-    o.setTimer(() => finish(true), ROUND_DEADLINE_MS);
+    setTimer(() => finish(true), ROUND_DEADLINE_MS);
     void (async () => {
       try {
         await poll(valid);
@@ -295,7 +298,7 @@ export function createStore(o: StoreOptions) {
   function clock(gen: number): void {
     if (stopped || gen !== generation) return;
     touch();
-    o.setTimer(() => clock(gen), CLOCK_MS);
+    setTimer(() => clock(gen), CLOCK_MS);
   }
 
   return {
@@ -317,7 +320,7 @@ export function createStore(o: StoreOptions) {
       tablesLoading = 0;
       const gen = generation;
       round(gen);
-      o.setTimer(() => clock(gen), CLOCK_MS);
+      setTimer(() => clock(gen), CLOCK_MS);
     },
     stop(): void {
       stopped = true;
@@ -327,7 +330,7 @@ export function createStore(o: StoreOptions) {
     },
     /** Call on `visibilitychange`: a poll loop paused while the page was hidden polls at once when shown. */
     visibilityChanged(): void {
-      if (stopped || !paused || o.isHidden()) return;
+      if (stopped || !paused || isHidden()) return;
       paused = false;
       round(generation);
     },
