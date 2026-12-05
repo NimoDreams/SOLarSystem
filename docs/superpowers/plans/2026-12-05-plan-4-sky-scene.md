@@ -49,7 +49,7 @@
 
 ## Review Focus
 
-1. **A hostile or enormous token name reaches a scene label or tooltip** (bidi controls, 300 characters, an HTML tag). Expected: drawn as plain text, cut to 24 characters with an ellipsis, nothing else on screen moves. Test in Task 3 (`sceneLabel`).
+1. **A hostile or enormous token name reaches a scene label or tooltip** (bidi controls, 300 characters, an HTML tag). Expected: drawn as plain text, at most 24 characters, ending in an ellipsis when cut, nothing else on screen moves. Test in Task 3 (`sceneLabel`).
 2. **Degenerate layouts:** no planets yet, one planet, every weight equal, a planet whose memecoins have all faded (no belt), a planet with 2,000 bodies, a body created "in the future". Expected: finite positions, no NaN, the future body sits at the outer edge. Tests in Tasks 1 and 2.
 3. **The data changes under a selection:** the selected planet's file reloads, its moon is demoted while the card is open, or the selected company disappears from `system.json`. Expected: the selection stays if the body still exists, otherwise the view steps back to the landing zoom; no error. Test in Task 4 (controller).
 4. **The WebGL context is lost** (driver reset, a laptop waking). Expected: the page falls back to the tables with the existing notice and stays usable; a reload restores the sky. Test in Task 5 with the fake renderer.
@@ -224,7 +224,7 @@ it('keeps every star and factory inside the reachable sky', () => { /* 500 ids: 
 
 // rings.test.ts
 it('follows the approved radii for one and two issuers', () => {
-  expect(issuerRings(40, 1)).toEqual([{ radius: 45, width: 1.8 }]);
+  expect(issuerRings(40, 1)).toEqual([{ radius: 45, width: expect.closeTo(1.8, 9) }]);
   expect(issuerRings(40, 2)[1]!.radius).toBeCloseTo(40 + 8 + 2.8, 9);
 });
 it('fits any number of issuers into the band, never thinner than 1', () => { /* n = 3, 4, 8 at r = 40 and r = 7: n rings, ascending, widths >= 1, equal gaps */ });
@@ -316,7 +316,7 @@ Rules the tests pin:
 - [ ] **Step 1: Write the failing tests.** One test per rule above with the exact numbers, for example:
 
 ```ts
-it('places a launch of this minute at the outer edge and a day-old one at 86%', () => {
+it('places a launch of this minute at the outer edge and a 12-hour-old one half-way through the fresh band', () => {
   expect(pieceT(1000, MINT, 1000)).toBe(1);
   expect(pieceT(1000 - 12 * 3600, MINT, 1000)).toBeCloseTo(0.93, 9);
 });
@@ -372,7 +372,7 @@ export interface SkyRenderer {
 export type RendererFactory = (host: HTMLElement, o: { reducedMotion: boolean; onContextLost: () => void }) => SkyRenderer;
 
 // sky/labels.ts
-export function sceneLabel(text: string | null, max?: number): string;   // cleanText, then cut to SCENE.labelMaxChars with "…"; '' for null
+export function sceneLabel(text: string | null, max?: number): string;   // cleanText, then at most SCENE.labelMaxChars characters, the last one "\u2026" when cut; '' for null
 export function visibleLabels(boxes: ReadonlyArray<{ id: string; x: number; y: number; w: number; h: number; radius: number }>, always: ReadonlySet<string>): Set<string>;
 
 // SkyView.tsx
@@ -394,8 +394,8 @@ What is drawn, and where (visual direction 5 and 9):
 ```ts
 // labels.test.ts
 it('draws a hostile name as short plain text', () => {
-  expect(sceneLabel('‮gnp.exe' + 'A'.repeat(300))).toBe('gnp.exe' + 'A'.repeat(16) + '…');
-  expect(sceneLabel('<img src=x onerror=alert(1)>')).toBe('<img src=x onerror=alert…');
+  expect(sceneLabel('\u202Egnp.exe' + 'A'.repeat(300))).toBe('gnp.exe' + 'A'.repeat(16) + '\u2026');
+  expect(sceneLabel('<img src=x onerror=alert(1)>')).toBe('<img src=x onerror=aler\u2026');
   expect(sceneLabel(null)).toBe('');
 });
 it('hides the smaller of two overlapping labels, never the hovered or selected one', () => { /* three boxes, two overlapping */ });
