@@ -474,6 +474,39 @@ describe('the data store', () => {
     expect(h.store.get().companies[0]?.name).toBe('NVIDIA two');
   });
 
+  it('a poll abandoned by its deadline starts no table load when its fetch finally answers', async () => {
+    const h = harness();
+    const one = row({ mint: addr('one') });
+    h.o.publish({ ...v1(), chunks: [chunk([one])] });
+    await h.start();
+    h.store.needTables();
+    await vi.waitFor(() => expect(h.store.get().tablesState).toBe('ready'));
+    // Poll A reads a meta naming a new table version and waits on its system file until abandoned.
+    const version = T0 + 60;
+    const newChunk = keys.table(version, 0);
+    h.o.publish({ ...v2(), tableVersion: version, chunks: [chunk([one], { tableVersion: version })] });
+    const releaseA = h.o.hold(keys.system);
+    h.o.asked.length = 0;
+    h.fire(POLL);
+    await vi.waitFor(() => expect(h.o.asked).toContain(keys.system));
+    h.fire(DEADLINE);
+    // Poll B applies the new meta; the new chunk is not there yet, so the old set stays.
+    h.o.down.add(newChunk);
+    await h.poll();
+    expect(h.store.get().meta?.generatedAt).toBe(T0 + 60);
+    expect(h.store.get().tablesAsOf).toBe(T0 - 1200);
+    h.o.down.clear();
+    // A ends now. A table load it started would hang here and shut out the live polls' loads.
+    const releaseChunk = h.o.hold(newChunk);
+    h.o.asked.length = 0;
+    releaseA();
+    await tick();
+    expect(h.o.asked).not.toContain(newChunk);
+    releaseChunk();
+    await h.poll();
+    expect(h.store.get().tablesAsOf).toBe(version);
+  });
+
   it('a poll from before stop() and start() applies nothing over the newer poll', async () => {
     const h = harness();
     h.o.publish(v1());

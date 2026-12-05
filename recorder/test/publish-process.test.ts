@@ -128,16 +128,32 @@ describe('publisher process', () => {
   });
 
   it('SIGTERM during the wait between cycles, and during the wait for a database, exits 0 promptly', async () => {
-    const stopWith = async (env: Record<string, string>, ready: () => boolean): Promise<number | null> => {
-      const child = spawn(process.execPath, [dist], { env: { PATH: process.env['PATH'] ?? '', ...env }, stdio: 'ignore' });
+    // The signal goes only after the process has logged `ready`: its handlers are installed before its first log
+    // line, so a loaded machine cannot turn the test into a race against start-up. A 5 s guard kills a hung process.
+    const stopWith = async (env: Record<string, string>, ready: RegExp): Promise<number | null> => {
+      const child = spawn(process.execPath, [dist], { env: { PATH: process.env['PATH'] ?? '', ...env }, stdio: ['ignore', 'pipe', 'ignore'] });
       const exited = new Promise<number | null>((res) => child.on('exit', (code) => res(code)));
-      for (let i = 0; i < 100 && !ready(); i++) await new Promise((r) => setTimeout(r, 50));
-      await new Promise((r) => setTimeout(r, 200));
-      child.kill('SIGTERM');
-      return Promise.race([exited, new Promise<null>((r) => setTimeout(() => { child.kill('SIGKILL'); r(null); }, 5000))]);
+      let seen = '';
+      const logged = new Promise<boolean>((res) => {
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk: string) => {
+          seen += chunk;
+          if (ready.test(seen)) res(true);
+        });
+        child.on('exit', () => res(false));
+      });
+      let timer: NodeJS.Timeout | undefined;
+      const guard = new Promise<null>((r) => { timer = setTimeout(() => { child.kill('SIGKILL'); r(null); }, 5000); });
+      try {
+        if ((await Promise.race([logged, guard])) !== true) return null;
+        child.kill('SIGTERM');
+        return await Promise.race([exited, guard]);
+      } finally {
+        clearTimeout(timer);
+      }
     };
     seed();
-    expect(await stopWith({ SOLARSYSTEM_DB: dbFile, SOLARSYSTEM_PUBLISH_DIR: out }, () => existsSync(join(out, 'data/v1/meta.json')))).toBe(0);
-    expect(await stopWith({ SOLARSYSTEM_DB: join(dir, 'later.db'), SOLARSYSTEM_PUBLISH_DIR: out }, () => true)).toBe(0);
-  });
+    expect(await stopWith({ SOLARSYSTEM_DB: dbFile, SOLARSYSTEM_PUBLISH_DIR: out }, /published \d+ files/)).toBe(0);
+    expect(await stopWith({ SOLARSYSTEM_DB: join(dir, 'later.db'), SOLARSYSTEM_PUBLISH_DIR: out }, /retrying every 30 s/)).toBe(0);
+  }, 20_000);
 });

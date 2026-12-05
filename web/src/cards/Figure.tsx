@@ -1,5 +1,5 @@
 // A number with its label, whose source and age open on hover, focus or tap.
-import { useId, useRef, type FocusEvent, type MouseEvent } from 'react';
+import { useId, useRef, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
 import { age, when } from '../format.js';
 import { useNow } from '../state/now.js';
 import { useDisclosure } from './disclosure.js';
@@ -14,13 +14,13 @@ export const SOURCE = {
   recorded: 'Recorded by SOLarSystem',
 } as const;
 
-/** What the popover says: the source, then the time and age, or that the time is not recorded, then the note. */
-export function sourceLine(source: string, at: number | null, now: number, note?: string): string {
+/** What the popover says first: the source, then the time and age, or that the time is not recorded. The note follows. */
+export function sourceLine(source: string, at: number | null, now: number): string {
   const time = at === null ? 'Time not recorded.' : `As of ${when(at)}, ${age(at, now)} ago.`;
-  return `Source: ${source}. ${time}${note ? ` ${note}` : ''}`;
+  return `Source: ${source}. ${time}`;
 }
 
-export function Figure(p: { label: string; value: string; source: string; at: number | null; note?: string }) {
+export function Figure(p: { label: string; value: string; source: string; at: number | null; note?: ReactNode }) {
   const id = useId();
   const d = useDisclosure(id);
   const now = useNow();
@@ -71,7 +71,8 @@ export function Figure(p: { label: string; value: string; source: string; at: nu
         {p.value}
       </button>
       <Popover id={id} open={d.open} hide={d.hide}>
-        {sourceLine(p.source, p.at, now, p.note)}
+        {sourceLine(p.source, p.at, now)}
+        {p.note ? <> {p.note}</> : null}
       </Popover>
     </div>
   );

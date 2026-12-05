@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useView } from '../src/state/useView.js';
 
 const MINT = 'Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8';
@@ -41,7 +41,10 @@ const click = (name: string, id = 'a'): void => {
 beforeEach(() => {
   history.replaceState(null, '', '/');
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('useView', () => {
   it('reads the view from the URL', () => {
@@ -118,6 +121,47 @@ describe('useView', () => {
     await back();
     expect(shown('a').company).toBeNull();
     expect(shown('b').company).toBeNull();
+  });
+
+  it('still updates the view and every subscriber when the browser refuses to write the URL', async () => {
+    render(
+      <>
+        <Probe id="a" />
+        <Probe id="b" />
+      </>,
+    );
+    const refuse = (): never => {
+      throw new DOMException('too many calls', 'SecurityError');
+    };
+    const push = vi.spyOn(history, 'pushState').mockImplementation(refuse);
+    const replace = vi.spyOn(history, 'replaceState').mockImplementation(refuse);
+    expect(() => click('open')).not.toThrow();
+    expect(push).toHaveBeenCalled();
+    expect(window.location.search).toBe('');
+    expect(shown('a').company).toBe('nvidia');
+    expect(shown('b').company).toBe('nvidia');
+    expect(() => click('type')).not.toThrow();
+    expect(replace).toHaveBeenCalled();
+    expect(shown('b')).toMatchObject({ company: 'nvidia', q: 'abc' });
+    // Once the browser writes again, the URL catches up with the view.
+    push.mockRestore();
+    replace.mockRestore();
+    click('type more');
+    expect(window.location.search).toBe('?q=abcd&company=nvidia');
+    expect(shown('a')).toMatchObject({ company: 'nvidia', q: 'abcd' });
+  });
+
+  it('after a refused write, Back shows the URL the browser holds', async () => {
+    render(<Probe id="a" />);
+    click('open');
+    vi.spyOn(history, 'pushState').mockImplementation(() => {
+      throw new DOMException('too many calls', 'SecurityError');
+    });
+    click('moons');
+    expect(shown()).toMatchObject({ tab: 'moons', company: 'nvidia' });
+    vi.restoreAllMocks();
+    await back();
+    expect(shown()).toMatchObject({ tab: 'planets', company: null });
   });
 
   it('opens on defaults from a mangled URL without throwing', () => {

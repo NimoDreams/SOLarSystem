@@ -5,6 +5,11 @@
   box-sizing: border-box;
 }
 
+:root {
+  /* Scrollbars and native controls in their dark form, on the dark paper. */
+  color-scheme: dark;
+}
+
 html {
   background-color: var(--paper);
 }
@@ -30,6 +35,34 @@ a {
   outline-offset: 2px;
 }
 
+/* The skip link: the first focusable element, hidden (as .visually-hidden) until it has the focus. */
+.skip-link {
+  position: absolute;
+  top: 24px;
+  left: 44px;
+  z-index: 50;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link:focus {
+  width: auto;
+  height: auto;
+  padding: 4px 10px;
+  clip-path: none;
+  border: 1px solid var(--ink-70);
+  background-color: var(--panel);
+  color: var(--ink);
+}
+
+/* The tables take the focus from the skip link only, as a place to start from: no ring around the whole region. */
+.tables:focus {
+  outline: none;
+}
+
 /* The double ruled frame fixed to the screen (visual direction 5.1): a 1.2 px line inset 14 px
    and a 0.6 px line inset 20 px, ink at 35%. Content sits inside the inner line. */
 .frame {
@@ -37,6 +70,8 @@ a {
   flex-direction: column;
   /* A fixed height, so the tables fill what is left under the masthead and scroll inside it. */
   height: 100vh;
+  /* Where supported: the visible height on phones, whose toolbars 100vh ignores. */
+  height: 100dvh;
   padding: 32px 36px;
 }
 

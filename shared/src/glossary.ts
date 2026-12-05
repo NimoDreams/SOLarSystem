@@ -107,6 +107,11 @@ export const LIMITS: ReadonlyArray<{ id: string; text: (rules: Rules) => string;
   },
   { id: 'pool-listing', shownIn: 'tables', text: () => "CoinGecko's pool listing may omit pools, so a memecoin can have more liquidity or volume than shown." },
   {
+    id: 'zero-values',
+    shownIn: 'tables',
+    text: () => 'A liquidity or volume shown as zero can mean the listing gave no value for it, not that there was none.',
+  },
+  {
     id: 'replay-start',
     shownIn: 'sky',
     text: () => "Replay before the recorder's start date shows launches only, reconstructed from pool creation times.",

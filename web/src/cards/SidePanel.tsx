@@ -18,7 +18,16 @@ function useFocusOnOpen(root: RefObject<HTMLElement | null>, selector: string, k
     const heading = root.current?.querySelector(selector);
     if (heading instanceof HTMLElement) heading.focus();
     return () => {
-      if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus();
+      if (!(before instanceof HTMLElement) || before === document.body) return;
+      if (before.isConnected) {
+        before.focus();
+        return;
+      }
+      // A table row left the window or the list meanwhile: the same row if it is back, else the table's current row.
+      const key = before.matches('tr[data-key]') ? before.getAttribute('data-key') : null;
+      if (key === null) return;
+      const rows = [...document.querySelectorAll<HTMLElement>('.table-scroll tr[data-key]')];
+      (rows.find((r) => r.getAttribute('data-key') === key) ?? rows.find((r) => r.tabIndex === 0))?.focus();
     };
   }, [root, selector, key]);
 }

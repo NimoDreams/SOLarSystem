@@ -82,21 +82,74 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const { rows, rowKey, now } = p;
   const sorted = useMemo(() => sortRows(rows, active, desc, now, rowKey), [rows, active, desc, now, rowKey]);
 
-  // A new order starts at the top.
+  // The table is one tab stop (a roving tabindex): the row last focused, while it is in the list and in the
+  // window; otherwise the first row in view. The arrow, Home, End and page keys move between rows.
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  // A row the keys moved to, focused once it is rendered.
+  const pendingFocus = useRef<string | null>(null);
+
+  // A new order starts at the top, and so does the tab stop.
   useEffect(() => {
     if (scroller.current !== null) scroller.current.scrollTop = 0;
     setScrollTop(0);
+    setFocusKey(null);
   }, [active, desc]);
 
   const { start, end } = visibleRange(scrollTop, height, ROW_HEIGHT, sorted.length, OVERSCAN);
   const span = p.columns.length;
 
+  const focusIndex = useMemo(() => (focusKey === null ? -1 : sorted.findIndex((r) => rowKey(r) === focusKey)), [sorted, rowKey, focusKey]);
+  const firstInView = Math.min(end - 1, Math.max(start, Math.floor(scrollTop / ROW_HEIGHT)));
+  const tabStop = focusIndex >= start && focusIndex < end ? focusIndex : firstInView;
+
+  useLayoutEffect(() => {
+    const k = pendingFocus.current;
+    const el = scroller.current;
+    if (k === null || el === null) return;
+    const row = [...el.querySelectorAll<HTMLElement>('tr[data-key]')].find((r) => r.getAttribute('data-key') === k);
+    if (row === undefined) return;
+    pendingFocus.current = null;
+    // The arithmetic above put the row in the window; this puts it exactly in view, clear of the sticky headings.
+    const box = el.getBoundingClientRect();
+    const at = row.getBoundingClientRect();
+    const head = el.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+    if (at.top < box.top + head) el.scrollTop -= box.top + head - at.top;
+    else if (at.bottom > box.bottom) el.scrollTop += at.bottom - box.bottom;
+    row.focus({ preventScroll: true });
+  });
+
+  /** Moves the focus to row `i` of the sorted list, scrolling the window to it first when it is not rendered. */
+  const moveTo = (i: number): void => {
+    const target = sorted[i];
+    if (target === undefined) return;
+    const top = i * ROW_HEIGHT;
+    let next = scroller.current?.scrollTop ?? scrollTop;
+    if (top < next) next = top;
+    else if (top + ROW_HEIGHT > next + height) next = top + ROW_HEIGHT - height;
+    if (next !== scrollTop) {
+      if (scroller.current !== null) scroller.current.scrollTop = next;
+      setScrollTop(next);
+    }
+    const k = rowKey(target);
+    pendingFocus.current = k;
+    setFocusKey(k);
+  };
+
   const sortBy = (c: Column<T>): void => p.onSort({ col: c.id, desc: c === active ? !desc : (c.defaultDesc ?? false) });
 
-  const onKeyDown = (e: KeyboardEvent, r: T): void => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
+  const onKeyDown = (e: KeyboardEvent, r: T, i: number): void => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      p.onOpen(r);
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const page = Math.max(1, Math.floor(height / ROW_HEIGHT));
+    const last = sorted.length - 1;
+    const to: Record<string, number> = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: last, PageDown: i + page, PageUp: i - page };
+    if (!Object.hasOwn(to, e.key)) return;
     e.preventDefault();
-    p.onOpen(r);
+    moveTo(Math.min(last, Math.max(0, to[e.key]!)));
   };
 
   return (
@@ -132,8 +185,18 @@ export function DataTable<T>(p: DataTableProps<T>) {
           )}
           {sorted.slice(start, end).map((r, i) => {
             const k = rowKey(r);
+            const index = start + i;
             return (
-              <tr key={k} data-key={k} className="row" tabIndex={0} aria-rowindex={start + i + 2} onClick={() => p.onOpen(r)} onKeyDown={(e) => onKeyDown(e, r)}>
+              <tr
+                key={k}
+                data-key={k}
+                className="row"
+                tabIndex={index === tabStop ? 0 : -1}
+                aria-rowindex={index + 2}
+                onClick={() => p.onOpen(r)}
+                onFocus={() => setFocusKey(k)}
+                onKeyDown={(e) => onKeyDown(e, r, index)}
+              >
                 {p.columns.map((c) => (
                   <td key={c.id} className={c.numeric ? 'num' : undefined} title={c.title?.(r)}>
                     {c.cell !== undefined ? c.cell(r, now) : textOf(c.value(r, now))}

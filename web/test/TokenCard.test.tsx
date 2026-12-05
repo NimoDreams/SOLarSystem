@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArrivalsFeed } from '../src/cards/ArrivalsFeed.js';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
 import { SidePanel } from '../src/cards/SidePanel.js';
+import { TablesPage } from '../src/table/TablesPage.js';
 import { when } from '../src/format.js';
 import type { LoadedPlanet } from '../src/data/store.js';
 import { at, dataFrom, fakeStore, filed, renderWith, type FakeStore } from './cards-helpers.js';
-import { addr, arrival, chunk, company, meta, moons, row, T0 } from './data-fixtures.js';
+import { addr, arrival, body, chunk, company, meta, moons, planetEntry, row, T0 } from './data-fixtures.js';
 
 beforeEach(() => at(''));
 afterEach(() => {
@@ -75,7 +76,11 @@ describe('the token card', () => {
     open({ tier: 'moon', liquidityUsd: 61200, details: DETAILS });
     const price = figure(/Price/);
     fireEvent.click(price);
-    expect(sourceOf(price)).toBe(`Source: CoinGecko on-chain pools. As of ${when(T0)}, under 1 min ago. Published at this time; read from CoinGecko shortly before.`);
+    expect(sourceOf(price)).toBe(
+      `Source: CoinGecko on-chain pools. As of ${when(T0)}, under 1 min ago. Published at this time. The reading behind it can be older; see Where the data comes from.`,
+    );
+    const popover = document.getElementById(price.getAttribute('aria-controls')!)!;
+    expect(within(popover).getByRole('link', { name: 'Where the data comes from' }).getAttribute('href')).toBe('?how=sources');
   });
 
   it('a dust token card shows no details and says why', () => {
@@ -198,6 +203,60 @@ describe('the token card', () => {
     expect(timeOf()).toContain(`As of ${when(T0 + 120)}`);
   });
 
+  it('a row known only from a system.json body never replaces the planet file row, though newer', async () => {
+    for (const named of [true, false]) {
+      at(`?company=nvidia&coin=${MINT}`);
+      const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Fresh', priceUsd: 0.25, dexes: ['pump-fun', 'raydium'] })] };
+      const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(filed(file, T0)));
+      renderWith(store, <SidePanel />, T0 + 120);
+      await within(card()).findByRole('heading', { name: 'Fresh' });
+      // A minute later system.json names the coin as a body (it was just launched); the planet file is unchanged.
+      const launched = company({ planet: planetEntry({ bodies: [body(MINT, 1, 3000, 500)] }) });
+      store.update(
+        dataFrom({
+          companies: [launched],
+          meta: meta({ generatedAt: T0 + 60 }),
+          chunks: [chunk([])],
+          arrivals: named ? [arrival({ mint: MINT, name: 'Fresh' })] : [],
+        }),
+      );
+      expect(store.get().coins.find((c) => c.mint === MINT)?.nameFrom).toBe(named ? 'arrivals' : null);
+      expect(figure(/Price/).textContent).not.toBe('not available');
+      expect(card().textContent).toContain('pump-fun, raydium');
+      expect(within(card()).getByRole('heading', { level: 2 }).textContent).toBe('Fresh');
+      cleanup();
+    }
+  });
+
+  it('while no planet file row is held, the planet file is asked for again on each new meta', async () => {
+    at(`?company=nvidia&coin=${MINT}`);
+    const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Late' })] };
+    // The first answer failed (a stale edge, a dropped request); the next has the coin.
+    let asked = 0;
+    const store = fakeStore(dataFrom({ companies: [company()], tablesState: 'unavailable' }), () => Promise.resolve(asked++ === 0 ? null : filed(file)));
+    renderWith(store, <SidePanel />);
+    await waitFor(() => expect(card().textContent).toContain(`Not found: ${short(MINT)}`));
+    expect(store.loadPlanet).toHaveBeenCalledTimes(1);
+    // A new meta naming the same planet hash: asked again (a cache hit costs nothing), and found.
+    store.update({ meta: meta({ generatedAt: T0 + 60 }) });
+    await within(card()).findByRole('heading', { name: 'Late' });
+    expect(store.loadPlanet).toHaveBeenCalledTimes(2);
+    // Once a row is held, a new meta with the same hash asks for nothing.
+    store.update({ meta: meta({ generatedAt: T0 + 120 }) });
+    await act(async () => {});
+    expect(store.loadPlanet).toHaveBeenCalledTimes(2);
+  });
+
+  it('the Not found card can be closed', async () => {
+    at(`?company=nvidia&coin=${MINT}`);
+    renderWith(fakeStore(dataFrom({ companies: [company()], tablesState: 'unavailable' })), <SidePanel />);
+    await waitFor(() => expect(card().textContent).toContain(`Not found: ${short(MINT)}`));
+    fireEvent.click(within(card()).getByRole('button', { name: 'Close card' }));
+    expect(new URLSearchParams(window.location.search).get('coin')).toBeNull();
+    expect(new URLSearchParams(window.location.search).get('company')).toBe('nvidia');
+    expect(document.querySelector('section.token-card')).toBeNull();
+  });
+
   it('a newer moons.json row wins over an older planet file row', async () => {
     at(`?company=nvidia&coin=${MINT}`);
     const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, tier: 'moon', liquidityUsd: 61000 })] };
@@ -300,6 +359,41 @@ describe('the token card', () => {
     open({ tier: 'asteroid' });
     fireEvent.click(within(card()).getByRole('button', { name: /Copy address/ }));
     expect(await within(card()).findByText('Copy failed')).toBeTruthy();
+  });
+});
+
+describe('the focus when a card closes', () => {
+  const A = row({ mint: addr('alpha'), tier: 'moon', name: 'Alpha', liquidityUsd: 90000 });
+  const B = row({ mint: addr('beta'), tier: 'moon', name: 'Beta', liquidityUsd: 80000 });
+  const rowOf = (name: string): HTMLElement => within(screen.getByRole('table', { name: /^Moons:/ })).getByRole('row', { name: new RegExp(`^${name}`) });
+
+  it('goes back to the row that opened it, or to the table\'s current row when that row is gone', () => {
+    at('?tab=moons');
+    const store = fakeStore(dataFrom({ companies: [company()], moons: moons([A, B]) }));
+    renderWith(
+      store,
+      <>
+        <TablesPage />
+        <SidePanel />
+      </>,
+    );
+    act(() => rowOf('Alpha').focus());
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(rowOf('Beta'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    expect(document.activeElement).toBe(within(card()).getByRole('heading', { name: 'Beta' }));
+    // The card gives the focus back to the panel's heading, and the panel to the row.
+    fireEvent.click(within(card()).getByRole('button', { name: 'Close card' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(rowOf('Beta'));
+    // Opened again; meanwhile Beta leaves the moons. Closing puts the focus on the table's current row.
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    store.update({ moons: store.get().moons.filter((m) => m.name !== 'Beta') });
+    expect(screen.queryByRole('row', { name: /^Beta/ })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(rowOf('Alpha'));
+    expect(rowOf('Alpha').tabIndex).toBe(0);
   });
 });
 

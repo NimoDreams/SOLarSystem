@@ -7,6 +7,24 @@ import { NARROW, useMediaQuery } from './state/media.js';
 import { useView } from './state/useView.js';
 import { TablesPage } from './table/TablesPage.js';
 
+const TABLES_ID = 'tables';
+
+/** The first stop of the keyboard: past the feed, straight to the tables. In place: the URL gains no hash. */
+function SkipLink() {
+  return (
+    <a
+      className="skip-link"
+      href={`#${TABLES_ID}`}
+      onClick={(e) => {
+        e.preventDefault();
+        document.getElementById(TABLES_ID)?.focus();
+      }}
+    >
+      Skip to the tables
+    </a>
+  );
+}
+
 /** The page shell: wordmark, freshness label, the ruled frame, the feed, the tables, the panel and the attribution. */
 export function App() {
   const { freshness } = useData();
@@ -18,6 +36,7 @@ export function App() {
   return (
     <>
       <div className="frame" inert={howOpen}>
+        <SkipLink />
         <header className="masthead">
           <h1 className="wordmark">
             <span className="wordmark-sol">SOL</span>arSystem
@@ -28,7 +47,7 @@ export function App() {
         </header>
         <div className={view.company === null ? 'workspace' : 'workspace workspace-panel'}>
           <ArrivalsFeed inert={covered} />
-          <main className="tables" aria-label="Tables" inert={covered}>
+          <main id={TABLES_ID} className="tables" aria-label="Tables" tabIndex={-1} inert={covered}>
             <TablesPage />
           </main>
           <SidePanel />

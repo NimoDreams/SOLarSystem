@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Tier } from '@solarsystem/shared';
-import { useView } from '../state/useView.js';
+import { useView, viewPlace } from '../state/useView.js';
 import { DEFAULT_VIEW, parseView, toSearch, type View } from '../state/url.js';
 import { DEFAULT_TIERS } from './columns.js';
 
@@ -22,10 +22,52 @@ function useDraft(value: string, clean: (draft: string) => string): [string, (d:
   return [draft, setDraft];
 }
 
+/** How long typing must pause before a text or number filter writes the view (and the URL). */
+const WRITE_DELAY_MS = 200;
+
+/**
+ * A filter's write to the view, held until typing pauses, the input loses focus or the filter unmounts. A write
+ * still held when the page moves to another place (Back, a tab change) is dropped, and `dropped` puts the view's
+ * value back in the input, so a pending write is never applied to another view. Other filters' writes do not
+ * drop it: they replace the entry and stay in the same place.
+ */
+function useDelayedWrite(dropped: () => void): { write: (patch: Partial<View>) => void; flush: () => void } {
+  const { view, set } = useView();
+  const pending = useRef<{ patch: Partial<View>; from: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const droppedRef = useRef(dropped);
+  droppedRef.current = dropped;
+  const take = (): { patch: Partial<View>; from: number } | null => {
+    const p = pending.current;
+    if (p === null) return null;
+    pending.current = null;
+    clearTimeout(p.timer);
+    return p;
+  };
+  const flush = (): void => {
+    const p = take();
+    if (p === null) return;
+    if (p.from === viewPlace()) set(p.patch, { push: false });
+    else droppedRef.current();
+  };
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  const write = (patch: Partial<View>): void => {
+    take();
+    pending.current = { patch, from: viewPlace(), timer: setTimeout(() => flushRef.current(), WRITE_DELAY_MS) };
+  };
+  // Dropped as soon as the view shows the move, not only when the delay ends.
+  useEffect(() => {
+    if (pending.current !== null && pending.current.from !== viewPlace()) flush();
+  }, [view]);
+  useEffect(() => () => flushRef.current(), []);
+  return { write, flush };
+}
+
 /** The text filter above every table. */
 export function TextFilter() {
-  const { view, set } = useView();
+  const { view } = useView();
   const [draft, setDraft] = useDraft(view.q, (d) => kept({ q: d }).q);
+  const { write, flush } = useDelayedWrite(() => setDraft(view.q));
   return (
     <label className="filter filter-text">
       <span className="filter-label">Filter</span>
@@ -37,8 +79,9 @@ export function TextFilter() {
         spellCheck={false}
         onChange={(e) => {
           setDraft(e.target.value);
-          set({ q: e.target.value }, { push: false });
+          write({ q: e.target.value });
         }}
+        onBlur={flush}
       />
     </label>
   );
@@ -50,7 +93,14 @@ const asText = (n: number | null): string => (n === null ? '' : String(n));
 /** A typed number as the URL would keep it; null for nothing or anything it would refuse. */
 const toNumber = (field: NumberField, d: string): number | null => (d.trim() === '' ? null : kept({ [field]: Number(d) })[field]);
 
-function NumberInput(p: { label: string; draft: string; onDraft: (d: string) => void; invalid?: boolean; describedBy?: string }) {
+function NumberInput(p: {
+  label: string;
+  draft: string;
+  onDraft: (d: string) => void;
+  onBlur: () => void;
+  invalid?: boolean;
+  describedBy?: string;
+}) {
   return (
     <label className="filter filter-number">
       <span className="filter-label">{p.label}</span>
@@ -63,22 +113,25 @@ function NumberInput(p: { label: string; draft: string; onDraft: (d: string) => 
         aria-invalid={p.invalid === true ? true : undefined}
         aria-describedby={p.invalid === true ? p.describedBy : undefined}
         onChange={(e) => p.onDraft(e.target.value)}
+        onBlur={p.onBlur}
       />
     </label>
   );
 }
 
 function LiquidityFilter() {
-  const { view, set } = useView();
+  const { view } = useView();
   const [draft, setDraft] = useDraft(asText(view.minLiquidityUsd), (d) => asText(toNumber('minLiquidityUsd', d)));
+  const { write, flush } = useDelayedWrite(() => setDraft(asText(view.minLiquidityUsd)));
   return (
     <NumberInput
       label="Minimum liquidity (USD)"
       draft={draft}
       onDraft={(d) => {
         setDraft(d);
-        set({ minLiquidityUsd: toNumber('minLiquidityUsd', d) }, { push: false });
+        write({ minLiquidityUsd: toNumber('minLiquidityUsd', d) });
       }}
+      onBlur={flush}
     />
   );
 }
@@ -101,22 +154,24 @@ const splitPair = (d: string): [string, string] => {
 
 /** Both ends of the age range are written together; while the minimum is above the maximum, neither is. */
 function AgeFilter() {
-  const { view, set } = useView();
-  const [draft, setDraft] = useDraft(pairText(asText(view.ageMinDays), asText(view.ageMaxDays)), (d) => {
+  const { view } = useView();
+  const viewPair = pairText(asText(view.ageMinDays), asText(view.ageMaxDays));
+  const [draft, setDraft] = useDraft(viewPair, (d) => {
     const r = ageRange(...splitPair(d));
     return pairText(asText(r.lo), asText(r.hi));
   });
+  const { write: writeView, flush } = useDelayedWrite(() => setDraft(viewPair));
   const [min, max] = splitPair(draft);
   const { invalid } = ageRange(min, max);
   const write = (minText: string, maxText: string): void => {
     setDraft(pairText(minText, maxText));
     const r = ageRange(minText, maxText);
-    set({ ageMinDays: r.lo, ageMaxDays: r.hi }, { push: false });
+    writeView({ ageMinDays: r.lo, ageMaxDays: r.hi });
   };
   return (
     <>
-      <NumberInput label="Minimum age (days)" draft={min} onDraft={(d) => write(d, max)} invalid={invalid} describedBy="age-range-note" />
-      <NumberInput label="Maximum age (days)" draft={max} onDraft={(d) => write(min, d)} invalid={invalid} describedBy="age-range-note" />
+      <NumberInput label="Minimum age (days)" draft={min} onDraft={(d) => write(d, max)} onBlur={flush} invalid={invalid} describedBy="age-range-note" />
+      <NumberInput label="Maximum age (days)" draft={max} onDraft={(d) => write(min, d)} onBlur={flush} invalid={invalid} describedBy="age-range-note" />
       {invalid && (
         <span className="filter-note" id="age-range-note">
           Minimum is above maximum.

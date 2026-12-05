@@ -94,4 +94,13 @@ describe('GLOSSARY and LIMITS', () => {
     expect(LIMITS.filter((l) => l.shownIn === 'sky').map((l) => l.id)).toEqual(['replay-start', 'constellations']);
     for (const l of LIMITS) expect(l.text(buildRules()).length).toBeGreaterThan(10);
   });
+  it('says in the tables that a zero liquidity or volume can mean the listing gave no value, in words', () => {
+    const zero = LIMITS.filter((l) => l.shownIn === 'tables' && /\bzero\b/.test(l.text(rules)));
+    expect(zero).toHaveLength(1);
+    const text = zero[0]!.text(rules);
+    expect(text).toMatch(/liquidity/i);
+    expect(text).toMatch(/volume/i);
+    expect(text).toMatch(/no value/i);
+    expect(text).not.toMatch(/[\d$]/);
+  });
 });
