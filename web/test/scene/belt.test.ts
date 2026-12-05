@@ -127,8 +127,8 @@ describe('buildPieces', () => {
     }
     expect(Array.from(p.kind)).toEqual([1, 0, 1, 2, 2]);
     expect(p.t[4]).toBe(1);
-    expect(p.size[0]).toBeCloseTo(0.6, 6);
-    expect(p.size[2]).toBeCloseTo(0.6, 6);
+    expect(p.size[0]).toBeCloseTo(1.2, 6);
+    expect(p.size[2]).toBeCloseTo(1.2, 6);
     expect(p.alpha[0]).toBeCloseTo(0.3, 6);
     expect(buildPieces([], NOW).mints).toEqual([]);
   });
@@ -155,11 +155,44 @@ describe('buildPieces', () => {
     expect(p.alpha[2]).toBeCloseTo(1, 6);
     expect(p.alpha[3]).toBeCloseTo(0.3 + 0.7 * (Math.log10(1000) / Math.log10(100_001)), 6);
     expect(p.alpha[4]).toBeCloseTo(0.32, 6);
-    expect(p.size[0]).toBeCloseTo(0.6, 6);
+    expect(p.size[0]).toBeCloseTo(1.2, 6);
     expect(p.size[1]).toBeCloseTo(2.5, 6);
     expect(p.size[2]).toBeCloseTo(2.5, 6);
-    expect(p.size[3]).toBeCloseTo(0.6 + 1.9 * 0.5, 5);
+    expect(p.size[3]).toBeCloseTo(1.2 + 1.3 * 0.5, 5);
     expect(p.size[4]).toBeCloseTo(0.9, 6);
+  });
+  it('never draws an asteroid or a fresh piece as small as dust, whatever its liquidity', () => {
+    expect(SCENE.sizeMin).toBeGreaterThan(SCENE.dustSize);
+    const liquidities = [null, 0, -5, 1, 100, 499, 500, 930, 5000, 25_000, 1e12, Number.NaN];
+    const bodies = liquidities.flatMap((l, i) => [
+      body(`a${i}`, 1, NOW - 5 * DAY, l, 10),
+      body(`f${i}`, 2, NOW - H, l, null),
+      body(`d${i}`, 2, NOW - 5 * DAY, l, 10),
+    ]);
+    const p = buildPieces(bodies, NOW);
+    const dust = p.mints.flatMap((_, i) => (p.kind[i] === 0 ? [p.size[i]!] : []));
+    expect(dust.length).toBe(liquidities.length);
+    for (let i = 0; i < p.mints.length; i++) {
+      if (p.kind[i] !== 0) for (const d of dust) expect(p.size[i]!, p.mints[i]).toBeGreaterThan(d);
+    }
+  });
+  it('lets a lone asteroid glow, even with no trading: the count of glowing asteroids is rounded up', () => {
+    const p = buildPieces([body('only', 1, NOW - 5 * DAY, 100, 0), body('d', 2, NOW - 5 * DAY, 100, 0)], NOW);
+    expect(Array.from(p.glow)).toEqual([1, 0]);
+    // Six asteroids: a fifth is 1.2, rounded up to 2.
+    const six = buildPieces(Array.from({ length: 6 }, (_, i) => body(`s${i}`, 1, NOW - 5 * DAY, 100, (i + 1) * 100)), NOW);
+    expect(six.mints.filter((_, i) => six.glow[i] === 1)).toEqual(['s4', 's5']);
+  });
+  it('breaks a tie at the cut by mint, the same way every time', () => {
+    const mints = ['m-e', 'm-b', 'm-f', 'm-a', 'm-d', 'm-c'];
+    const tied = mints.map((m) => body(m, 1, NOW - 5 * DAY, 100, 50));
+    for (const order of [tied, [...tied].reverse()]) {
+      const p = buildPieces(order, NOW);
+      expect(p.mints.filter((_, i) => p.glow[i] === 1).sort()).toEqual(['m-a', 'm-b']);
+    }
+    // A brighter asteroid comes before the tie; the one place left goes to the first mint of the tie.
+    const p = buildPieces([...tied, body('z-bright', 1, NOW - 5 * DAY, 100, 5000)], NOW);
+    expect(p.mints.filter((_, i) => p.glow[i] === 1).sort()).toEqual(['m-a', 'z-bright']);
   });
   it('marks the brightest fifth of asteroids and every fresh piece as glowing', () => {
     const asteroids = Array.from({ length: 10 }, (_, i) => body(`a${i}`, 1, NOW - 5 * DAY, 1000, [1, 3, 10, 30, 100, 300, 1000, 3000, 5000, 10_000][i]!));

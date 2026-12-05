@@ -46,8 +46,15 @@ describe('buildSky', () => {
         expect(Number.isFinite(v)).toBe(true);
       }
       for (const m of p.moons) for (const v of [m.orbit, m.radius, m.speed, m.phase]) expect(Number.isFinite(v)).toBe(true);
-      expect(p.bodies).toBe(p.pieces.mints.length + p.moons.length);
+      const c = companies.find((x) => x.id === p.id)!;
+      expect(p.pieces.mints.length + p.moons.length, p.id).toBe(c.planet!.bodies.length);
+      expect(p.moons.map((m) => m.mint).sort(), p.id).toEqual(c.planet!.bodies.filter((b) => b[1] === 0).map((b) => b[0]).sort());
+      expect(p.bodies).toBe(c.planet!.bodies.length);
     }
+    // Without the moons file the same moons are drawn, nameless: the bodies decide what is drawn.
+    const bare = buildSky({ companies, moons: [], nowSec: meta.generatedAt });
+    expect(bare.planets.map((p) => p.moons.map((m) => m.mint).sort())).toEqual(sky.planets.map((p) => p.moons.map((m) => m.mint).sort()));
+    expect(bare.planets.every((p) => p.moons.every((m) => m.name === null))).toBe(true);
     expect(sky.factories).toEqual(factoryDirs());
   });
 
@@ -97,6 +104,7 @@ describe('buildSky', () => {
         planet: planetEntry({
           bodies: [
             ['m1', 0, NOW - 86400 * 9, 90000, 9000],
+            ['m-unnamed', 0, NOW - 86400 * 9, 90000, 9000],
             ['a1', 1, NOW - 86400 * 9, 900, 90],
             ['d1', 2, NOW - 86400 * 9, 9, 0],
           ],
@@ -106,14 +114,20 @@ describe('buildSky', () => {
     ]);
     const moons = [
       { mint: 'm1', companyId: 'p', tier: 'moon', tierSince: 5, volume24hUsd: 9000, name: 'M' },
-      { mint: 'm2', companyId: 'p', tier: 'asteroid', tierSince: 5, volume24hUsd: 9000, name: 'not a moon now' },
+      { mint: 'a1', companyId: 'p', tier: 'moon', tierSince: 5, volume24hUsd: 9000, name: 'an asteroid this minute' },
+      { mint: 'gone', companyId: 'p', tier: 'moon', tierSince: 1, volume24hUsd: 9000, name: 'no body this minute' },
+      { mint: 'm1', companyId: 'q', tier: 'moon', tierSince: 1, volume24hUsd: 9000, name: 'another planet' },
     ] as CoinView[];
     const sky = buildSky({ companies: cs, moons, nowSec: NOW });
     const p = sky.planets.find((x) => x.id === 'p')!;
     expect(p.ticker).toBe('PPP');
-    expect(p.moons.map((m) => m.mint)).toEqual(['m1']);
+    expect(p.moons.map((m) => [m.mint, m.name])).toEqual([
+      ['m1', 'M'],
+      ['m-unnamed', null],
+    ]);
     expect(p.pieces.mints).toEqual(['a1', 'd1']);
-    expect(p.bodies).toBe(3);
+    expect(p.bodies).toBe(4);
+    expect(p.pieces.mints.length + p.moons.length).toBe(p.bodies);
     expect(p.heatRank).toBe(cs.find((c) => c.id === 'p')!.heatRank);
     expect(p.surging).toBe(cs.find((c) => c.id === 'p')!.surging);
     const q = sky.planets.find((x) => x.id === 'q')!;

@@ -51,7 +51,7 @@ export const SCENE = {
   dustAlpha: 0.32,
   alphaMin: 0.3,
   dustSize: 0.9,
-  sizeMin: 0.6,
+  sizeMin: 1.2,
   sizeMax: 2.5,
   glowShare: 0.2,
   // Belt drift: rad/s at the inner edge, falling off with radius to this power.
@@ -126,8 +126,8 @@ export const LEGEND: ReadonlyArray<{ id: string; title: string; text: (scene?: S
     title: 'Rings',
     text: () =>
       "Each ring around a planet is one issuer of its tokens, in that issuer's colour, the same colour it has in the tables. " +
-      'Rings run from the inside out in a fixed issuer order, so an issuer keeps its place from planet to planet. ' +
-      'The more issuers a planet has, the thinner its rings, so together they always fill the same band.',
+      'Rings run from the inside out in the same issuer order on every planet. ' +
+      'When a planet has many issuers, its rings get thinner so that they fit together around it.',
   },
   {
     id: 'body-colour',
@@ -154,7 +154,7 @@ export const LEGEND: ReadonlyArray<{ id: string; title: string; text: (scene?: S
       `An asteroid's brightness is how much it traded over ${ROLLING_WINDOW}, on a logarithmic scale: ${pct(s.alphaMin)} bright with no trading, and fully bright at ${usd(s.brightVolumeUsd)} or more. ` +
       `Its size is the liquidity of its deepest pool: ${s.sizeMin} pixels at ${usd(s.sizeLiquidityMinUsd)} or less, up to ${s.sizeMax} pixels at ${usd(s.sizeLiquidityMaxUsd)} or more. ` +
       `The brightest ${pct(s.glowShare)} of a planet's asteroids also glow. ` +
-      `Dust, which traded under ${usd(r.activeVolumeUsd.value)} over ${ROLLING_WINDOW}, is drawn small and faint, all alike.`,
+      `Dust, which traded under ${usd(r.activeVolumeUsd.value)} over ${ROLLING_WINDOW}, is drawn smaller than any asteroid, all at one faint brightness, about as faint as the quietest asteroids.`,
   },
   {
     id: 'gold-pieces',
@@ -171,8 +171,9 @@ export const LEGEND: ReadonlyArray<{ id: string; title: string; text: (scene?: S
       'A moon has left the belt and has its own ruled orbit outside it. ' +
       'Orbits go by seniority: the moon that has held the title longest is innermost, so moons do not swap orbits when their volumes change. ' +
       `A moon's size is how much it traded over ${ROLLING_WINDOW}: a radius of ${s.moonRadiusMin} pixels at ${usd(s.moonVolumeMinUsd)} or less, ` +
-      `growing on a logarithmic scale to ${pct(s.moonRadiusShare)} of its planet's radius at ${usd(s.moonVolumeMaxUsd)} or more. ` +
-      'Inner moons move faster than outer ones.',
+      `growing on a logarithmic scale up to ${pct(s.moonRadiusShare)} of its planet's radius at ${usd(s.moonVolumeMaxUsd)} or more. ` +
+      `Around a small planet, where that share is under ${s.moonRadiusMin} pixels, every moon is drawn at ${s.moonRadiusMin} pixels. ` +
+      'Moons further out move more slowly, down to a slowest pace that the outermost moons share.',
   },
   {
     id: 'stars',

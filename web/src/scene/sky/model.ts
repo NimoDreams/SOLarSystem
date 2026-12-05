@@ -28,9 +28,9 @@ export function buildSky(i: { companies: ReadonlyArray<CompanyView>; moons: Read
   const others = otherIssuerOrder(i.companies);
   const colourOf = (issuer: { id: string; name: string | null }): string => paletteColour(issuerColour(issuer, others.get(issuer.id) ?? -1));
 
+  // Rows by company: they name a planet's moon bodies, and are drawn only through a body.
   const moonsOf = new Map<string, CoinView[]>();
   for (const m of i.moons) {
-    if (m.tier !== 'moon') continue;
     const list = moonsOf.get(m.companyId);
     if (list === undefined) moonsOf.set(m.companyId, [m]);
     else list.push(m);
@@ -58,7 +58,7 @@ export function buildSky(i: { companies: ReadonlyArray<CompanyView>; moons: Read
       bodies: bodies.length,
       belt: beltShape(c.id, place.radius),
       pieces: buildPieces(bodies, i.nowSec),
-      moons: buildMoons(moonsOf.get(c.id) ?? [], place.radius),
+      moons: buildMoons(bodies, moonsOf.get(c.id) ?? [], place.radius),
     };
   });
   planets.sort((a, b) => a.place.radius - b.place.radius || byId(a.id, b.id));
