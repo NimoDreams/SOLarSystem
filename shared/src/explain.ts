@@ -135,14 +135,12 @@ export function explainEvent(
         const liq = num('liquidityUsd');
         const vol = num('volume24hUsd');
         const ruleIds: RuleId[] = ['moonLiquidityUsd', 'moonVolumeUsd'];
-        if (liq !== null && liq < B) {
-          return { text: `Demoted when the rule changed: liquidity ${usd(liq)} is under ${usd(B)}.`, pending: null, ruleIds };
-        }
-        if (vol !== null && vol < V) {
-          return { text: `Demoted when the rule changed: 24 hour volume ${usd(vol)} is under ${usd(V)}.`, pending: null, ruleIds };
-        }
+        // Name only the half that failed; with nothing known to have failed, name no figure.
+        const failed: string[] = [];
+        if (liq !== null && liq < B) failed.push(`liquidity ${usd(liq)} is under ${usd(B)}`);
+        if (vol !== null && vol < V) failed.push(`24 hour volume ${usd(vol)} is under ${usd(V)}`);
         return {
-          text: `Demoted when the rule changed: it did not meet both the ${usd(B)} liquidity bar and the ${usd(V)} 24 hour volume bar.`,
+          text: failed.length === 0 ? 'Demoted when the rule changed.' : `Demoted when the rule changed: ${failed.join(' and ')}.`,
           pending: null,
           ruleIds,
         };

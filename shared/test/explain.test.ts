@@ -180,16 +180,28 @@ describe('explainEvent', () => {
     const liq2 = explainEvent({ kind: 'demoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 21900, threshold: 25000 } }, RULES);
     expect(liq2.text).toBe('Demoted when the rule changed: liquidity $21,900 is under $25,000.');
   });
-  it('prints no number for a null fact in a rule-change demotion', () => {
-    const r = explainEvent({ kind: 'demoted', ruleId: 'moonVolumeUsd', detail: {} }, RULES);
-    expect(r.text).toBe('Demoted when the rule changed: it did not meet both the $25,000 liquidity bar and the $5,000 24 hour volume bar.');
-    expect(explainEvent({ kind: 'demoted', ruleId: 'moonVolumeUsd', detail: { liquidityUsd: 400000 } }, RULES).text).toBe(
-      'Demoted when the rule changed: it did not meet both the $25,000 liquidity bar and the $5,000 24 hour volume bar.',
+  it('names both halves when both failed at the rule change', () => {
+    const r = explainEvent(
+      { kind: 'demoted', ruleId: 'moonVolumeUsd', detail: { liquidityUsd: 21900, threshold: 25000, volume24hUsd: 120, volumeThreshold: 5000 } },
+      RULES,
     );
+    expect(r.text).toBe('Demoted when the rule changed: liquidity $21,900 is under $25,000 and 24 hour volume $120 is under $5,000.');
+    const fromRules = explainEvent({ kind: 'demoted', ruleId: 'moonVolumeUsd', detail: { liquidityUsd: 21900, volume24hUsd: 120 } }, buildRules({ moonLiquidityUsd: 31000, moonVolumeUsd: 7100 }));
+    expect(fromRules.text).toBe('Demoted when the rule changed: liquidity $21,900 is under $31,000 and 24 hour volume $120 is under $7,100.');
   });
-  it('falls back to the rule values when a detail key is absent', () => {
-    const r = explainEvent({ kind: 'promoted', ruleId: null, detail: {} }, buildRules({ moonLiquidityUsd: 75000 }));
-    expect(r.text).toBe('Became a moon: liquidity not available, at or above the $75,000 bar.');
+  it('names no figure in a rule-change demotion when both halves were met', () => {
+    const r = explainEvent(
+      { kind: 'demoted', ruleId: 'moonVolumeUsd', detail: { liquidityUsd: 400000, threshold: 25000, volume24hUsd: 9000, volumeThreshold: 5000 } },
+      RULES,
+    );
+    expect(r.text).toBe('Demoted when the rule changed.');
+  });
+  it('prints no number for a null fact in a rule-change demotion', () => {
+    expect(explainEvent({ kind: 'demoted', ruleId: 'moonVolumeUsd', detail: {} }, RULES).text).toBe('Demoted when the rule changed.');
+    expect(explainEvent({ kind: 'demoted', ruleId: 'moonVolumeUsd', detail: { liquidityUsd: 400000 } }, RULES).text).toBe('Demoted when the rule changed.');
+    expect(explainEvent({ kind: 'demoted', ruleId: 'moonVolumeUsd', detail: { volume24hUsd: 0 } }, RULES).text).toBe(
+      'Demoted when the rule changed: 24 hour volume $0 is under $5,000.',
+    );
   });
   it('explains a demotion', () => {
     const r = explainEvent({ kind: 'demoted', ruleId: 'moonDemoteLiquidityUsd', detail: { liquidityUsd: 12900, threshold: 15000, checks: 2 } }, RULES);

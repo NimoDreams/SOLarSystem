@@ -622,13 +622,17 @@ describe('pending relink at the start of a call', () => {
   it('writes at most one tier-change event for a memecoin that is relinked and refreshed in one call', () => {
     const db = openDb(':memory:');
     ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 0 })], { now: T, sweep: 'partial' });
+    expect(memecoin(db, 'M1').tier).toBe('dust');
     mapBoth(db);
     const before = count(db, 'events');
-    // fresh data demotes nothing in one check, but drops volume into activity: still one decision for the call
-    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 40 })], { now: T + 10, sweep: 'partial' });
-    const added = events(db).slice(before);
-    expect(added.length).toBeLessThanOrEqual(1);
-    expect(memecoin(db, 'M1').company_id).toBe('tesla');
+    // a dust coin is relinked and, in the same call, fresh data makes it deep and traded: one decision, one promoted event
+    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T + 10, sweep: 'partial' });
+    const tierChanges = events(db)
+      .slice(before)
+      .filter((e) => e.mint === 'M1' && ['promoted', 'demoted', 'faded', 'revived'].includes(e.kind));
+    expect(tierChanges).toHaveLength(1);
+    expect(tierChanges[0]).toMatchObject({ kind: 'promoted', company_id: 'tesla' });
+    expect(memecoin(db, 'M1')).toMatchObject({ company_id: 'tesla', tier: 'moon' });
   });
 
   it('relinkUnlisted twice: the second call returns 0 and writes nothing', () => {
