@@ -48,7 +48,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
         `A memecoin becomes a moon when its deepest pool holds at least ${usd(r.moonLiquidityUsd.value)} of liquidity` +
         (volume ? ` and it has traded at least ${usd(r.moonVolumeUsd.value)} in ${ROLLING_WINDOW}. ` : '. ') +
         (silence ? 'A moon loses the title in two ways only. One: a' : 'A moon loses the title only when a') +
-        ` full or active sweep sees its liquidity under ${D} ` +
+        (volume ? ' sweep or a wider pass' : ' full or active sweep') +
+        ` sees its liquidity under ${D} ` +
         `and a fresh reading at least ${span(r.moonDemoteMinGapSec.value)} after that still shows it under: ${r.moonDemoteChecks.value} readings in all. ` +
         'If it recovers in between, the wait starts again. ' +
         (silence ? `Two: it has not traded for ${r.moonSilentDays.value} days. ` : '') +

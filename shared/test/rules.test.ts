@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { span, usd, RULES, RULE_VALUES, RULES_EPOCH, buildRules } from '../src/rules.js';
+import { span, usd, RULES, RULE_VALUES, RULES_EPOCH, buildRules, type RuleId } from '../src/rules.js';
+
+const ALL_IDS = Object.keys(RULE_VALUES) as RuleId[];
 
 describe('RULES', () => {
   it('gives every rule a statement and a reason', () => {
@@ -102,6 +104,28 @@ describe('buildRules', () => {
   it('the demotion rules say the readings come from sweeps', () => {
     for (const id of ['moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'] as const)
       expect(RULES[id].statement).toMatch(/sweep/);
+  });
+  const DEMOTION = ['moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'] as const;
+  const V5 = new Set(ALL_IDS.filter((id) => id !== 'moonVolumeUsd' && id !== 'moonSilentDays'));
+  it('where the volume bar is in force (recorder-v6 data) the low reading may come from a sweep or a wider pass', () => {
+    for (const id of DEMOTION) {
+      expect(RULES[id].statement, id).toMatch(/a sweep or a wider pass/);
+      expect(RULES[id].statement, id).not.toMatch(/full or active sweep/);
+    }
+  });
+  it('where the volume bar is not in force the low reading is still said to come from a full or active sweep', () => {
+    const v5 = buildRules({}, V5);
+    for (const id of DEMOTION) {
+      expect(v5[id].statement, id).toMatch(/full or active sweep/);
+      expect(v5[id].statement, id).not.toMatch(/wider/);
+    }
+  });
+  it('the demotion wait is the only way to lose the title for low liquidity, not the only way out: silence is another when in force', () => {
+    expect(RULES.moonDemoteMinGapSec.statement).toMatch(/^A moon is demoted for low liquidity only by a fresh reading /);
+    expect(RULES.moonDemoteMinGapSec.statement).not.toMatch(/is only demoted/);
+    expect(RULES.moonDemoteMinGapSec.statement).toMatch(/not trading/);
+    expect(buildRules({}, V5).moonDemoteMinGapSec.statement).toMatch(/^A moon is demoted for low liquidity only by a fresh reading /);
+    expect(buildRules({}, V5).moonDemoteMinGapSec.statement).not.toMatch(/not trading/);
   });
 });
 

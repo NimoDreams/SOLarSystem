@@ -317,7 +317,8 @@ describe('the How it works page', () => {
     const i = SOURCES.findIndex((s) => s.id === 'wide-active');
     const row = text(within(section('sources')).getAllByRole('row')[i + 1]!);
     expect(row).toContain('/onchain/networks/solana/tokens/{mint}/pools');
-    expect(row).toContain(`every ${period(SCHEDULE.wideActiveSec)}`);
+    expect(row).toContain(`a pass every ${period(SCHEDULE.wideActiveSec)}`);
+    expect(row).toMatch(/read on every pass, the others in turn, so a token with nothing traded yet can wait several passes/);
   });
 
   describe('explains only the rules in force', () => {

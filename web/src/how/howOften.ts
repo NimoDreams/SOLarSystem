@@ -26,7 +26,7 @@ export const HOW_OFTEN: Readonly<Record<keyof typeof SCHEDULE, Wording>> = {
   stockTokensPlanetsSec: (p) => `every ${p}`,
   stockTokensStarsSec: (p) => `every ${p}`,
   tokenDetailsRunSec: (p) => `a few tokens every ${p}`,
-  wideActiveSec: (p) => `every ${p}`,
+  wideActiveSec: (p) => `a pass every ${p}`,
   moonDetailsSec: (p) => `each moon about every ${p}`,
   asteroidDetailsSec: () => 'each asteroid in turn, as the token details section says',
   tokenDetailsPerRun: null,
