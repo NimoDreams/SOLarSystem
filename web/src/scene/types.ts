@@ -95,3 +95,33 @@ export interface SkyModel {
   stars: SkyStar[];
   factories: Array<{ dex: string; name: string; dir: Dir }>;
 }
+
+/** Something in the sky the pointer can be over or that can be selected. */
+export type Hit =
+  | { kind: 'planet'; id: string }
+  | { kind: 'moon'; companyId: string; mint: string }
+  | { kind: 'body'; companyId: string; mint: string }
+  | { kind: 'star'; id: string };
+
+/** What is selected and what the pointer is over: a planet's id, a coin's mint on that planet, a star's id. */
+export interface Selection {
+  planet: string | null;
+  coin: string | null;
+  star: string | null;
+  hover: Hit | null;
+}
+
+/** What draws the sky. It keeps what it is given and draws it when `frame` is called; nothing is drawn before a size. */
+export interface SkyRenderer {
+  setModel(m: SkyModel): void;
+  setCamera(c: Camera): void;
+  setSelection(s: Selection): void;
+  /** The drawing area in css px and the device pixel ratio to draw at. */
+  resize(vp: Viewport, dpr: number): void;
+  /** Draws one frame. Belts, moons and twinkle take their angle from `timeSec`: the same time gives the same picture. */
+  frame(timeSec: number): void;
+  dispose(): void;
+}
+
+/** Makes a renderer that draws into `host`. `onContextLost` is called when the browser takes the WebGL context away. */
+export type RendererFactory = (host: HTMLElement, o: { reducedMotion: boolean; onContextLost: () => void }) => SkyRenderer;

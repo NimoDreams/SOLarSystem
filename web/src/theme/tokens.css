@@ -19,6 +19,9 @@
   --dust: rgba(150, 165, 190, 0.32);
   --asteroid-glow: #cfdcf2;
   --shadow-hatching: rgba(6, 11, 22, 0.85);
+  --star-core: #fff8e8; /* a star with market data (5.6) */
+  --star-unlit: #7d8798; /* a star without market data, drawn at 40% (5.6) */
+  --moon-dark: #172640; /* the dark half of a moon (5.3) */
   --up: #9fcaa0;
   --down: #dc8c80;
   --focus: #ffffff; /* selection and focus rings */

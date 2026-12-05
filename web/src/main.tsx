@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { browserFetcher } from './data/fetch.js';
@@ -23,10 +23,26 @@ const store = createStore({
 document.addEventListener('visibilitychange', () => store.visibilityChanged());
 store.start();
 
-createRoot(root).render(
-  <StrictMode>
-    <StoreProvider store={store}>
-      <App />
-    </StoreProvider>
-  </StrictMode>,
-);
+/** Draws the page: the app, or in a dev build what stands in for it. */
+function render(page: ReactNode): void {
+  createRoot(root!).render(
+    <StrictMode>
+      <StoreProvider store={store}>{page}</StoreProvider>
+    </StrictMode>,
+  );
+}
+
+// The sky is not the page yet (plan 4, task 5 makes it so): only a dev build shows it, alone, at `/?scene=1`.
+// The condition starts with the build flag so that a production build drops the branch, and the scene with it.
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('scene') === '1') {
+  void import('./scene/SkyView.js').then(({ SkyView }) =>
+    render(
+      <div className="sky-page">
+        <SkyView />
+        <span className="sky-page-attribution">Data by CoinGecko API</span>
+      </div>,
+    ),
+  );
+} else {
+  render(<App />);
+}
