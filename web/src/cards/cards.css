@@ -449,6 +449,8 @@
   margin: 0;
   padding: 0;
   overflow-y: auto;
+  /* A backstop: the 1px hidden text after a row's last button can end 1px past the edge; the list never scrolls sideways. */
+  overflow-x: hidden;
   list-style: none;
   overscroll-behavior: contain;
 }
