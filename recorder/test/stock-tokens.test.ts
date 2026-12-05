@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CgClient } from '../src/cg.js';
+import { AbortedError } from '../src/aborted.js';
+import { AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
 import { planetMints, refreshStockTokens, starMints } from '../src/stock-tokens.js';
 
@@ -111,7 +112,66 @@ describe('refreshStockTokens', () => {
     const mints = Array.from({ length: 120 }, (_, i) => mint(i + 1)).sort();
     await expect(
       refreshStockTokens(f.cg, db, { now: T, mints, sleep: async () => ac.abort(), signal: ac.signal }),
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(AbortedError);
+    expect(f.calls).toHaveLength(1);
+  });
+
+  const count = (db: Db): number => (db.prepare('select count(*) n from stock_tokens').get() as { n: number }).n;
+  const mints150 = Array.from({ length: 150 }, (_, i) => mint(i + 1)).sort();
+  /** Fails the calls whose 0-based index is in `bad`, with the error `make` gives. */
+  function failing(bad: number[], make: (i: number) => Error = (i) => new Error(`batch ${i} failed`)): { cg: CgClient; calls: string[][] } {
+    const calls: string[][] = [];
+    return {
+      calls,
+      cg: {
+        async get(path) {
+          const ms = path.split('/').pop()!.split(',');
+          const i = calls.push(ms) - 1;
+          if (bad.includes(i)) throw make(i);
+          return { data: byMint(ms) };
+        },
+      },
+    };
+  }
+
+  it('a failing middle batch does not block later ones, and its error is rethrown at the end', async () => {
+    const db = openDb(':memory:');
+    const f = failing([1]);
+    await expect(refreshStockTokens(f.cg, db, { now: T, mints: mints150, sleep: noSleep })).rejects.toThrow('batch 1 failed');
+    expect(f.calls).toHaveLength(3);
+    expect(count(db)).toBe(100);
+    expect(db.prepare('select 1 from stock_tokens where mint = ?').get(mints150[149])).toBeDefined();
+  });
+
+  it('rethrows the first error when more than one batch fails apart', async () => {
+    const db = openDb(':memory:');
+    const f = failing([0, 2]);
+    await expect(refreshStockTokens(f.cg, db, { now: T, mints: mints150, sleep: noSleep })).rejects.toThrow('batch 0 failed');
+    expect(f.calls).toHaveLength(3);
+    expect(count(db)).toBe(50);
+  });
+
+  it('two failed batches in a row stop the run', async () => {
+    const db = openDb(':memory:');
+    const f = failing([0, 1, 2, 3]);
+    const mints = Array.from({ length: 200 }, (_, i) => mint(i + 1)).sort();
+    await expect(refreshStockTokens(f.cg, db, { now: T, mints, sleep: noSleep })).rejects.toThrow('batch 0 failed');
+    expect(f.calls).toHaveLength(2);
+    expect(count(db)).toBe(0);
+  });
+
+  it('an access refusal propagates at once and nothing further is written', async () => {
+    const db = openDb(':memory:');
+    const f = failing([1], () => new AccessEndedError('refused'));
+    await expect(refreshStockTokens(f.cg, db, { now: T, mints: mints150, sleep: noSleep })).rejects.toBeInstanceOf(AccessEndedError);
+    expect(f.calls).toHaveLength(2);
+    expect(count(db)).toBe(50);
+  });
+
+  it('an abort from the client propagates at once', async () => {
+    const db = openDb(':memory:');
+    const f = failing([0], () => new AbortedError());
+    await expect(refreshStockTokens(f.cg, db, { now: T, mints: mints150, sleep: noSleep })).rejects.toBeInstanceOf(AbortedError);
     expect(f.calls).toHaveLength(1);
   });
 });

@@ -50,12 +50,13 @@ function setupSchema(db: Db): void {
       mint TEXT PRIMARY KEY, price_usd REAL, liquidity_usd REAL, volume_24h_usd REAL,
       price_change_24h_pct REAL, fetched_at INTEGER NOT NULL
     );
+    -- fetched_at: when the stored values were read (NULL: never); checked_at: when they were last asked for, answered or not.
     CREATE TABLE IF NOT EXISTS token_details (
       mint TEXT PRIMARY KEY, holders INTEGER, top10_pct REAL, mint_authority INTEGER, freeze_authority INTEGER,
-      fetched_at INTEGER NOT NULL
+      fetched_at INTEGER, checked_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS pool_details (
-      address TEXT PRIMARY KEY, locked_liquidity_pct REAL, fetched_at INTEGER NOT NULL
+      address TEXT PRIMARY KEY, locked_liquidity_pct REAL, fetched_at INTEGER, checked_at INTEGER NOT NULL
     );
   `);
   // A pools table created by an earlier build lacks this column; its rows stay NULL until really read.

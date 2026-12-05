@@ -54,10 +54,11 @@ function prepareAll(db: Db) {
       `INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, price_usd, updated_at, liquidity_read_at, price_change_24h_pct)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
+    // The 24h change is written as read, null included: it has no age of its own, so a kept old one would pass for current.
     updatePool: db.prepare(
       `UPDATE pools SET liquidity_usd = COALESCE(?, liquidity_usd), volume_24h_usd = COALESCE(?, volume_24h_usd),
          price_usd = COALESCE(?, price_usd), updated_at = ?, liquidity_read_at = COALESCE(?, liquidity_read_at),
-         price_change_24h_pct = COALESCE(?, price_change_24h_pct) WHERE address = ?`,
+         price_change_24h_pct = ? WHERE address = ?`,
     ),
     poolsOfMemecoin: db.prepare(
       `SELECT address, dex, created_at, liquidity_usd, volume_24h_usd, price_usd, price_change_24h_pct, liquidity_read_at FROM pools p

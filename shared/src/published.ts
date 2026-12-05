@@ -77,6 +77,7 @@ export interface IssuerToken extends TokenFigures {
   symbol: string | null;
 }
 
+/** An issuer of a company's Solana tokens. The id `unknown` gathers tokens with no known issuer, including a stand-in planet's quote token. */
 export interface Issuer {
   id: string;
   name: string | null;
@@ -124,12 +125,17 @@ export interface SystemFile {
 /** Each half is null when the recorder has not fetched it. */
 export interface TokenDetails {
   holders: number | null;
+  /** Share of the supply held by the top 10 holders, in percent (0 to 100). */
   top10Pct: number | null;
+  /** True when the mint authority still exists: more tokens can be minted. */
   mintAuthority: boolean | null;
+  /** True when the freeze authority still exists: holders' accounts can be frozen. */
   freezeAuthority: boolean | null;
+  /** When holders, top10Pct and the authorities were read; null when never read. */
   detailsFetchedAt: number | null;
+  /** Locked share of the deepest pool's liquidity, in percent (0 to 100). */
   lockedLiquidityPct: number | null;
-  /** When the locked share of the deepest pool was read. */
+  /** When the locked share of the deepest pool was read; null when never read. */
   lockedFetchedAt: number | null;
 }
 
@@ -142,7 +148,9 @@ export interface MemecoinRow {
   tierSince: number;
   firstPoolCreatedAt: number | null;
   lastActiveAt: number | null;
+  /** The recorder stores a missing reading as 0, so 0 can mean the listing gave no value. */
   liquidityUsd: number | null;
+  /** The recorder stores a missing reading as 0, so 0 can mean the listing gave no value. */
   volume24hUsd: number | null;
   priceUsd: number | null;
   /** A moon under the demotion bar: when it first dropped. */
@@ -150,6 +158,7 @@ export interface MemecoinRow {
   poolCount: number;
   /** Address of the deepest pool. */
   topPool: string | null;
+  /** Price change over 24 hours, in percent, as of the deepest pool's last reading; it has no age of its own. */
   change24hPct: number | null;
   /** Quote mint of the deepest pool. */
   quoteMint: string | null;

@@ -8,6 +8,7 @@ import { openDb, openDbReadOnly, type Db } from '../src/db.js';
 import { ingestPools } from '../src/ingest.js';
 import { setMeta } from '../src/meta.js';
 import type { PoolRow } from '../src/megafilter.js';
+import { buildSystem } from '../src/publish/build.js';
 import { takeSnapshot } from '../src/publish/snapshot.js';
 
 const T = Date.parse('2026-12-04T10:00:00Z') / 1000;
@@ -212,9 +213,9 @@ describe('takeSnapshot', () => {
       pool({ address: 'P3', liquidityUsd: 100, dex: 'orca', change24hPct: 1 }),
       pool({ address: 'P4', liquidityUsd: 100, dex: null as unknown as string }),
     ], { now: T, sweep: 'partial' });
-    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at) VALUES (?, ?, ?, ?, ?, ?)').run('M1', 120, 33.5, 1, 0, T - 5);
-    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at) VALUES (?, ?, ?)').run('P2', 100, T - 9);
-    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at) VALUES (?, ?, ?)').run('P1', 5, T - 8);
+    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run('M1', 120, 33.5, 1, 0, T - 5, T - 1);
+    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at, checked_at) VALUES (?, ?, ?, ?)').run('P2', 100, T - 9, T - 1);
+    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at, checked_at) VALUES (?, ?, ?, ?)').run('P1', 5, T - 8, T - 8);
     const m = takeSnapshot(rw, T).memecoins[0]!;
     expect(m).toMatchObject({ mint: 'M1', topPool: 'P2', quoteMint: 'Q1' });
     expect([...m.dexes].sort()).toEqual(['orca', 'raydium']);
@@ -222,14 +223,15 @@ describe('takeSnapshot', () => {
       holders: 120, top10Pct: 33.5, mintAuthority: true, freezeAuthority: false, detailsFetchedAt: T - 5,
       lockedLiquidityPct: 100, lockedFetchedAt: T - 9,
     });
-    expect(typeof m.change24hPct === 'number' || m.change24hPct === null).toBe(true);
+    // the deepest pool's (P2) change
+    expect(m.change24hPct).toBe(7);
   });
 
   it('reads the memecoin 24h change column and turns an unknown authority into null', () => {
     const rw = track(openDb(file));
     ingestPools(rw, [pool()], { now: T, sweep: 'partial' });
     rw.prepare("UPDATE memecoins SET price_change_24h_pct = -12.5 WHERE mint = 'M1'").run();
-    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at) VALUES (?, NULL, NULL, NULL, NULL, ?)').run('M1', T);
+    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at, checked_at) VALUES (?, NULL, NULL, NULL, NULL, ?, ?)').run('M1', T, T);
     const m = takeSnapshot(rw, T).memecoins[0]!;
     expect(m.change24hPct).toBe(-12.5);
     expect(m.details).toMatchObject({ holders: null, top10Pct: null, mintAuthority: null, freezeAuthority: null, detailsFetchedAt: T, lockedLiquidityPct: null, lockedFetchedAt: null });
@@ -238,8 +240,8 @@ describe('takeSnapshot', () => {
   it('details is null for a token never fetched, and half-filled when only one half exists', () => {
     const rw = track(openDb(file));
     ingestPools(rw, [pool(), pool({ address: 'PB', baseMint: 'MB' }), pool({ address: 'PC', baseMint: 'MC' })], { now: T, sweep: 'partial' });
-    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at) VALUES (?, ?, ?)').run('PB', 50, T - 2);
-    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at) VALUES (?, ?, ?, ?, ?, ?)').run('MC', 9, 80, 0, 0, T - 3);
+    rw.prepare('INSERT INTO pool_details (address, locked_liquidity_pct, fetched_at, checked_at) VALUES (?, ?, ?, ?)').run('PB', 50, T - 2, T - 2);
+    rw.prepare('INSERT INTO token_details (mint, holders, top10_pct, mint_authority, freeze_authority, fetched_at, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run('MC', 9, 80, 0, 0, T - 3, T - 3);
     const by = new Map(takeSnapshot(rw, T).memecoins.map((m) => [m.mint, m]));
     expect(by.get('M1')?.details).toBeNull();
     expect(by.get('MB')?.details).toEqual({
@@ -248,6 +250,52 @@ describe('takeSnapshot', () => {
     expect(by.get('MC')?.details).toEqual({
       holders: 9, top10Pct: 80, mintAuthority: false, freezeAuthority: false, detailsFetchedAt: T - 3, lockedLiquidityPct: null, lockedFetchedAt: null,
     });
+  });
+
+  it('detailsFetchedAt and lockedFetchedAt are null for rows that were only ever checked, never read', () => {
+    const rw = track(openDb(file));
+    ingestPools(rw, [pool()], { now: T, sweep: 'partial' });
+    rw.prepare('INSERT INTO token_details (mint, checked_at) VALUES (?, ?)').run('M1', T - 4);
+    rw.prepare('INSERT INTO pool_details (address, checked_at) VALUES (?, ?)').run('P1', T - 4);
+    const m = takeSnapshot(rw, T).memecoins[0]!;
+    expect(m.details).toEqual({
+      holders: null, top10Pct: null, mintAuthority: null, freezeAuthority: null, detailsFetchedAt: null, lockedLiquidityPct: null, lockedFetchedAt: null,
+    });
+    expect(buildSystem(takeSnapshot(rw, T), new Map())).toBeDefined();
+  });
+});
+
+describe('stand-in tokens', () => {
+  it("a stand-in planet's system.json entry has one issuer unknown with one token carrying its figures", () => {
+    const rw = track(openDb(file));
+    ingestPools(rw, [pool()], { now: T, sweep: 'partial' });
+    rw.prepare('INSERT INTO stock_tokens (mint, price_usd, liquidity_usd, volume_24h_usd, price_change_24h_pct, fetched_at) VALUES (?, ?, ?, ?, ?, ?)').run('Q1', 250, 9000, 400, -1.5, T - 30);
+    const ro = track(openDbReadOnly(file));
+    const s = takeSnapshot(ro, T);
+    expect(s.tokens).toEqual([{
+      mint: 'Q1', companyId: 'unlisted:Q1', issuerId: null, issuerName: null, symbol: 'TSLAx',
+      priceUsd: 250, liquidityUsd: 9000, volume24hUsd: 400, change24hPct: -1.5, fetchedAt: T - 30,
+    }]);
+    const entry = buildSystem(s, new Map()).companies.find((c) => c.id === 'unlisted:Q1');
+    expect(entry?.kind).toBe('planet');
+    expect(entry?.issuers).toEqual([{
+      id: 'unknown', name: null,
+      tokens: [{ mint: 'Q1', symbol: 'TSLAx', priceUsd: 250, liquidityUsd: 9000, volume24hUsd: 400, change24hPct: -1.5, fetchedAt: T - 30 }],
+    }]);
+  });
+
+  it('a stock_tokens row whose mint belongs to no company is not published', () => {
+    const rw = track(openDb(file));
+    rw.prepare('INSERT INTO stock_tokens (mint, price_usd, liquidity_usd, volume_24h_usd, price_change_24h_pct, fetched_at) VALUES (?, ?, ?, ?, ?, ?)').run('Q9', 1, 2, 3, 4, T);
+    expect(takeSnapshot(rw, T).tokens).toEqual([]);
+  });
+
+  it('a stock_tokens row of a mapped token is published once, under its company', () => {
+    const rw = track(openDb(file));
+    rw.prepare("INSERT INTO companies (id, symbol, name, unlisted, has_solana) VALUES ('tesla', 'TSLA', 'Tesla', 0, 1)").run();
+    rw.prepare("INSERT INTO company_tokens (mint, company_id, token_id, symbol, issuer_id, issuer_name) VALUES ('Q1', 'tesla', 't', 'TSLAx', 'xs', 'xStocks')").run();
+    rw.prepare('INSERT INTO stock_tokens (mint, price_usd, liquidity_usd, volume_24h_usd, price_change_24h_pct, fetched_at) VALUES (?, ?, ?, ?, ?, ?)').run('Q1', 250, 9000, 400, -1.5, T - 30);
+    expect(takeSnapshot(rw, T).tokens).toEqual([expect.objectContaining({ mint: 'Q1', companyId: 'tesla', issuerId: 'xs' })]);
   });
 });
 
@@ -314,12 +362,15 @@ describe('a recorder-v4 database', () => {
   it('a v5 database whose new tables are still absent (only some exist) also works', () => {
     const raw = new Database(file);
     raw.exec(V4_DDL);
-    raw.exec('CREATE TABLE token_details (mint TEXT PRIMARY KEY, holders INTEGER, top10_pct REAL, mint_authority INTEGER, freeze_authority INTEGER, fetched_at INTEGER NOT NULL)');
+    raw.exec('CREATE TABLE token_details (mint TEXT PRIMARY KEY, holders INTEGER, top10_pct REAL, mint_authority INTEGER, freeze_authority INTEGER, fetched_at INTEGER, checked_at INTEGER NOT NULL)');
     raw.prepare("INSERT INTO pools (address, base_mint, quote_mint, dex, first_seen_at, updated_at) VALUES ('P1', 'M1', 'Q1', 'orca', ?, ?)").run(T, T);
     raw.prepare("INSERT INTO memecoins (mint, company_id, tier, tier_since) VALUES ('M1', 'unlisted:Q1', 'dust', ?)").run(T);
-    raw.prepare("INSERT INTO token_details (mint, holders, fetched_at) VALUES ('M1', 7, ?)").run(T);
+    raw.prepare("INSERT INTO token_details (mint, holders, fetched_at, checked_at) VALUES ('M1', 7, ?, ?)").run(T, T);
     raw.close();
     const ro = track(openDbReadOnly(file));
-    expect(takeSnapshot(ro, T).memecoins[0]?.details).toMatchObject({ holders: 7, lockedLiquidityPct: null, lockedFetchedAt: null });
+    const s = takeSnapshot(ro, T);
+    expect(s.memecoins[0]?.details).toMatchObject({ holders: 7, lockedLiquidityPct: null, lockedFetchedAt: null });
+    // no stock_tokens table: a stand-in planet simply has no tokens
+    expect(s.tokens).toEqual([]);
   });
 });
