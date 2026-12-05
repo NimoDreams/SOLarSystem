@@ -16,7 +16,7 @@ export function pieces(list: Array<{ mint: string; t: number; phase: number }>):
 }
 
 export function moon(mint: string, orbit: number, phase: number, o: Partial<SkyMoon> = {}): SkyMoon {
-  return { mint, name: null, orbit, radius: 4, speed: 0.1, phase, ...o };
+  return { mint, name: null, orbit, radius: 4, share: 0, speed: 0.1, phase, ...o };
 }
 
 export function planet(id: string, dir: Dir, radius: number, o: Partial<SkyPlanet> = {}): SkyPlanet {

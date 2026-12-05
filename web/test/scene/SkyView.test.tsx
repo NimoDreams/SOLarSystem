@@ -1,4 +1,4 @@
-import { buildRules, keys } from '@solarsystem/shared';
+import { buildRules, keys, type ArrivalEvent } from '@solarsystem/shared';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coinKey, coinViews, companyViews } from '../../src/data/merge.js';
@@ -11,8 +11,10 @@ import { money } from '../../src/format.js';
 import { coinName, planetLabel } from '../../src/scene/sky/labels.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import { planetOnScreen, project } from '../../src/scene/sky/project.js';
+import { SCENE } from '../../src/scene/legend.js';
+import { replayCompanies } from '../../src/scene/replay.js';
 import { SkyView } from '../../src/scene/SkyView.js';
-import type { Camera, RendererFactory, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from '../../src/scene/types.js';
+import type { Camera, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from '../../src/scene/types.js';
 import { fakeStore, renderWith } from '../cards-helpers.js';
 import { sampleFiles } from '../data-fixtures.js';
 
@@ -46,6 +48,8 @@ function fakeRenderer() {
     hosts: [] as HTMLElement[],
     options: [] as Array<{ reducedMotion: boolean; onContextLost: () => void }>,
     models: [] as SkyModel[],
+    blends: [] as Array<{ from: SkyModel; to: SkyModel; k: number }>,
+    plays: [] as Array<{ e: SceneEvent; clockSec: number }>,
     cameras: [] as Camera[],
     selections: [] as Selection[],
     sizes: [] as Array<{ vp: Viewport; dpr: number }>,
@@ -57,6 +61,8 @@ function fakeRenderer() {
     calls.options.push(o);
     const r: SkyRenderer = {
       setModel: (m) => void calls.models.push(m),
+      setLayoutBlend: (from, to, k) => void calls.blends.push({ from, to, k }),
+      play: (e, clockSec) => void calls.plays.push({ e, clockSec }),
       setCamera: (c) => void calls.cameras.push(c),
       setSelection: (s) => void calls.selections.push(s),
       resize: (vp, dpr) => void calls.sizes.push({ vp, dpr }),
@@ -716,3 +722,105 @@ describe('SkyView: turning, picking and the URL', () => {
     });
   });
 });
+
+describe('SkyView: things that happen', () => {
+  const META = SAMPLE.meta!;
+  const NOW = META.generatedAt;
+  const hot = SAMPLE.companies!.find((c) => c.kind === 'planet' && c.heatRank === 1)!;
+  const other = SAMPLE.companies!.find((c) => c.kind === 'planet' && c.heatRank === 2)!;
+  const launch = (o: Partial<ArrivalEvent> & { mint: string }): ArrivalEvent => ({
+    at: NOW - 5,
+    kind: 'launch',
+    companyId: hot.id,
+    symbol: null,
+    name: null,
+    originDex: 'pump-fun',
+    ruleId: null,
+    detail: {},
+    ...o,
+  });
+  const OLD = [launch({ mint: 'old-a', at: NOW - 30 }), launch({ mint: 'old-b', at: NOW - 4000, companyId: other.id })];
+  const loaded = { ...SAMPLE, arrivals: OLD, publishedAt: { system: NOW, moons: NOW, arrivals: NOW } };
+
+  function setup() {
+    const { calls, factory } = fakeRenderer();
+    const store = fakeStore(loaded);
+    renderWith(store, <SkyView createRenderer={factory} />);
+    sizeHost(1600, 900);
+    runFrame();
+    return { calls, store, pings: () => document.querySelectorAll('.compass-ping') };
+  }
+
+  it('shows nothing for the arrivals there before; then plays each new one for a planet, and rings its dot for every launch', () => {
+    const { calls, store, pings } = setup();
+    expect(calls.plays).toEqual([]);
+    expect(pings()).toHaveLength(0);
+
+    const fresh = [
+      launch({ mint: 'flies' }),
+      launch({ mint: 'orca', originDex: 'orca', companyId: other.id, at: NOW - 6 }),
+      launch({ mint: 'nowhere', companyId: 'not-a-company' }),
+      launch({ mint: 'stale', at: NOW - SCENE.launchMaxAgeSec - 1 }),
+    ];
+    store.update({ arrivals: [...fresh, ...OLD] });
+    expect(calls.plays.map((p) => p.e)).toEqual([
+      { kind: 'launch', companyId: hot.id, mint: 'flies', factory: 'pump-fun', flight: true },
+      { kind: 'launch', companyId: other.id, mint: 'orca', factory: null, flight: false },
+    ]);
+    // One ring per launch shown, flight or not, each at its planet's dot.
+    expect(pings()).toHaveLength(2);
+
+    // The same list again: nothing more.
+    store.update({ arrivals: [...fresh, ...OLD].reverse() });
+    expect(calls.plays).toHaveLength(2);
+  });
+
+  it('waits for the arrivals file before watching, so its first list is what came before', () => {
+    const { calls, factory } = fakeRenderer();
+    const store = fakeStore({ ...SAMPLE, arrivals: [], publishedAt: { system: NOW, moons: NOW, arrivals: null } });
+    renderWith(store, <SkyView createRenderer={factory} />);
+    sizeHost(1600, 900);
+    store.update({ arrivals: [launch({ mint: 'a' }), ...OLD], publishedAt: { system: NOW, moons: NOW, arrivals: NOW } });
+    expect(calls.plays).toEqual([]);
+    store.update({ arrivals: [launch({ mint: 'b' }), launch({ mint: 'a' }), ...OLD] });
+    expect(calls.plays.map((p) => (p.e as { mint: string }).mint)).toEqual(['b']);
+  });
+
+  it('holds new ranks until the beat, showing the newest content at the old places, then glides and settles', () => {
+    let wall = 10_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => wall);
+    const { calls, store } = setup();
+    const first = calls.models.at(-1)!;
+    const placeIn = (m: SkyModel, id: string) => m.planets.find((p) => p.id === id)!.place;
+
+    // The ranks turn by one: every planet moves.
+    const turned = replayCompanies(SAMPLE.companies!, null, 1);
+    store.update({ companies: turned });
+    const held = calls.models.at(-1)!;
+    expect(held).not.toBe(first);
+    expect(placeIn(held, hot.id)).toEqual(placeIn(first, hot.id));
+    expect(held.planets.find((p) => p.id === hot.id)!.heatRank).toBe(2);
+    runFrame();
+    expect(calls.blends).toEqual([]);
+
+    wall += SCENE.rerankEverySec * 1000;
+    runFrame();
+    expect(calls.blends.at(-1)!.k).toBe(0);
+    expect(calls.blends.at(-1)!.from).toBe(held);
+    const target = calls.blends.at(-1)!.to;
+    expect(placeIn(target, hot.id)).not.toEqual(placeIn(first, hot.id));
+
+    wall += (SCENE.rerankGlideSec * 1000) / 2;
+    runFrame();
+    expect(calls.blends.at(-1)!.k).toBeCloseTo(0.5, 9);
+    // The compass's dot is half-way too.
+    const dot = screen.getByRole('listitem', { name: planetLabel(hot.symbol, hot.name) }).parentElement!;
+    expect(dot.getAttribute('transform')).toMatch(/^translate\(/);
+
+    wall += (SCENE.rerankGlideSec * 1000) / 2;
+    runFrame();
+    expect(calls.models.at(-1)).toBe(target);
+    expect(dot.getAttribute('transform')).toBeNull();
+  });
+});
+

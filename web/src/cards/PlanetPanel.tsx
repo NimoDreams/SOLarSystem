@@ -5,6 +5,7 @@ import type { CompanyView } from '../data/merge.js';
 import { useData } from '../data/store.js';
 import { coinLabel, count, money } from '../format.js';
 import { HowLink, ruleSection } from '../how/HowLink.js';
+import { SURGING_WORD } from '../scene/legend.js';
 import { useView } from '../state/useView.js';
 import { planetLabel } from '../table/columns.js';
 import { CompanyHeader, MarketCap, SolanaFigures } from './CompanyParts.js';
@@ -32,7 +33,7 @@ function HeatRank({ company, of }: { company: CompanyView; of: number }) {
       <button {...disclosureButton(id, d)} className="text-button heat-rank" onClick={onClick}>
         Heat rank {company.heatRank} of {of}
       </button>
-      {company.surging && <span className="surging"> surging</span>}
+      {company.surging && <span className="surging"> {SURGING_WORD}</span>}
       <Popover id={id} open={d.open} hide={d.hide}>
         <span className="popover-text">{h.text}</span>
         {h.ruleIds[0] !== undefined && (

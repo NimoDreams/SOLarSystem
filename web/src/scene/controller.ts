@@ -1,8 +1,12 @@
 // What the sky is looking at and what is selected (visual direction 6, 6.1, 6.2): turning by drag and keys, the
-// camera's target and its easing, the selection and the hover. No React, no drawing: SkyView feeds it the pointer,
-// the keys, the model and the clock, and reads its state each frame.
+// camera's target and its easing, the selection and the hover; and where the planets are (2.4): a new layout waits
+// for the re-rank beat, then the planets glide to it. No React, no drawing: SkyView feeds it the pointer, the keys,
+// the models and the clock, and reads its state each frame.
 import { SCENE } from './legend.js';
 import { clampCamera, focusTarget, LANDING, stepCamera, turnDelta } from './sky/camera.js';
+import { blendInto, blendPlace, easeInOut, placesOf, samePlaces, scalePlanet } from './sky/glide.js';
+import type { PlanetPlace } from './sky/layout.js';
+import { seatModel } from './sky/model.js';
 import type { Camera, Hit, Selection, SkyModel, SkyPlanet, Viewport } from './types.js';
 
 export interface ControllerState {
@@ -23,13 +27,41 @@ const DEG = 180 / Math.PI;
 /** The size focus targets are worked out for before the sky has a size of its own. */
 const REFERENCE: Viewport = { w: 1600, h: 900, scale: 1 };
 
+/** Where `azNow` works out a gliding planet's place, so a frame of the compass allocates nothing. */
+const scratch = { az: 0, el: 0, radius: 0 };
+
 const sameHit = (a: Hit | null, b: Hit | null): boolean => JSON.stringify(a) === JSON.stringify(b);
 const finite = (...v: number[]): boolean => v.every(Number.isFinite);
 const isCoinOf = (p: SkyPlanet, mint: string): boolean => p.moons.some((m) => m.mint === mint) || p.pieces.mints.includes(mint);
 
-export function createController(o: { reducedMotion: boolean }) {
+/** A glide under way: the planets' places when it began, the newest content seated there, and when it began. */
+interface Glide {
+  places: ReadonlyMap<string, PlanetPlace>;
+  model: SkyModel;
+  startMs: number;
+  /** How far it has gone, eased, at the last update. */
+  k: number;
+  /** What is drawn at `k`, worked out when asked for. */
+  drawn: { k: number; model: SkyModel } | null;
+}
+
+/**
+ * `rerankEverySec` is the beat (SCENE's by default; only a dev build's replay switch passes a shorter one, to show a
+ * glide without waiting).
+ */
+export function createController(o: { reducedMotion: boolean; rerankEverySec?: number | undefined }) {
   let reduced = o.reducedMotion;
+  const beatMs = (o.rerankEverySec ?? SCENE.rerankEverySec) * 1000;
+  /** The newest model offered: its content is always what is drawn. */
+  let newest: SkyModel | null = null;
+  /** The layout on screen (the one a glide is going to): every planet's place when it was last applied. */
+  let layout: ReadonlyMap<string, PlanetPlace> | null = null;
+  /** The newest content at the layout's places: the model on screen (once a glide is over). */
   let model: SkyModel | null = null;
+  /** True while the newest model's layout differs from the one on screen. */
+  let waiting = false;
+  let appliedMs = Number.NEGATIVE_INFINITY;
+  let glide: Glide | null = null;
   let vp: Viewport | null = null;
   let camera: Camera = { ...LANDING };
   let target: Camera = { ...LANDING };
@@ -51,9 +83,73 @@ export function createController(o: { reducedMotion: boolean }) {
     focusOn = null;
   }
 
+  /** What is drawn now: the model on screen, or mid-glide its planets part of the way there. */
+  function drawnModel(): SkyModel | null {
+    if (glide === null) return model;
+    if (glide.drawn?.k === glide.k) return glide.drawn.model;
+    const g = glide;
+    const to = layout!;
+    const planets = g.model.planets.map((p) => {
+      const there = to.get(p.id);
+      return there === undefined ? p : scalePlanet(p, blendPlace(p.place, there, g.k));
+    });
+    g.drawn = { k: g.k, model: { ...g.model, planets } };
+    return g.drawn.model;
+  }
+
   function focus(p: SkyPlanet): void {
-    target = clampCamera(focusTarget(p.place.dir, p.place.radius, vp ?? REFERENCE));
+    const drawn = glide === null ? p : (drawnModel()?.planets.find((q) => q.id === p.id) ?? p);
+    target = clampCamera(focusTarget(drawn.place.dir, drawn.place.radius, vp ?? REFERENCE));
     focusOn = p.id;
+  }
+
+  /** Where every planet is drawn now (mid-glide, part of the way). */
+  function placesNow(): Map<string, PlanetPlace> {
+    return placesOf(drawnModel() ?? { planets: [], stars: [], factories: [] });
+  }
+
+  /** The newest model's layout goes on screen; the planets glide there from where they are, or cut under reduced motion. */
+  function apply(nowMs: number): void {
+    if (newest === null) return;
+    // While a layout waits, the model on screen is already the newest content at the places on screen: with no glide
+    // under way it is what the glide starts from, and the renderer has it already.
+    const onScreen = waiting && glide === null ? model : null;
+    const from = layout === null ? null : placesNow();
+    layout = placesOf(newest);
+    model = newest;
+    waiting = false;
+    appliedMs = nowMs;
+    glide = null;
+    if (from === null || reduced) return;
+    const fromModel = onScreen ?? seatModel(newest, from);
+    if (fromModel !== newest) glide = { places: from, model: fromModel, startMs: nowMs, k: 0, drawn: null };
+  }
+
+  /** A waiting layout may go on screen: the beat has passed since the last, the pointer is up and no planet is selected. */
+  const mayApply = (nowMs: number): boolean => nowMs - appliedMs >= beatMs && press === null && selection.planet === null;
+
+  /** Keeps what is selected while it is still there in the model on screen (Review Focus 3). */
+  function keepSelection(): void {
+    const s = selection;
+    const company = s.planet ?? s.star;
+    if (company !== null) {
+      const planet = planetOf(company);
+      const star = starOf(company);
+      if (planet !== undefined) {
+        const coin = s.coin !== null && isCoinOf(planet, s.coin) ? s.coin : null;
+        selection = { planet: planet.id, coin, star: null, hover: null };
+        if (focusOn === planet.id) focus(planet);
+      } else if (star !== undefined) {
+        // The company is still there, now as a star: it stays selected, and its coin goes.
+        selection = { planet: null, coin: null, star: star.id, hover: null };
+      } else {
+        selection = NOTHING;
+        stepBack();
+      }
+    } else if (s.hover !== null) {
+      selection = NOTHING;
+    }
+    if (focusOn !== null && planetOf(focusOn) === undefined) focusOn = null;
   }
 
   function stepBack(): void {
@@ -89,30 +185,79 @@ export function createController(o: { reducedMotion: boolean }) {
       return { camera: { ...camera }, target: { ...target }, selection, dragging };
     },
 
-    /** The model and the size the sky has now. Keeps what is selected while it is still there (Review Focus 3). */
-    setModel(m: SkyModel, size: Viewport): void {
-      model = m;
-      if (finite(size.w, size.h, size.scale) && size.w > 0 && size.h > 0 && size.scale > 0) vp = size;
-      const s = selection;
-      const company = s.planet ?? s.star;
-      if (company !== null) {
-        const planet = planetOf(company);
-        const star = starOf(company);
-        if (planet !== undefined) {
-          const coin = s.coin !== null && isCoinOf(planet, s.coin) ? s.coin : null;
-          selection = { planet: planet.id, coin, star: null, hover: null };
-          if (focusOn === planet.id) focus(planet);
-        } else if (star !== undefined) {
-          // The company is still there, now as a star: it stays selected, and its coin goes.
-          selection = { planet: null, coin: null, star: star.id, hover: null };
-        } else {
-          selection = NOTHING;
-          stepBack();
-        }
-      } else if (s.hover !== null) {
-        selection = NOTHING;
+    /** The size the sky has now; a focus the viewer has not moved away from is re-aimed for it. */
+    setSize(size: Viewport): void {
+      if (!(finite(size.w, size.h, size.scale) && size.w > 0 && size.h > 0 && size.scale > 0)) return;
+      vp = size;
+      const p = focusOn === null ? undefined : planetOf(focusOn);
+      if (p !== undefined) focus(p);
+    },
+
+    /**
+     * A new model from the data. Its content (belts, moons, labels, the surge, stars) is on screen at once; its
+     * layout (planets' places and sizes) only when allowed: the first model's at once, a later one's when the beat
+     * has passed since the last was applied, the pointer is up and no planet is selected. Until then it waits, and
+     * whatever is offered meanwhile replaces it: the layout applied is always the newest. A model whose layout is the
+     * one on screen is not held. Keeps what is selected while it is still there (Review Focus 3).
+     */
+    offerModel(m: SkyModel, nowMs: number): 'applied' | 'held' {
+      newest = m;
+      // A glide under way goes on, with the newest content.
+      if (glide !== null) glide = { ...glide, model: seatModel(m, glide.places), drawn: null };
+      let result: 'applied' | 'held' = 'applied';
+      if (layout === null || layout.size === 0 || samePlaces(layout, m)) {
+        if (layout === null || layout.size === 0) appliedMs = nowMs;
+        layout = placesOf(m);
+        model = m;
+        waiting = false;
+      } else {
+        model = seatModel(m, layout);
+        waiting = true;
+        if (mayApply(nowMs)) apply(nowMs);
+        else result = 'held';
       }
-      if (focusOn !== null && planetOf(focusOn) === undefined) focusOn = null;
+      keepSelection();
+      return result;
+    },
+
+    /**
+     * Lets the wall clock reach `nowMs`: a glide moves on (and ends), and a waiting layout goes on screen if it may.
+     * A focused planet that is gliding is followed.
+     */
+    update(nowMs: number): void {
+      if (!Number.isFinite(nowMs)) return;
+      if (glide !== null) {
+        const t = (nowMs - glide.startMs) / (SCENE.rerankGlideSec * 1000);
+        if (t >= 1 || reduced) glide = null;
+        else glide.k = easeInOut(t);
+      }
+      if (waiting && mayApply(nowMs)) apply(nowMs);
+      const p = focusOn === null ? undefined : planetOf(focusOn);
+      if (p !== undefined && glide !== null) focus(p);
+    },
+
+    /** The model on screen: the newest content at the places of the layout applied. Null before any model. */
+    shown(): SkyModel | null {
+      return model;
+    },
+
+    /** The glide under way: from the newest content at the old places, to the model on screen, `k` of the way. */
+    glide(): { from: SkyModel; to: SkyModel; k: number } | null {
+      return glide === null || model === null ? null : { from: glide.model, to: model, k: glide.k };
+    },
+
+    /** What is drawn now, for picking and the tooltip: the model on screen, or mid-glide its planets on their way. */
+    drawn(): SkyModel | null {
+      return drawnModel();
+    },
+
+    /** Mid-glide, where a planet's dot is on the compass now; null when it is not gliding (or not there). */
+    azNow(id: string): number | null {
+      if (glide === null || layout === null) return null;
+      const from = glide.places.get(id);
+      const to = layout.get(id);
+      if (from === undefined || to === undefined) return null;
+      return blendInto(scratch, from, to, glide.k).az;
     },
 
     select,
@@ -196,9 +341,10 @@ export function createController(o: { reducedMotion: boolean }) {
       camera = there ? { ...target } : next;
     },
 
-    /** Follows the reduced motion setting: from now on camera moves cut. */
+    /** Follows the reduced motion setting: from now on camera moves and glides cut. */
     setReducedMotion(on: boolean): void {
       reduced = on;
+      if (on) glide = null;
     },
   };
 }

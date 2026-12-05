@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Compass, dotRadius, halfViewDeg, type CompassPlanet, type FollowCamera } from '../../src/shell/Compass.js';
+import { SCENE } from '../../src/scene/legend.js';
+import { Compass, dotRadius, halfViewDeg, type AzNow, type CompassPing, type CompassPlanet, type FollowCamera } from '../../src/shell/Compass.js';
 import type { Camera, Viewport } from '../../src/scene/types.js';
 
 afterEach(cleanup);
@@ -12,18 +16,18 @@ const PLANETS: CompassPlanet[] = [
 ];
 
 /** A strip whose camera the test moves: `move` calls what the strip asked to be told, as the sky's frames do. */
-function setup(o: { selected?: string | null } = {}) {
+function setup(o: { selected?: string | null; pings?: CompassPing[] } = {}) {
   const turnTo = vi.fn<(az: number) => void>();
-  let told: ((c: Camera, vp: Viewport | null) => void) | null = null;
+  let told: ((c: Camera, vp: Viewport | null, azNow?: AzNow | null) => void) | null = null;
   const follow: FollowCamera = (fn) => {
     told = fn;
     return () => {
       told = null;
     };
   };
-  const view = render(<Compass planets={PLANETS} selected={o.selected ?? null} turnTo={turnTo} follow={follow} />);
+  const view = render(<Compass planets={PLANETS} selected={o.selected ?? null} turnTo={turnTo} follow={follow} pings={o.pings ?? []} />);
   const strip = screen.getByRole('group', { name: /^Compass/ });
-  const move = (c: Camera, vp: Viewport | null): void => act(() => told?.(c, vp));
+  const move = (c: Camera, vp: Viewport | null, azNow: AzNow | null = null): void => act(() => told?.(c, vp, azNow));
   return { turnTo, strip, move, view, isFollowing: () => told !== null };
 }
 
@@ -116,5 +120,36 @@ describe('the compass strip', () => {
 
     view.unmount();
     expect(isFollowing()).toBe(false);
+  });
+
+  it('sends a gold ring out from the dot of each launch\'s planet, and none for a planet it does not have', () => {
+    const { strip } = setup({ pings: [{ key: 1, id: 'tesla' }, { key: 2, id: 'tesla' }, { key: 3, id: 'apple' }, { key: 4, id: 'gone' }] });
+    const rings = [...strip.querySelectorAll('.compass-ping')];
+    expect(rings).toHaveLength(3);
+    expect(Number(rings[0]!.getAttribute('cx'))).toBeCloseTo(600 + (12.5 / 360) * 1200);
+    expect(Number(rings[0]!.getAttribute('r'))).toBeGreaterThan(dotRadius(20));
+    expect(rings[0]!.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('grows and fades a launch ring over the landing ring\'s time, and holds it still under reduced motion', () => {
+    const sheet = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'shell', 'shell.css'), 'utf8');
+    const rule = /\.compass-ping \{[^}]*animation: compass-ping ([\d.]+)s/.exec(sheet);
+    expect(Number(rule?.[1])).toBe(SCENE.traceFadeSec);
+    const reduced = sheet.slice(sheet.indexOf('@media (prefers-reduced-motion: reduce)'));
+    expect(reduced).toMatch(/\.compass-ping \{\s*animation: none;/);
+  });
+
+  it('moves gliding planets\' dots to where they are now, and puts them back when the glide is over', () => {
+    const { strip, move } = setup({ selected: 'tesla' });
+    const vp: Viewport = { w: 1600, h: 900, scale: 1 };
+    const group = (name: string): Element => within(strip).getByRole('listitem', { name }).parentElement!;
+    // Tesla is a quarter of the way round from where its props put it; NVDA is not gliding.
+    move({ az: 0, tilt: 0, zoom: 1 }, vp, (id) => (id === 'tesla' ? 12.5 + 90 : null));
+    expect(group('TSLA').getAttribute('transform')).toBe('translate(300.00 0)');
+    expect(group('NVDA').getAttribute('transform')).toBeNull();
+    // The selected ring and the glow move with their dot: they are in its group.
+    expect(group('TSLA').querySelector('.compass-selected')).not.toBeNull();
+    move({ az: 0, tilt: 0, zoom: 1 }, vp, null);
+    expect(group('TSLA').getAttribute('transform')).toBeNull();
   });
 });

@@ -5,26 +5,30 @@ import { useData, useStore } from '../data/store.js';
 import { count, money } from '../format.js';
 import { useMediaQuery } from '../state/media.js';
 import { useView } from '../state/useView.js';
-import { Compass, type CompassPlanet, type FollowCamera } from '../shell/Compass.js';
+import { Compass, type CompassPing, type CompassPlanet, type FollowCamera } from '../shell/Compass.js';
 import { issuerColour, orderIssuers, otherIssuerOrder } from '../table/issuers.js';
 import { createController, type Controller, type ControllerKey } from './controller.js';
+import { createArrivalWatcher } from './events.js';
+import { SCENE } from './legend.js';
 import { pick } from './pick.js';
+import { BURST, BURST_EVERY_SEC, GLIDE_BEAT_SEC, hottestOf, REPLAY_EVERY_SEC, replayCompanies, replayLabel, replayMode, replayOrder, retime, TURN_EVERY_SEC } from './replay.js';
 import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
 import { repeatBodies, STRESS_LABEL, stressTarget } from './stress.js';
-import type { BeltPieces, Camera, Hit, RendererFactory, Selection, SkyModel, SkyRenderer, Viewport } from './types.js';
+import type { BeltPieces, Camera, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyRenderer, Viewport } from './types.js';
 import '../cards/cards.css';
 import './scene.css';
 
 /** Never more device pixels per css pixel than this: a sharper canvas costs more than it shows. */
 const MAX_DPR = 2;
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-/** What the controller is told while the sky has no size: it keeps the size it had. */
-const NO_SIZE: Viewport = { w: 0, h: 0, scale: 0 };
 /** A belt with nothing in it, for looking past a belt whose pieces cannot be picked yet. */
 const NO_PIECES: BeltPieces = { mints: [], t: new Float32Array(0), phase: new Float32Array(0), size: new Float32Array(0), alpha: new Float32Array(0), kind: new Uint8Array(0), glow: new Uint8Array(0) };
 const KEYS: ReadonlySet<string> = new Set<ControllerKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+
+/** The wall clock the re-rank beat and the glide run on, in ms. */
+const wallMs = (): number => performance.now();
 
 const pixelRatio = (): number => {
   const dpr = window.devicePixelRatio;
@@ -68,19 +72,29 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const { moons, meta } = data;
   const store = useStore();
   const { view, set } = useView();
-  // Dev only: `?stress=N` repeats the belt bodies until N exist (a production build drops this and the label).
+  // Dev only: `?stress=N` repeats the belt bodies until N exist, and `?replaySample=` replays the sample's launches
+  // (a production build drops both and their labels).
   const [stress] = useState(() => (import.meta.env.DEV ? stressTarget(window.location.search) : null));
-  const companies = useMemo(() => (import.meta.env.DEV && stress !== null ? repeatBodies(data.companies, stress) : data.companies), [data.companies, stress]);
+  const [replay] = useState(() => (import.meta.env.DEV ? replayMode(window.location.search) : null));
+  const [turns, setTurns] = useState(0);
+  const companies = useMemo(() => {
+    if (import.meta.env.DEV && stress !== null) return repeatBodies(data.companies, stress);
+    if (import.meta.env.DEV && replay !== null) return replayCompanies(data.companies, hottestOf(data.companies), turns);
+    return data.companies;
+  }, [data.companies, stress, replay, turns]);
   // The data's own time, so the same files give the same picture; read only when the arrays change.
   const generatedAt = meta?.generatedAt ?? null;
   const at = useRef(generatedAt);
   at.current = generatedAt;
   const model = useMemo(() => buildSky({ companies, moons, nowSec: at.current ?? Math.floor(Date.now() / 1000) }), [companies, moons]);
   const others = useMemo(() => otherIssuerOrder(companies), [companies]);
-  // The compass's dots: each planet in its first issuer's colour, named by its ticker.
+  // The model on screen: the newest content at the places of the layout last applied (the re-rank beat).
+  const [shown, setShown] = useState<SkyModel | null>(null);
+  const onScreen = shown ?? model;
+  // The compass's dots: each planet in its first issuer's colour, named by its ticker, where it is on screen.
   const dots = useMemo((): CompassPlanet[] => {
     const byId = new Map(companies.map((c) => [c.id, c]));
-    return model.planets.map((pl) => {
+    return onScreen.planets.map((pl) => {
       const first = orderIssuers(byId.get(pl.id)?.issuers ?? [], others)[0];
       return {
         id: pl.id,
@@ -91,29 +105,38 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         label: planetLabel(pl.ticker, pl.name) || sceneLabel(pl.id),
       };
     });
-  }, [model, companies, others]);
+  }, [onScreen, companies, others]);
+  // The launches whose rings are showing on the compass.
+  const [pings, setPings] = useState<CompassPing[]>([]);
   // Whom each frame tells where the camera is: the compass's brackets, moved without React.
-  const followers = useRef(new Set<(camera: Camera, vp: Viewport | null) => void>());
+  const followers = useRef(new Set<Parameters<FollowCamera>[0]>());
   const lostRef = useRef(p.onContextLost);
   lostRef.current = p.onContextLost;
 
   // Followed while the page is open: a change of the setting makes a renderer for the new one.
   const still = useMediaQuery(REDUCED_MOTION, false);
   const made = useRef<Controller | null>(null);
-  made.current ??= createController({ reducedMotion: still });
+  made.current ??= createController({ reducedMotion: still, rerankEverySec: import.meta.env.DEV && replay === 'glide' ? GLIDE_BEAT_SEC : undefined });
   const controller = made.current;
 
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<{
     renderer: SkyRenderer | null;
     vp: Viewport | null;
+    /** The newest model from the data. */
     model: SkyModel;
+    /** The model the renderer has (mid-glide, the one it is gliding from). */
+    drawn: SkyModel | null;
+    /** The model on screen last told to React, for the compass. */
+    reported: SkyModel | null;
     /** The scene time of the last frame drawn: picking looks where that frame drew. */
     time: number;
+    /** The event clock: seconds of frames drawn, running on under reduced motion (flights and rings use it). */
+    clock: number;
     /** The selection the renderer has; a new one is handed over at the next frame. */
     shown: Selection | null;
     push(): void;
-  }>({ renderer: null, vp: null, model, time: 0, shown: null, push: () => {} });
+  }>({ renderer: null, vp: null, model, drawn: null, reported: null, time: 0, clock: 0, shown: null, push: () => {} });
   // The URL selection the sky last applied or wrote, and whether its company was missing from the model then.
   // `stale` is the selection the URL held before a clear the sky wrote itself: a render that still shows it is not
   // a selection from elsewhere, and must not turn the camera.
@@ -139,9 +162,11 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     let lastMs: number | null = null;
 
     const drawing = (): boolean => !gone && !lost && state.renderer !== null && state.vp !== null && !document.hidden;
+    const azNow = (id: string): number | null => controller.azNow(id);
     const tell = (): void => {
       const camera = controller.state().camera;
-      for (const fn of followers.current) fn(camera, state.vp);
+      const gliding = controller.glide() === null ? null : azNow;
+      for (const fn of followers.current) fn(camera, state.vp, gliding);
     };
     /** The sky can draw no more: nothing more is drawn here, and the page is told once. */
     const loseSky = (): void => {
@@ -151,7 +176,22 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       lostRef.current?.();
     };
     state.push = () => {
+      const shownNow = controller.shown();
+      if (shownNow !== state.reported) {
+        state.reported = shownNow;
+        if (!gone) setShown(shownNow);
+      }
       if (state.renderer === null) return;
+      // Mid-glide the renderer draws the newest content at the old places, moved part of the way; otherwise the
+      // model on screen. A glide's end hands it the model it was going to.
+      const glide = controller.glide();
+      if (glide !== null) {
+        state.renderer.setLayoutBlend(glide.from, glide.to, glide.k);
+        state.drawn = glide.from;
+      } else if (shownNow !== null && shownNow !== state.drawn) {
+        state.renderer.setModel(shownNow);
+        state.drawn = shownNow;
+      }
       const s = controller.state();
       state.renderer.setCamera(s.camera);
       if (s.selection !== state.shown) {
@@ -165,11 +205,13 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       // A long gap (a throttled tab, a breakpoint) moves the scene by one frame's worth, not by the gap.
       const dt = lastMs === null ? 0 : Math.min(0.1, Math.max(0, (ms - lastMs) / 1000));
       if (!still) sceneSec += dt;
+      state.clock += dt;
       lastMs = ms;
       state.time = sceneSec;
       controller.tick(dt);
+      controller.update(wallMs());
       state.push();
-      state.renderer!.frame(sceneSec);
+      state.renderer!.frame(sceneSec, state.clock);
       tell();
       request = requestAnimationFrame(frame);
     };
@@ -191,7 +233,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       state.vp = viewportOf(w, h);
       if (state.vp === null) tell();
       if (state.vp !== null) {
-        controller.setModel(state.model, state.vp);
+        controller.setSize(state.vp);
         if (state.renderer !== null) {
           state.renderer.resize(state.vp, pixelRatio());
           state.push();
@@ -212,7 +254,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         return;
       }
       state.shown = null;
-      state.renderer.setModel(state.model);
+      state.drawn = null;
       if (state.vp !== null) state.renderer.resize(state.vp, pixelRatio());
       state.push();
       sync();
@@ -243,20 +285,19 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       state.renderer = null;
       state.vp = null;
       state.shown = null;
+      state.drawn = null;
       state.push = () => {};
     };
   }, [createRenderer, still, controller]);
 
-  // A new model reaches the renderer and the controller. What the controller had to let go of (a company gone from
-  // the data, a coin no longer the planet's) leaves the URL too, replacing the entry: the data moved, not the visitor.
+  // A new model is offered to the controller, which shows its content at once and its layout on the beat, and the
+  // renderer draws what the controller shows. What the controller had to let go of (a company gone from the data, a
+  // coin no longer the planet's) leaves the URL too, replacing the entry: the data moved, not the visitor.
   useEffect(() => {
     const state = live.current;
-    if (state.model !== model) {
-      state.model = model;
-      state.renderer?.setModel(model);
-    }
+    state.model = model;
     const before = controller.state().selection;
-    controller.setModel(model, state.vp ?? NO_SIZE);
+    controller.offerModel(model, wallMs());
     const after = controller.state().selection;
     state.push();
     const v = latestView.current;
@@ -308,6 +349,82 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     };
   }, [selectedPlanet, planetHash, store]);
 
+  // Things that happen (visual direction 5.8, 7.5): each arrival the watcher has not seen, for a planet on screen, is
+  // played by the renderer; each launch also rings on the compass, flight or not. An event for a company the sky
+  // does not have as a planet is dropped.
+  const pingTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const pingKey = useRef(0);
+  const showEvents = useCallback(
+    (events: ReadonlyArray<SceneEvent>): void => {
+      const onSky = controller.shown();
+      if (events.length === 0 || onSky === null) return;
+      const planets = new Set(onSky.planets.map((p) => p.id));
+      const state = live.current;
+      const fresh: CompassPing[] = [];
+      for (const e of events) {
+        if (!planets.has(e.companyId)) continue;
+        state.renderer?.play(e, state.clock);
+        if (e.kind === 'launch') fresh.push({ key: (pingKey.current += 1), id: e.companyId });
+      }
+      if (fresh.length === 0) return;
+      setPings((now) => [...now, ...fresh]);
+      const timer = setTimeout(() => {
+        pingTimers.current.delete(timer);
+        setPings((now) => now.filter((x) => !fresh.includes(x)));
+      }, SCENE.traceFadeSec * 1000);
+      pingTimers.current.add(timer);
+    },
+    [controller],
+  );
+  useEffect(() => {
+    const timers = pingTimers.current;
+    return () => {
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
+
+  // The arrivals list, watched from the first one loaded (which is what came before: nothing is replayed), against the
+  // data's own time.
+  const watcher = useRef<ReturnType<typeof createArrivalWatcher> | null>(null);
+  const arrivalsLoaded = data.publishedAt.arrivals !== null;
+  const { arrivals } = data;
+  useEffect(() => {
+    if (import.meta.env.DEV && replay !== null) return;
+    const nowSec = at.current;
+    if (!arrivalsLoaded || nowSec === null) return;
+    watcher.current ??= createArrivalWatcher();
+    showEvents(watcher.current(arrivals, nowSec));
+  }, [arrivals, arrivalsLoaded, showEvents, replay]);
+
+  // Dev only: the sample's own launches replayed, re-timed to the moment they are replayed; the ranks turned in `glide`.
+  const arrivalsRef = useRef(arrivals);
+  arrivalsRef.current = arrivals;
+  useEffect(() => {
+    if (!import.meta.env.DEV || replay === null || !arrivalsLoaded || at.current === null) return;
+    const start = at.current;
+    const began = Date.now();
+    const base = arrivalsRef.current;
+    const order = replayOrder(base);
+    if (order.length === 0) return;
+    const watch = createArrivalWatcher();
+    watch(base, start);
+    let list = [...base];
+    let next = 0;
+    const play = (): void => {
+      const nowSec = start + Math.floor((Date.now() - began) / 1000);
+      const batch = replay === 'burst' ? order.slice(0, BURST) : [order[next++ % order.length]!];
+      list = [...batch.map((e) => retime(e, nowSec)), ...list].slice(0, base.length + BURST);
+      showEvents(watch(list, nowSec));
+    };
+    const timer = setInterval(play, (replay === 'burst' ? BURST_EVERY_SEC : REPLAY_EVERY_SEC) * 1000);
+    const turner = replay === 'glide' ? setInterval(() => setTurns((n) => n + 1), TURN_EVERY_SEC * 1000) : null;
+    return () => {
+      clearInterval(timer);
+      if (turner !== null) clearInterval(turner);
+    };
+  }, [replay, arrivalsLoaded, showEvents]);
+
   const follow = useCallback<FollowCamera>(
     (fn) => {
       followers.current.add(fn);
@@ -332,9 +449,11 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     const state = live.current;
     if (state.vp === null) return null;
     const s = controller.state();
-    const hit = pick(state.model, s.camera, state.vp, x, y, s.selection.planet, state.time);
+    // What is drawn: the held places, or mid-glide the planets on their way.
+    const drawn = controller.drawn() ?? state.model;
+    const hit = pick(drawn, s.camera, state.vp, x, y, s.selection.planet, state.time);
     if (hit?.kind !== 'body' || rows.current?.id === hit.companyId) return hit;
-    const beltless = { ...state.model, planets: state.model.planets.map((p) => (p.id === hit.companyId ? { ...p, pieces: NO_PIECES } : p)) };
+    const beltless = { ...drawn, planets: drawn.planets.map((p) => (p.id === hit.companyId ? { ...p, pieces: NO_PIECES } : p)) };
     return pick(beltless, s.camera, state.vp, x, y, s.selection.planet, state.time);
   };
 
@@ -357,7 +476,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         sub: c.priceUsd === null ? 'no market data' : money(c.priceUsd),
       };
     }
-    const planet = state.model.planets.find((x) => x.id === (hit.kind === 'planet' ? hit.id : hit.companyId));
+    const planet = (controller.drawn() ?? state.model).planets.find((x) => x.id === (hit.kind === 'planet' ? hit.id : hit.companyId));
     if (planet === undefined) return null;
     if (hit.kind === 'planet') return { ...base, title: planetLabel(planet.ticker, planet.name), sub: plural(planet.bodies, 'body', 'bodies') };
     if (hit.kind === 'moon') return { ...base, title: coinName(planet.moons.find((m) => m.mint === hit.mint)?.name ?? null, hit.mint) };
@@ -489,7 +608,14 @@ export function SkyView(p: SkyViewProps): JSX.Element {
           {tip.sub !== null && <span className="sky-tip-sub">{tip.sub}</span>}
         </div>
       )}
-      <Compass planets={dots} selected={view.company} turnTo={turnTo} follow={follow} note={import.meta.env.DEV && stress !== null ? STRESS_LABEL : null} />
+      <Compass
+        planets={dots}
+        selected={view.company}
+        turnTo={turnTo}
+        follow={follow}
+        pings={pings}
+        note={import.meta.env.DEV && stress !== null ? STRESS_LABEL : import.meta.env.DEV && replay !== null ? replayLabel(replay) : null}
+      />
     </div>
   );
 }
