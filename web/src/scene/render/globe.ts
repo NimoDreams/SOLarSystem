@@ -1,6 +1,7 @@
 // A planet's engraved globe (visual direction 5.2), drawn once with the 2D canvas into an image that the scene
 // shows as one quad: issuer discs and rings, body, latitude lines, band lines, the hatched crescent, the outline.
 import { ink, PALETTE, withAlpha } from '../palette.js';
+import { outerRingRadius } from '../sky/rings.js';
 import type { SkyPlanet } from '../types.js';
 
 const BODY_ALPHA = 0.82;
@@ -37,9 +38,7 @@ export interface GlobeLook {
 
 /** From the planet's centre to the edge of its image, in reference px: the outermost ring's outer edge and a margin. */
 export function globeExtent(p: SkyPlanet): number {
-  let outer = p.place.radius + OUTLINE_WIDTH;
-  for (const ring of p.rings) outer = Math.max(outer, ring.radius + ring.width);
-  return outer + MARGIN;
+  return Math.max(p.place.radius + OUTLINE_WIDTH, outerRingRadius(p)) + MARGIN;
 }
 
 /** The lower, nearer half of a latitude circle at height `y` on a globe of radius `r`. */

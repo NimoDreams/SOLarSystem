@@ -1,5 +1,11 @@
 /* The sky scene: one host holding three stacked canvases (visual direction 5 and 9). Colours come from tokens.css.
    The canvases are made by the renderer; their pixel sizes are set as width and height, never as styles. */
+.sky-view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
 .sky {
   position: absolute;
   inset: 0;
@@ -8,6 +14,62 @@
   /* Dragging the sky (plan 4, task 4) must never select text or scroll the page. */
   user-select: none;
   touch-action: none;
+  cursor: grab;
+}
+
+.sky:active {
+  cursor: grabbing;
+}
+
+/* The arrow keys and Esc act while the sky has the focus: the ring sits inside the edge, where it is never clipped. */
+.sky:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -4px;
+}
+
+/* The hover tooltip: text beside the pointer, on the side with room. Its place is set from the pointer through the
+   style object; it never takes the pointer. */
+.sky-tip {
+  --tip-x: 14px;
+  --tip-y: 14px;
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 260px;
+  padding: 6px 10px;
+  border: 1px solid var(--ink-35);
+  background-color: var(--panel);
+  color: var(--ink);
+  font-size: var(--size-attribution);
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(var(--tip-x), var(--tip-y));
+}
+
+.sky-tip-left {
+  --tip-x: calc(-100% - 14px);
+}
+
+.sky-tip-up {
+  --tip-y: calc(-100% - 14px);
+}
+
+.sky-tip-title {
+  font-family: var(--font-display);
+  letter-spacing: 0.08em;
+}
+
+.sky-tip-issuer {
+  font-style: italic;
+  color: var(--chip);
+}
+
+.sky-tip-sub {
+  font-style: italic;
+  color: var(--ink-70);
 }
 
 /* Only the host takes the pointer: the layers are pictures. */
@@ -24,6 +86,21 @@
 .sky-page {
   position: fixed;
   inset: 0;
+}
+
+/* The selection's panel and card on the dev-only page, over the sky's right side until task 5 places them. */
+.sky-page-panel {
+  position: absolute;
+  top: 36px;
+  right: 36px;
+  bottom: 60px;
+  display: flex;
+  width: 360px;
+  pointer-events: none;
+}
+
+.sky-page-panel > * {
+  pointer-events: auto;
 }
 
 .sky-page-attribution {

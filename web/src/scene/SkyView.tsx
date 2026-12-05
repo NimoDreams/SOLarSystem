@@ -1,85 +1,132 @@
-import { useEffect, useMemo, useRef, type JSX } from 'react';
-import { useData } from '../data/store.js';
-import { count } from '../format.js';
+import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react';
+import { closeOpenDisclosure } from '../cards/disclosure.js';
+import { issuerName } from '../cards/IssuerChip.js';
+import { useData, useStore } from '../data/store.js';
+import { count, money } from '../format.js';
 import { useMediaQuery } from '../state/media.js';
-import { focusTarget } from './sky/camera.js';
+import { useView } from '../state/useView.js';
+import { issuerColour, orderIssuers, otherIssuerOrder } from '../table/issuers.js';
+import { createController, type Controller, type ControllerKey } from './controller.js';
+import { pick } from './pick.js';
+import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
-import type { Camera, RendererFactory, Selection, SkyModel, SkyRenderer, Viewport } from './types.js';
+import type { BeltPieces, Hit, RendererFactory, Selection, SkyModel, SkyRenderer, Viewport } from './types.js';
+import '../cards/cards.css';
 import './scene.css';
 
 /** Never more device pixels per css pixel than this: a sharper canvas costs more than it shows. */
 const MAX_DPR = 2;
-const LANDING: Camera = { az: 0, tilt: 0, zoom: 1 };
-const NOTHING: Selection = { planet: null, coin: null, star: null, hover: null };
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+/** What the controller is told while the sky has no size: it keeps the size it had. */
+const NO_SIZE: Viewport = { w: 0, h: 0, scale: 0 };
+/** A belt with nothing in it, for looking past a belt whose pieces cannot be picked yet. */
+const NO_PIECES: BeltPieces = { mints: [], t: new Float32Array(0), phase: new Float32Array(0), size: new Float32Array(0), alpha: new Float32Array(0), kind: new Uint8Array(0), glow: new Uint8Array(0) };
+const KEYS: ReadonlySet<string> = new Set<ControllerKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
 const pixelRatio = (): number => {
   const dpr = window.devicePixelRatio;
   return Number.isFinite(dpr) && dpr > 0 ? Math.min(MAX_DPR, Math.max(1, dpr)) : 1;
 };
 
-const plural = (n: number, one: string): string => `${count(n)} ${one}${n === 1 ? '' : 's'}`;
+const plural = (n: number, one: string, many = `${one}s`): string => `${count(n)} ${n === 1 ? one : many}`;
 
-/**
- * Where a dev build looks, from the query string: `az`, `tilt`, `zoom`, `hover=<company id>` to draw a planet
- * as under the pointer, or `planet=<company id>` to look at one as if it were selected. The sky cannot be turned by hand until plan 4, task 4, which replaces this.
- */
-function devLook(model: SkyModel, vp: Viewport | null): { camera: Camera; selection: Selection } {
-  if (!import.meta.env.DEV) return { camera: LANDING, selection: NOTHING };
-  const q = new URLSearchParams(window.location.search);
-  const num = (key: string, fallback: number): number => {
-    const v = Number(q.get(key) ?? '');
-    return q.get(key) !== null && Number.isFinite(v) ? v : fallback;
-  };
-  const camera: Camera = { az: num('az', 0), tilt: Math.max(-30, Math.min(30, num('tilt', 0))), zoom: Math.max(1, num('zoom', 1)) };
-  const planet = model.planets.find((p) => p.id === q.get('planet'));
-  const hovered = model.planets.find((p) => p.id === q.get('hover'));
-  if (planet === undefined) return { camera, selection: hovered === undefined ? NOTHING : { ...NOTHING, hover: { kind: 'planet', id: hovered.id } } };
-  const focused = vp === null ? { ...camera, az: planet.place.dir.az } : focusTarget(planet.place.dir, planet.place.radius, vp);
-  return { camera: focused, selection: { ...NOTHING, planet: planet.id } };
+/** A company and coin as one string, to tell one URL selection from another. */
+const keyOf = (company: string | null, coin: string | null): string => JSON.stringify([company, coin]);
+
+/** The tooltip: text only, next to the pointer, on the side of it with room. */
+interface Tip {
+  x: number;
+  y: number;
+  left: boolean;
+  up: boolean;
+  title: string;
+  sub: string | null;
+  issuers: Array<{ id: string; name: string; colourClass: string }>;
 }
 
 /** The renderer of this build, fetched when a sky is first shown: three.js is in its chunk and nowhere else. */
 const loadRenderer = (): Promise<RendererFactory> => import('./render/renderer.js').then((m) => m.createRenderer);
 
 /**
- * The sky: a host element the renderer draws into. It hands the renderer the model built from the data, the camera,
- * the selection and the host's size, and runs the frame loop, which rests while the page is hidden or the host has
- * no size. The picture is described by its label; the tables hold everything in it as text.
+ * The sky: a host element the renderer draws into, which the visitor turns by dragging or with the arrow keys and
+ * picks from by clicking. A selection is the URL's `company` and `coin`, as the tables use them: the sky writes them
+ * when something is clicked and turns to whatever they name when they change from elsewhere. The picture is
+ * described by its label; the tables hold everything in it as text.
  */
 export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
-  const { companies, moons, meta } = useData();
+  const data = useData();
+  const { companies, moons, meta } = data;
+  const store = useStore();
+  const { view, set } = useView();
   // The data's own time, so the same files give the same picture; read only when the arrays change.
   const generatedAt = meta?.generatedAt ?? null;
   const at = useRef(generatedAt);
   at.current = generatedAt;
   const model = useMemo(() => buildSky({ companies, moons, nowSec: at.current ?? Math.floor(Date.now() / 1000) }), [companies, moons]);
+  const others = useMemo(() => otherIssuerOrder(companies), [companies]);
 
-  const host = useRef<HTMLDivElement>(null);
-  const live = useRef<{ renderer: SkyRenderer | null; vp: Viewport | null; model: SkyModel; look(): void }>({ renderer: null, vp: null, model, look: () => {} });
-  const { createRenderer } = p;
   // Followed while the page is open: a change of the setting makes a renderer for the new one.
   const still = useMediaQuery(REDUCED_MOTION, false);
+  const made = useRef<Controller | null>(null);
+  made.current ??= createController({ reducedMotion: still });
+  const controller = made.current;
+
+  const host = useRef<HTMLDivElement>(null);
+  const live = useRef<{
+    renderer: SkyRenderer | null;
+    vp: Viewport | null;
+    model: SkyModel;
+    /** The scene time of the last frame drawn: picking looks where that frame drew. */
+    time: number;
+    /** The selection the renderer has; a new one is handed over at the next frame. */
+    shown: Selection | null;
+    push(): void;
+  }>({ renderer: null, vp: null, model, time: 0, shown: null, push: () => {} });
+  // The URL selection the sky last applied or wrote, and whether its company was missing from the model then.
+  // `stale` is the selection the URL held before a clear the sky wrote itself: a render that still shows it is not
+  // a selection from elsewhere, and must not turn the camera.
+  const applied = useRef<{ key: string; pending: boolean; model: SkyModel | null; stale: string | null }>({ key: '', pending: false, model: null, stale: null });
+  // The selected planet's memecoin names from its planet file, once loaded: belt pieces are picked and named only then.
+  const rows = useRef<{ id: string; names: Map<string, string | null> } | null>(null);
+  const latestView = useRef(view);
+  latestView.current = view;
+  const { createRenderer } = p;
+  const [tip, setTip] = useState<Tip | null>(null);
 
   useEffect(() => {
     const el = host.current;
     if (el === null) return;
     const state = live.current;
+    controller.setReducedMotion(still);
     let gone = false;
     let lost = false;
     let request = 0;
     // The scene's clock: seconds of frames drawn. It stands still while nothing is drawn, and under reduced motion.
     let sceneSec = 0;
+    state.time = 0;
     let lastMs: number | null = null;
 
     const drawing = (): boolean => !gone && !lost && state.renderer !== null && state.vp !== null && !document.hidden;
+    state.push = () => {
+      if (state.renderer === null) return;
+      const s = controller.state();
+      state.renderer.setCamera(s.camera);
+      if (s.selection !== state.shown) {
+        state.renderer.setSelection(s.selection);
+        state.shown = s.selection;
+      }
+    };
     const frame = (ms: number): void => {
       request = 0;
       if (!drawing()) return;
       // A long gap (a throttled tab, a breakpoint) moves the scene by one frame's worth, not by the gap.
-      if (lastMs !== null && !still) sceneSec += Math.min(0.1, Math.max(0, (ms - lastMs) / 1000));
+      const dt = lastMs === null ? 0 : Math.min(0.1, Math.max(0, (ms - lastMs) / 1000));
+      if (!still) sceneSec += dt;
       lastMs = ms;
+      state.time = sceneSec;
+      controller.tick(dt);
+      state.push();
       state.renderer!.frame(sceneSec);
       request = requestAnimationFrame(frame);
     };
@@ -96,18 +143,15 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
       }
     };
 
-    state.look = () => {
-      if (state.renderer === null) return;
-      const look = devLook(state.model, state.vp);
-      state.renderer.setCamera(look.camera);
-      state.renderer.setSelection(look.selection);
-    };
     const size = (w: number, h: number): void => {
       if (gone) return;
       state.vp = viewportOf(w, h);
-      if (state.vp !== null && state.renderer !== null) {
-        state.renderer.resize(state.vp, pixelRatio());
-        state.look();
+      if (state.vp !== null) {
+        controller.setModel(state.model, state.vp);
+        if (state.renderer !== null) {
+          state.renderer.resize(state.vp, pixelRatio());
+          state.push();
+        }
       }
       sync();
     };
@@ -126,9 +170,10 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
         lost = true;
         return;
       }
+      state.shown = null;
       state.renderer.setModel(state.model);
       if (state.vp !== null) state.renderer.resize(state.vp, pixelRatio());
-      state.look();
+      state.push();
       sync();
     };
 
@@ -156,19 +201,241 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
       state.renderer?.dispose();
       state.renderer = null;
       state.vp = null;
-      state.look = () => {};
+      state.shown = null;
+      state.push = () => {};
     };
-  }, [createRenderer, still]);
+  }, [createRenderer, still, controller]);
 
-  // A new model reaches a renderer that already exists; one made later takes the current model itself.
+  // A new model reaches the renderer and the controller. What the controller had to let go of (a company gone from
+  // the data, a coin no longer the planet's) leaves the URL too, replacing the entry: the data moved, not the visitor.
   useEffect(() => {
     const state = live.current;
-    if (state.model === model) return;
-    state.model = model;
-    state.renderer?.setModel(model);
-    state.look();
-  }, [model]);
+    if (state.model !== model) {
+      state.model = model;
+      state.renderer?.setModel(model);
+    }
+    const before = controller.state().selection;
+    controller.setModel(model, state.vp ?? NO_SIZE);
+    const after = controller.state().selection;
+    state.push();
+    const v = latestView.current;
+    const had = before.planet ?? before.star;
+    if (had === null || v.company !== had) return;
+    const stale = keyOf(v.company, v.coin);
+    if ((after.planet ?? after.star) === null) {
+      applied.current = { key: keyOf(null, null), pending: false, model, stale };
+      set({ company: null, coin: null }, { push: false });
+    } else if (before.coin !== null && after.coin === null && v.coin === before.coin) {
+      applied.current = { key: keyOf(v.company, null), pending: false, model, stale };
+      set({ coin: null }, { push: false });
+    }
+  }, [model, controller, set]);
 
-  const label = `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}. The tables hold the same data.`;
-  return <div ref={host} className="sky" role="img" aria-label={label} />;
+  // A selection that arrives in the URL from elsewhere (a table or feed row, a shared link, Back) turns the sky to
+  // it. One the sky wrote itself is already applied. A company the data does not have yet is tried again with the
+  // next model; before any data, nothing is tried.
+  useEffect(() => {
+    if (model.planets.length === 0 && model.stars.length === 0) return;
+    const key = keyOf(view.company, view.coin);
+    const last = applied.current;
+    if (last.key === key) {
+      // The URL now holds what the sky wrote: the selection it replaced is history like any other.
+      last.stale = null;
+      if (!(last.pending && last.model !== model)) return;
+    } else if (key === last.stale) return;
+    controller.select({ company: view.company, coin: view.coin }, { turn: true });
+    const s = controller.state().selection;
+    applied.current = { key, pending: view.company !== null && (s.planet ?? s.star) !== view.company, model, stale: null };
+    live.current.push();
+  }, [view.company, view.coin, model, controller]);
+
+  // The selected planet's names, from the store's planet file. Until they arrive its pieces are not pickable.
+  const selectedPlanet = view.company !== null && model.planets.some((x) => x.id === view.company) ? view.company : null;
+  const planetHash = selectedPlanet !== null && meta !== null && Object.hasOwn(meta.files.planets, selectedPlanet) ? meta.files.planets[selectedPlanet]! : null;
+  useEffect(() => {
+    if (rows.current?.id !== selectedPlanet) rows.current = null;
+    if (selectedPlanet === null) return;
+    let current = true;
+    store.loadPlanet(selectedPlanet).then(
+      (loaded) => {
+        if (current && loaded !== null) rows.current = { id: selectedPlanet, names: new Map(loaded.file.memecoins.map((r) => [r.mint, r.name])) };
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [selectedPlanet, planetHash, store]);
+
+  /** The point in the host's own css px. */
+  const local = (e: PointerEvent): { x: number; y: number } => {
+    const box = host.current?.getBoundingClientRect();
+    return { x: e.clientX - (box?.left ?? 0), y: e.clientY - (box?.top ?? 0) };
+  };
+
+  /**
+   * What is under a point, as far as the sky can act on it. A belt piece counts only once its planet's names are in;
+   * until then the point is looked at as if the planet had no belt, so what lies under the piece is found instead.
+   */
+  const hitAt = (x: number, y: number): Hit | null => {
+    const state = live.current;
+    if (state.vp === null) return null;
+    const s = controller.state();
+    const hit = pick(state.model, s.camera, state.vp, x, y, s.selection.planet, state.time);
+    if (hit?.kind !== 'body' || rows.current?.id === hit.companyId) return hit;
+    const beltless = { ...state.model, planets: state.model.planets.map((p) => (p.id === hit.companyId ? { ...p, pieces: NO_PIECES } : p)) };
+    return pick(beltless, s.camera, state.vp, x, y, s.selection.planet, state.time);
+  };
+
+  const tipFor = (hit: Hit, x: number, y: number): Tip | null => {
+    const state = live.current;
+    const vp = state.vp;
+    if (vp === null) return null;
+    const base = { x, y, left: x > vp.w / 2, up: y > vp.h / 2, sub: null, issuers: [] };
+    if (hit.kind === 'star') {
+      const c = companies.find((x) => x.id === hit.id);
+      if (c === undefined) return null;
+      return {
+        ...base,
+        title: planetLabel(c.symbol, c.name),
+        issuers: orderIssuers(c.issuers, others).map((i) => ({
+          id: i.id,
+          name: sceneLabel(issuerName(i)),
+          colourClass: `chip-${issuerColour(i, others.get(i.id) ?? -1).slice(2)}`,
+        })),
+        sub: c.priceUsd === null ? 'no market data' : money(c.priceUsd),
+      };
+    }
+    const planet = state.model.planets.find((x) => x.id === (hit.kind === 'planet' ? hit.id : hit.companyId));
+    if (planet === undefined) return null;
+    if (hit.kind === 'planet') return { ...base, title: planetLabel(planet.ticker, planet.name), sub: plural(planet.bodies, 'body', 'bodies') };
+    if (hit.kind === 'moon') return { ...base, title: coinName(planet.moons.find((m) => m.mint === hit.mint)?.name ?? null, hit.mint) };
+    return { ...base, title: coinName(rows.current?.names.get(hit.mint) ?? null, hit.mint) };
+  };
+
+  /** Selects what was clicked (nothing: step back), and writes it to the URL as one history entry. */
+  const choose = (hit: Hit | null): void => {
+    let what: { company: string | null; coin: string | null } = { company: null, coin: null };
+    let turn = false;
+    if (hit?.kind === 'planet') {
+      what = { company: hit.id, coin: null };
+      turn = true;
+    } else if (hit?.kind === 'moon' || hit?.kind === 'body') what = { company: hit.companyId, coin: hit.mint };
+    else if (hit?.kind === 'star') what = { company: hit.id, coin: null };
+    controller.select(what, { turn });
+    applied.current = { key: keyOf(what.company, what.coin), pending: false, model: live.current.model, stale: null };
+    live.current.push();
+    set(what);
+  };
+
+  // One press is followed at a time; a second finger is ignored.
+  const pressing = useRef<number | null>(null);
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>): void => {
+    if (e.button !== 0) return;
+    if (pressing.current !== null) {
+      if (!e.isPrimary) return;
+      // A new first finger or mouse press while one is still followed: the old one's release was lost (it ended away
+      // from the sky, uncaptured). Its press ends here, and this one starts afresh.
+      controller.dragEnd();
+    }
+    pressing.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Not every pointer can be captured; the press still works while it stays over the sky.
+    }
+    const { x, y } = local(e);
+    controller.dragStart(x, y);
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>): void => {
+    const { x, y } = local(e);
+    if (pressing.current !== null) {
+      if (e.pointerId !== pressing.current) return;
+      controller.dragMove(x, y);
+      if (controller.state().dragging) {
+        controller.hover(null);
+        setTip(null);
+      }
+      return;
+    }
+    if (e.pointerType === 'touch') return;
+    const hit = hitAt(x, y);
+    controller.hover(hit);
+    setTip(hit === null ? null : tipFor(hit, x, y));
+  };
+
+  const release = (e: PointerEvent<HTMLDivElement>, click: boolean): void => {
+    if (pressing.current !== e.pointerId) return;
+    pressing.current = null;
+    const wasDrag = controller.state().dragging;
+    controller.dragEnd();
+    if (!click || wasDrag) return;
+    const { x, y } = local(e);
+    choose(hitAt(x, y));
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (KEYS.has(e.key)) {
+      e.preventDefault();
+      controller.key(e.key as ControllerKey);
+      return;
+    }
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    // The page's own Esc (the panel's) leaves this one alone; an open popover still closes first.
+    e.preventDefault();
+    if (closeOpenDisclosure()) return;
+    // One level at a time: an open coin closes and its planet stays in view; then the company goes.
+    const v = latestView.current;
+    if (v.coin === null) {
+      choose(null);
+      return;
+    }
+    controller.select({ company: v.company, coin: null }, { turn: false });
+    applied.current = { key: keyOf(v.company, null), pending: false, model: live.current.model, stale: null };
+    live.current.push();
+    set({ coin: null });
+  };
+
+  const label = `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}. The arrow keys turn it. The tables hold the same data.`;
+  return (
+    <div className="sky-view">
+      <div
+        ref={host}
+        className="sky"
+        role="img"
+        aria-label={label}
+        tabIndex={0}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(e) => release(e, true)}
+        onPointerCancel={(e) => release(e, false)}
+        onLostPointerCapture={(e) => release(e, false)}
+        onPointerLeave={() => {
+          if (pressing.current !== null) return;
+          controller.hover(null);
+          setTip(null);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {tip !== null && tip.title !== '' && (
+        <div
+          className={`sky-tip${tip.left ? ' sky-tip-left' : ''}${tip.up ? ' sky-tip-up' : ''}`}
+          // Geometry computed from the pointer, set through the style object.
+          style={{ left: tip.x, top: tip.y }}
+          aria-hidden="true"
+        >
+          <span className="sky-tip-title">{tip.title}</span>
+          {tip.issuers.map((i) => (
+            <span key={i.id} className={`sky-tip-issuer ${i.colourClass}`}>
+              {i.name}
+            </span>
+          ))}
+          {tip.sub !== null && <span className="sky-tip-sub">{tip.sub}</span>}
+        </div>
+      )}
+    </div>
+  );
 }

@@ -57,3 +57,13 @@ export function unproject(x: number, y: number, cam: Camera, vp: Viewport): Dir 
 export function planetScale(zoom: number, z: number): number {
   return zoom * (0.55 + 0.45 / z);
 }
+
+/**
+ * Where a planet at `d` is drawn and how big: its centre in css px, and `px`, css px per reference px at the planet
+ * (the viewport's scale times the planet's own). Null when it is behind the viewer. The renderer and the picking
+ * both place planets with this.
+ */
+export function planetOnScreen(d: Dir, cam: Camera, vp: Viewport): { x: number; y: number; px: number } | null {
+  const at = project(d, cam, vp);
+  return at === null ? null : { x: at.x, y: at.y, px: vp.scale * planetScale(cam.zoom, at.z) };
+}

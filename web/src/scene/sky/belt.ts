@@ -67,6 +67,15 @@ export function piecePoint(shape: BeltShape, t: number, angle: number): { x: num
   return { x: x0 * ct - y0 * st, y: x0 * st + y0 * ct, near: sin > 0 };
 }
 
+/**
+ * Where belt piece `i` is at `timeSec`, in planet radii from the planet's centre: its phase plus its drift, on the
+ * tilted ellipse. The belt shader does the same sums; the picking and the overlay's rings use this.
+ */
+export function piecePosition(shape: BeltShape, pieces: BeltPieces, i: number, timeSec: number): { x: number; y: number; near: boolean } {
+  const t = pieces.t[i]!;
+  return piecePoint(shape, t, pieces.phase[i]! + pieceSpeed(shape, t) * timeSec);
+}
+
 /** Brightness of an asteroid or fresh piece: 24h volume on a log scale. A missing volume counts as none. */
 function alphaOf(volume: number | null): number {
   const v = volume !== null && Number.isFinite(volume) && volume > 0 ? volume : 0;
