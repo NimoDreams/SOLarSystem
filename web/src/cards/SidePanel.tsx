@@ -1,6 +1,6 @@
 // The right-hand column: the selected company's panel and, under it, the selected memecoin's card. Esc closes
-// an open popover first, then the card, then the panel. Focus moves to a heading when it opens and goes back
-// to where it was when it closes.
+// an open popover first, then the How it works page, then the card, then the panel. Focus moves to a heading
+// when it opens and goes back to where it was when it closes.
 import { useEffect, useId, useRef, type RefObject } from 'react';
 import { useData } from '../data/store.js';
 import { useView } from '../state/useView.js';
@@ -33,11 +33,15 @@ export function SidePanel() {
     latest.current = view;
   }, [view]);
 
-  // One listener for the page: a popover, then the card, then the panel.
+  // One listener for the page: a popover, then the How it works page (it covers the rest), then the card, then the panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (closeOpenDisclosure()) return;
+      if (latest.current.how !== null) {
+        set({ how: null });
+        return;
+      }
       // Esc in a field belongs to the field: it never closes the card or the panel.
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GLOSSARY, LIMITS } from '../src/glossary.js';
 import { buildRules, span, usd, type Rule, type RuleId } from '../src/rules.js';
-import { SCHEDULE } from '../src/schedule.js';
+import { ROLLING_WINDOW, SCHEDULE } from '../src/schedule.js';
 import { SOURCES } from '../src/sources.js';
 
 describe('SOURCES', () => {
@@ -14,8 +14,15 @@ describe('SOURCES', () => {
       expect(s.endpoint.startsWith('/')).toBe(true);
     }
   });
-  it('prints no interval, page count or number in what a source supplies', () => {
-    for (const s of SOURCES) expect(s.supplies).not.toMatch(/\d|minute|hour|day|week|once|twice/i);
+  it('prints no interval, page count or number in what a source supplies, but the rolling window of its figures', () => {
+    for (const s of SOURCES) expect(s.supplies.replaceAll(ROLLING_WINDOW, '')).not.toMatch(/\d|minute|hour|day|week|once|twice/i);
+  });
+  it('says a rolling figure is over the last 24 hours, never daily', () => {
+    for (const id of ['new-launches', 'most-active', 'active-sweep', 'stock-tokens-planets']) {
+      const s = SOURCES.find((x) => x.id === id)!;
+      expect(s.supplies, id).toContain(ROLLING_WINDOW);
+    }
+    for (const s of SOURCES) expect(s.supplies, s.id).not.toMatch(/daily|last day/i);
   });
 });
 
@@ -52,13 +59,27 @@ describe('GLOSSARY and LIMITS', () => {
   ];
   const holds = (text: string, p: string): boolean =>
     p.startsWith('$') ? new RegExp(`${p.replace(/[$]/g, '\\$')}(?![\\d,])`).test(text) : text.includes(p);
+  /** The default values a text types. The rolling window of the daily figures is a name, not a rule value, so it is taken out first. */
+  const typedDefaults = (text: string): string[] => defaults.filter((d) => holds(text.replaceAll(ROLLING_WINDOW, ''), d));
 
   it('uses distinct, unusual values for the check', () => {
     expect(new Set(Object.values(altered)).size).toBe(12);
     for (const [id, v] of Object.entries(altered)) expect(buildRules()[id as RuleId].value).not.toBe(v);
   });
   it('holds no typed threshold: no default value appears when the values change', () => {
-    for (const e of entries) for (const d of defaults) expect(holds(e.text, d), `${e.name} types ${d}`).toBe(false);
+    for (const e of entries) expect(typedDefaults(e.text), e.name).toEqual([]);
+  });
+  it('still finds the demotion wait typed beside the rolling window', () => {
+    expect(defaults).toContain('24 hours');
+    expect(typedDefaults(`Volume over ${ROLLING_WINDOW}.`)).toEqual([]);
+    expect(typedDefaults(`Volume over ${ROLLING_WINDOW}; readings 24 hours apart.`)).toEqual(['24 hours']);
+    expect(typedDefaults(`Readings 24 hours apart.`)).toEqual(['24 hours']);
+  });
+  it('says a rolling figure is over the last 24 hours, never the last day', () => {
+    for (const id of ['planet', 'asteroid', 'dust', 'faded']) {
+      expect(GLOSSARY.find((g) => g.id === id)!.text(rules), id).toContain(ROLLING_WINDOW);
+    }
+    for (const e of entries) expect(e.text, e.name).not.toMatch(/last day|daily volume/i);
   });
   it('prints every rule an entry names, with the value it was given', () => {
     for (const e of entries) for (const id of e.ruleIds) expect(holds(e.text, phrase(rules[id])), `${e.name} omits ${id}`).toBe(true);

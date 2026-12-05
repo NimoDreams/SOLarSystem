@@ -1,0 +1,243 @@
+/* The How it works page: a full-screen sheet over the app in the atlas panel style (visual direction 3, 4 and 7).
+   Colours and type sizes come from tokens.css only. */
+
+.how {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* No padding here: the sticky title sticks to the very top of the scrolling page. */
+  padding: 0 36px;
+  background-color: var(--paper);
+  background-image: radial-gradient(ellipse at center, transparent 55%, var(--vignette) 100%);
+  background-attachment: fixed;
+}
+
+/* The shared panel style: fill, a 1 px ink border at 70% and a rule inset 5 px at 35%; square corners. */
+.how-sheet {
+  max-width: 820px;
+  margin: 32px auto;
+  padding: 0 28px 28px;
+  border: 1px solid var(--ink-70);
+  background-color: var(--panel);
+  box-shadow:
+    inset 0 0 0 4px var(--panel),
+    inset 0 0 0 5px var(--ink-35);
+  line-height: 1.55;
+}
+
+/* The title and Close stay in view while the page scrolls. */
+.how-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 -22px;
+  padding: 20px 22px 12px;
+  border-bottom: 1px solid var(--ink-18);
+  /* Opaque, so the text scrolling under it does not show through the panel fill. */
+  background-color: var(--paper);
+  background-image: linear-gradient(var(--panel), var(--panel));
+}
+
+.how-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--size-panel-title);
+  font-weight: 400;
+  letter-spacing: var(--tracking-display);
+  text-transform: uppercase;
+}
+
+.how-close {
+  flex: none;
+  font-style: italic;
+}
+
+.how-intro {
+  margin: 18px 0 4px;
+}
+
+.how-attribution {
+  margin: 0 0 18px;
+  font-style: italic;
+  font-size: var(--size-attribution);
+  color: var(--ink-60);
+}
+
+.how-label {
+  margin-right: 10px;
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+  color: var(--ink-55);
+}
+
+.how-link {
+  margin-right: 14px;
+  font-style: italic;
+  text-decoration-color: var(--ink-35);
+  text-underline-offset: 3px;
+}
+
+/* ---- Contents */
+.how-toc {
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--ink-18);
+}
+
+.how-toc ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.how-toc > ul {
+  columns: 2 220px;
+  column-gap: 28px;
+}
+
+.how-toc li {
+  break-inside: avoid;
+  padding: 2px 0;
+}
+
+.how-toc li ul {
+  padding-left: 14px;
+}
+
+.how-toc-group {
+  font-style: italic;
+  color: var(--ink-60);
+}
+
+/* ---- Sections, separated by hairlines */
+.how-section {
+  padding: 18px 0 8px;
+  border-top: 1px solid var(--ink-18);
+  scroll-margin-top: 64px;
+}
+
+.how-h2 {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: var(--size-panel-value);
+  font-weight: 400;
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+}
+
+.how-h3 {
+  margin: 14px 0 2px;
+  font-family: var(--font-text);
+  font-size: var(--size-small-caps);
+  font-weight: 400;
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+}
+
+.how-title:focus,
+.how-h2:focus {
+  outline: none;
+}
+
+.how-title:focus-visible,
+.how-h2:focus-visible {
+  outline: 1px solid var(--focus);
+}
+
+.how-section p {
+  margin: 0 0 10px;
+}
+
+.how-entry + .how-entry {
+  margin-top: 4px;
+}
+
+.how-rule-links {
+  font-size: var(--size-table);
+}
+
+.how-value {
+  color: var(--ink);
+}
+
+.how-list {
+  margin: 0 0 10px;
+  padding-left: 18px;
+}
+
+.how-list li {
+  margin-bottom: 6px;
+}
+
+/* ---- The sources table, in the table style of 7.7 */
+.how-table-wrap {
+  overflow-x: auto;
+}
+
+.how-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--size-table);
+}
+
+.how-table th {
+  padding: 8px 10px 6px 0;
+  border-bottom: 1px solid var(--ink-35);
+  text-align: left;
+  vertical-align: bottom;
+  font-weight: 400;
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+  color: var(--ink-55);
+}
+
+.how-table td {
+  padding: 8px 10px 8px 0;
+  border-bottom: 1px solid var(--ink-18);
+  vertical-align: top;
+}
+
+.how-endpoint {
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Live figures */
+.how-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px 20px;
+  margin: 0 0 10px;
+}
+
+.how-figure dt {
+  display: block;
+}
+
+.how-figure dd {
+  margin: 0;
+  font-size: var(--size-panel-value);
+}
+
+@media (max-width: 599.98px) {
+  .how {
+    padding: 0 16px;
+  }
+
+  .how-sheet {
+    margin: 16px auto;
+    padding: 0 16px 16px;
+  }
+
+  .how-head {
+    margin: 0 -10px;
+    padding: 16px 10px 10px;
+  }
+}

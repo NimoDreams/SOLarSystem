@@ -1,4 +1,5 @@
 import { span, usd, type Rule, type RuleId } from './rules.js';
+import { ROLLING_WINDOW } from './schedule.js';
 
 type Rules = Record<RuleId, Rule>;
 
@@ -20,7 +21,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     text: (r) =>
       'A planet is a company, one tokenized stock, ETF or commodity with at least one Solana token, that has at least one memecoin ever recorded. ' +
       'It stays a planet even if all its memecoins have faded. ' +
-      `Its activity is its memecoins' volume over the last day plus ${usd(r.heatLaunchUsd.value)} for each memecoin launched in the last day. ` +
+      `Its activity is its memecoins' volume over ${ROLLING_WINDOW} plus ${usd(r.heatLaunchUsd.value)} for each memecoin launched in ${ROLLING_WINDOW}. ` +
       `Its usual activity is the daily average of that over the trailing ${r.normDays.value} days. ` +
       `Its heat compares the two, each with ${usd(r.heatCushionUsd.value)} added, capped at ${r.heatRatioCap.value} times. ` +
       `A planet is surging when that comparison reaches ${r.surgeRatio.value} times and its activity is at least ${usd(r.surgeActivityUsd.value)}.`,
@@ -49,14 +50,14 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     title: 'Asteroid',
     shownIn: 'tables',
     ruleIds: ['activeVolumeUsd'],
-    text: (r) => `An asteroid is a memecoin that is not a moon and has traded at least ${usd(r.activeVolumeUsd.value)} in the last day.`,
+    text: (r) => `An asteroid is a memecoin that is not a moon and has traded at least ${usd(r.activeVolumeUsd.value)} in ${ROLLING_WINDOW}.`,
   },
   {
     id: 'dust',
     title: 'Dust',
     shownIn: 'tables',
     ruleIds: ['activeVolumeUsd'],
-    text: (r) => `Dust is a memecoin that is not a moon and has traded under ${usd(r.activeVolumeUsd.value)} in the last day.`,
+    text: (r) => `Dust is a memecoin that is not a moon and has traded under ${usd(r.activeVolumeUsd.value)} in ${ROLLING_WINDOW}.`,
   },
   {
     id: 'faded',
@@ -64,7 +65,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     shownIn: 'tables',
     ruleIds: ['fadeAfterDays', 'activeVolumeUsd'],
     text: (r) =>
-      `A memecoin is faded when it is not a moon, has under ${usd(r.activeVolumeUsd.value)} of volume over the last day, and was last active more than ${r.fadeAfterDays.value} days ago. ` +
+      `A memecoin is faded when it is not a moon, has under ${usd(r.activeVolumeUsd.value)} of volume over ${ROLLING_WINDOW}, and was last active more than ${r.fadeAfterDays.value} days ago. ` +
       'Faded memecoins stay in the tables, and one that trades again returns to its tier.',
   },
   {
@@ -100,7 +101,9 @@ export const LIMITS: ReadonlyArray<{ id: string; text: (rules: Rules) => string;
     id: 'details-age',
     shownIn: 'tables',
     text: (r) =>
-      `Token details (holders, authorities, locked liquidity) are fetched in turn: moons first, then asteroids, never for dust. A token's details can be hours old, and a token with no details yet says so. A moon is demoted only on readings ${span(r.moonDemoteMinGapSec.value)} apart, so a drop can take that long to show.`,
+      "Token details (holders, authorities, locked liquidity) are read in turn: moons first, then asteroids, never for dust or faded tokens. " +
+      "A moon's details can be hours old and an asteroid's days old; the token details section says how often each is read. Every token's details say how old they are, and a token with no details yet says so. " +
+      `A moon is demoted only on readings ${span(r.moonDemoteMinGapSec.value)} apart, so a drop can take that long to show.`,
   },
   { id: 'pool-listing', shownIn: 'tables', text: () => "CoinGecko's pool listing may omit pools, so a memecoin can have more liquidity or volume than shown." },
   {
