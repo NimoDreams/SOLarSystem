@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { span, RULES, buildRules } from '../src/rules.js';
+import { span, usd, RULES, buildRules } from '../src/rules.js';
 
 describe('RULES', () => {
   it('gives every rule a statement and a reason', () => {
@@ -81,5 +81,16 @@ describe('buildRules', () => {
   it('the demotion rules say the readings come from sweeps', () => {
     for (const id of ['moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'] as const)
       expect(RULES[id].statement).toMatch(/sweep/);
+  });
+});
+
+describe('usd', () => {
+  it('prints whole dollars, rounded down so a reading just under a bar never prints as the bar', () => {
+    expect(usd(61200)).toBe('$61,200');
+    expect(usd(836785.695)).toBe('$836,785');
+    expect(usd(49999.6)).toBe('$49,999');
+    expect(usd(0.4)).toBe('$0');
+    expect(usd(-0.4)).toBe('$0');
+    expect(usd(-1200.7)).toBe('-$1,200');
   });
 });

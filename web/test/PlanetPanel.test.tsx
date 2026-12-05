@@ -125,6 +125,28 @@ describe('the planet panel', () => {
     expect(screen.getAllByRole('button', { name: /Copy address/ }).length).toBe(1);
   });
 
+  it('Esc in a field does not close the card or the panel', () => {
+    at(`?company=nvidia&coin=${MOON.mint}`);
+    const store = fakeStore(dataFrom({ companies: [company()], moons: moons([{ ...MOON, companyId: 'nvidia' }]) }));
+    renderWith(
+      store,
+      <>
+        <input aria-label="Filter" />
+        <SidePanel />
+      </>,
+    );
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Filter' }), { key: 'Escape' });
+    expect(search().get('coin')).toBe(MOON.mint);
+    expect(search().get('company')).toBe('nvidia');
+  });
+
+  it('the moon list names its columns', () => {
+    at('?company=nvidia');
+    panel({ companies: [company({ planet: planetEntry({ counts: { moon: 1, asteroid: 0, dust: 0, faded: 0 } }) })], moons: moons([{ ...MOON, companyId: 'nvidia' }]) });
+    const list = screen.getByRole('table', { name: /Moons of NVDA/ });
+    expect(within(list).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Liquidity', '24h volume']);
+  });
+
   it('Esc closes the card first, then the panel', () => {
     at(`?company=nvidia&coin=${MOON.mint}`);
     panel({ companies: [company()], moons: moons([{ ...MOON, companyId: 'nvidia' }]) });

@@ -90,10 +90,42 @@ describe('explainTier', () => {
   });
 });
 
+describe('money in explanations is whole dollars', () => {
+  it('explainTier, explainEvent and explainHeat never print cents', () => {
+    const cents = /\$[\d,]+\.\d/;
+    const tiers = [
+      explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 836785.695 }), RULES, 0),
+      explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 49999.6, lowSince: 0 }), RULES, 0),
+      explainTier(facts({ tier: 'asteroid', volume24hUsd: 420.55 }), RULES, 0),
+    ];
+    expect(tiers[0]!.text).toBe('Moon: liquidity $836,785, at or above the $50,000 bar.');
+    expect(tiers[1]!.text).toContain('$49,999 is under the $50,000 entry bar');
+    expect(tiers[2]!.text).toBe('Asteroid: not a moon, and 24 hour volume $420 is at least $1.');
+    const events = [
+      explainEvent({ kind: 'launch', ruleId: null, detail: { liquidityUsd: 2486.4259 } }, RULES),
+      explainEvent({ kind: 'promoted', ruleId: null, detail: { liquidityUsd: 61234.99, threshold: 50000.5 } }, RULES),
+      explainEvent({ kind: 'demoted', ruleId: null, detail: { liquidityUsd: 21900.2, threshold: 25000 } }, RULES),
+    ];
+    expect(events[0]!.text).toBe('Launched with $2,486 of liquidity.');
+    expect(events[1]!.text).toBe('Became a moon: liquidity $61,234, at or above the $50,000 bar.');
+    const heat = explainHeat({ volume24hUsd: 12345.678, launches24h: 1, usualActivityUsd: 999.99, daysRecorded: 3 }, RULES);
+    for (const t of [...tiers, ...events, heat].map((x) => x.text)) expect(t).not.toMatch(cents);
+    expect(heat.text).toContain('$12,345 of 24 hour volume');
+  });
+});
+
 describe('explainEvent', () => {
   it('explains a launch', () => {
     expect(explainEvent({ kind: 'launch', ruleId: null, detail: { liquidityUsd: 4100 } }, RULES).text).toBe('Launched with $4,100 of liquidity.');
     expect(explainEvent({ kind: 'launch', ruleId: null, detail: {} }, RULES).text).toBe('Launched; liquidity not available.');
+  });
+  it("names a launch's origin when given, as cleaned text", () => {
+    const e = { kind: 'launch', ruleId: null, detail: { liquidityUsd: 4100 } };
+    expect(explainEvent(e, RULES, { origin: 'pump-fun' }).text).toBe('Launched on pump-fun with $4,100 of liquidity.');
+    expect(explainEvent({ ...e, detail: {} }, RULES, { origin: 'pump-fun' }).text).toBe('Launched on pump-fun; liquidity not available.');
+    expect(explainEvent(e, RULES, { origin: null }).text).toBe('Launched with $4,100 of liquidity.');
+    expect(explainEvent(e, RULES, { origin: '  \u200B ' }).text).toBe('Launched with $4,100 of liquidity.');
+    expect(explainEvent(e, RULES, { origin: 'a\u202Eb' }).text).toBe('Launched on ab with $4,100 of liquidity.');
   });
   it('explains a promotion', () => {
     const r = explainEvent({ kind: 'promoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 61200, threshold: 50000 } }, RULES);

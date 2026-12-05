@@ -42,6 +42,39 @@ describe('Figure', () => {
     expect(liq.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('a hover never closes or replaces a popover opened by a click', () => {
+    at(
+      <>
+        <Figure label="Holders" value="1,204" source="CoinGecko token info" at={T0} />
+        <Figure label="Price" value="$1.00" source="CoinGecko on-chain pools" at={T0} />
+      </>,
+    );
+    const holders = screen.getByRole('button', { name: /Holders/ });
+    const price = screen.getByRole('button', { name: /Price/ });
+    fireEvent.click(holders);
+    fireEvent.mouseEnter(holders);
+    fireEvent.mouseLeave(holders);
+    expect(holders.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.mouseEnter(price);
+    expect(price.getAttribute('aria-expanded')).toBe('false');
+    expect(holders.getAttribute('aria-expanded')).toBe('true');
+    // A hovered one is replaced by a click elsewhere.
+    fireEvent.click(holders);
+    fireEvent.mouseEnter(price);
+    expect(price.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(holders);
+    expect(price.getAttribute('aria-expanded')).toBe('false');
+    expect(holders.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('a popover whose owner leaves the page closes with it', () => {
+    const { rerender } = at(<Figure label="Holders" value="1,204" source="CoinGecko token info" at={T0} />);
+    fireEvent.click(screen.getByRole('button', { name: /Holders/ }));
+    rerender(<NowProvider value={T0}>{null}</NowProvider>);
+    // Nothing is left open for Esc to close.
+    expect(closeOpenDisclosure()).toBe(false);
+  });
+
   it('opens on hover and on focus, and closes on Esc and on a click outside', () => {
     at(<Figure label="Holders" value="1,204" source="CoinGecko token info" at={T0 - 7200} />);
     const b = screen.getByRole('button', { name: /Holders/ });

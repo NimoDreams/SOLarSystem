@@ -106,6 +106,7 @@ export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: numb
 export function explainEvent(
   e: { kind: string; ruleId: string | null; detail: Record<string, number> },
   rules: Record<RuleId, Rule>,
+  o: { origin?: string | null } = {},
 ): Explanation {
   const d = e.detail ?? {};
   const count = (k: string): number | null => (Number.isInteger(d[k]) && d[k]! > 0 ? d[k]! : null);
@@ -113,7 +114,10 @@ export function explainEvent(
   switch (e.kind) {
     case 'launch': {
       const l = num('liquidityUsd');
-      return { text: l === null ? `Launched; liquidity ${NA}.` : `Launched with ${usd(l)} of liquidity.`, pending: null, ruleIds: [] };
+      // The origin is API text: cleaned, and left out when nothing is left of it.
+      const origin = cleanText(o.origin ?? null);
+      const launched = origin === null ? 'Launched' : `Launched on ${origin}`;
+      return { text: l === null ? `${launched}; liquidity ${NA}.` : `${launched} with ${usd(l)} of liquidity.`, pending: null, ruleIds: [] };
     }
     case 'promoted':
       return {

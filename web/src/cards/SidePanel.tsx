@@ -38,6 +38,9 @@ export function SidePanel() {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (closeOpenDisclosure()) return;
+      // Esc in a field belongs to the field: it never closes the card or the panel.
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
       const v = latest.current;
       if (v.coin !== null) set({ coin: null });
       else if (v.company !== null) set({ company: null });

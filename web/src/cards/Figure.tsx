@@ -24,28 +24,29 @@ export function Figure(p: { label: string; value: string; source: string; at: nu
   const id = useId();
   const d = useDisclosure(id);
   const now = useNow();
-  // How it was opened: a hover or a focus closes with the pointer or the focus; a tap or a click pins it.
-  const how = useRef<'hover' | 'focus' | 'pinned' | null>(null);
+  // A hover opens it loose (disclosure.ts): leaving closes it, and it never replaces a pinned one. A focus or a
+  // click pins it; one pinned by the focus closes when the focus leaves, one pinned by a click on a second click.
+  const how = useRef<'focus' | 'click' | null>(null);
   const button = disclosureButton(id, d);
 
   const onClick = (e: MouseEvent): void => {
     e.stopPropagation();
-    if (d.open && how.current === 'pinned') {
+    if (d.state === 'pinned' && how.current === 'click') {
       d.hide();
       how.current = null;
       return;
     }
     d.show();
-    how.current = 'pinned';
+    how.current = 'click';
   };
-  const openBy = (kind: 'hover' | 'focus') => (): void => {
-    if (d.open) return;
+  const onFocus = (): void => {
+    if (d.state === 'pinned') return;
     d.show();
-    how.current = kind;
+    how.current = 'focus';
   };
-  const closeBy = (kind: 'hover' | 'focus') => (e?: FocusEvent): void => {
-    if (how.current !== kind) return;
-    const next = e?.relatedTarget;
+  const onBlur = (e: FocusEvent): void => {
+    if (how.current !== 'focus') return;
+    const next = e.relatedTarget;
     if (next instanceof Element && next.closest('[data-disclosure]')?.getAttribute('data-disclosure') === id) return;
     d.hide();
     how.current = null;
@@ -62,10 +63,10 @@ export function Figure(p: { label: string; value: string; source: string; at: nu
         className="figure-value"
         aria-labelledby={`${id}-label ${id}-value`}
         onClick={onClick}
-        onMouseEnter={openBy('hover')}
-        onMouseLeave={() => closeBy('hover')()}
-        onFocus={openBy('focus')}
-        onBlur={closeBy('focus')}
+        onMouseEnter={d.hover}
+        onMouseLeave={d.unhover}
+        onFocus={onFocus}
+        onBlur={onBlur}
       >
         {p.value}
       </button>

@@ -92,6 +92,7 @@ a {
   grid-template-columns: 232px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   grid-template-areas: 'feed tables';
+  position: relative;
   gap: 20px;
   min-height: 0;
   margin-top: 18px;
@@ -129,11 +130,12 @@ a {
     grid-template-areas: 'feed' 'tables';
   }
 
+  /* The overlay covers the workspace only: the masthead and "Data by CoinGecko API" stay in view. */
   .workspace-panel .side-panel {
-    position: fixed;
-    inset: 24px;
+    position: absolute;
+    inset: 0;
     z-index: 20;
-    padding: 8px;
+    grid-area: auto;
     background-color: var(--paper);
   }
 }

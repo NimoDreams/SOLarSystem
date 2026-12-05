@@ -1,10 +1,11 @@
 // The new arrivals feed (visual direction 7.4): launches, promotions, demotions and new planets, newest first.
 // Each row opens its reason; the coin opens its card and the ticker its planet.
 import { explainEvent, type ArrivalEvent, type Rule, type RuleId } from '@solarsystem/shared';
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { CompanyView } from '../data/merge.js';
 import { useData } from '../data/store.js';
 import { age, coinLabel } from '../format.js';
+import { useMediaQuery, WIDE } from '../state/media.js';
 import { useNow } from '../state/now.js';
 import { useView } from '../state/useView.js';
 import { planetLabel } from '../table/columns.js';
@@ -12,22 +13,6 @@ import { useDisclosure } from './disclosure.js';
 import { disclosureButton, Popover } from './Popover.js';
 import { ruleHref } from './TierBadge.js';
 import './cards.css';
-
-const WIDE = '(min-width: 1200px)';
-
-/** True while the media query matches; true where it cannot be asked (no layout, as in tests). */
-function useWide(): boolean {
-  return useSyncExternalStore(
-    (fn) => {
-      if (typeof window.matchMedia !== 'function') return () => {};
-      const m = window.matchMedia(WIDE);
-      m.addEventListener('change', fn);
-      return () => m.removeEventListener('change', fn);
-    },
-    () => (typeof window.matchMedia === 'function' ? window.matchMedia(WIDE).matches : true),
-    () => true,
-  );
-}
 
 const eventKey = (e: ArrivalEvent): string => `${e.at}|${e.kind}|${e.mint}|${e.companyId}`;
 
@@ -82,13 +67,29 @@ function headline(e: ArrivalEvent, coin: ReactNode, planet: ReactNode): ReactNod
   }
 }
 
-function FeedRow(p: { e: ArrivalEvent; planet: string; isNew: boolean; rules: Record<RuleId, Rule>; now: number }) {
+/** What the Why button asks about, for a screen reader: each row's button has its own name. */
+function whyAbout(e: ArrivalEvent, planet: string): string {
+  const coin = coinLabel(e);
+  switch (e.kind) {
+    case 'launch':
+      return `${coin} launched`;
+    case 'star_to_planet':
+      return `${planet} became a planet`;
+    case 'promoted':
+      return `${coin} became a moon`;
+    case 'demoted':
+      return `${coin} is no longer a moon`;
+    default:
+      return coin;
+  }
+}
+
+const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNew: boolean; rules: Record<RuleId, Rule>; now: number }) {
   const { set } = useView();
   const id = useId();
   const d = useDisclosure(id);
   const { e } = p;
-  const why = explainEvent(e, p.rules);
-  const text = e.kind === 'launch' && e.originDex !== null ? `${why.text} Origin: ${e.originDex}.` : why.text;
+  const why = explainEvent(e, p.rules, { origin: e.originDex });
   const ago = `${age(e.at, p.now)} ago`;
   const second = e.kind === 'launch' ? `${e.originDex ?? 'origin not available'}, ${ago}` : ago;
   const onWhy = (ev: MouseEvent): void => {
@@ -111,11 +112,11 @@ function FeedRow(p: { e: ArrivalEvent; planet: string; isNew: boolean; rules: Re
       <span className="feed-second">
         <i>{second}</i>
         <button {...disclosureButton(id, d)} className="text-button feed-why" onClick={onWhy}>
-          Why
+          Why<span className="visually-hidden">: {whyAbout(e, p.planet)}</span>
         </button>
       </span>
       <Popover id={id} open={d.open} hide={d.hide}>
-        <span className="popover-text">{text}</span>
+        <span className="popover-text">{why.text}</span>
         {why.ruleIds[0] !== undefined && (
           <a className="popover-link" href={ruleHref(why.ruleIds[0])}>
             How this works
@@ -124,12 +125,13 @@ function FeedRow(p: { e: ArrivalEvent; planet: string; isNew: boolean; rules: Re
       </Popover>
     </li>
   );
-}
+});
 
-export function ArrivalsFeed() {
+/** The feed; `inert` while a panel covers it (narrow screens). */
+export function ArrivalsFeed({ inert = false }: { inert?: boolean }) {
   const { arrivals, companies, meta, rules } = useData();
   const now = useNow();
-  const wide = useWide();
+  const wide = useMediaQuery(WIDE, true);
   const headingId = useId();
   const events = useMemo(() => {
     const seen = new Set<string>();
@@ -168,7 +170,7 @@ export function ArrivalsFeed() {
   );
   if (wide) {
     return (
-      <section className="feed" aria-labelledby={headingId}>
+      <section className="feed" aria-labelledby={headingId} inert={inert}>
         <h2 id={headingId} className="feed-title">
           {title}
         </h2>
@@ -177,7 +179,7 @@ export function ArrivalsFeed() {
     );
   }
   return (
-    <details className="feed feed-collapsed">
+    <details className="feed feed-collapsed" inert={inert}>
       <summary className="feed-title">{title}</summary>
       {list}
     </details>

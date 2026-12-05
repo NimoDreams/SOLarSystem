@@ -1,7 +1,7 @@
 // The token card (design 6, visual direction 7.3): one memecoin, every figure with its source and age, and
 // its details where they are collected. No trade button, no price chart.
 import { links, type MemecoinRow, type Tier, type TokenDetails } from '@solarsystem/shared';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CoinView, CompanyView } from '../data/merge.js';
 import { useData, useStore, type Data } from '../data/store.js';
 import { age, coinLabel, count, money, NA, percent, shortAddress } from '../format.js';
@@ -12,10 +12,16 @@ import { Figure, SOURCE } from './Figure.js';
 import { CoinLinks, CopyAddress, ExternalLink } from './Links.js';
 import { TierBadge } from './TierBadge.js';
 
-const PUBLISHED = 'Published at this time; read from CoinGecko up to a minute or two earlier.';
+export const PUBLISHED = 'Published at this time; read from CoinGecko shortly before.';
 const FROM_TABLE = 'From the full list, written at this time.';
 const ZERO = 'A zero here can mean the listing gave no value.';
 const TIER_WORD: Record<Tier, string> = { moon: 'Moon', asteroid: 'Asteroid', dust: 'Dust', faded: 'Faded token' };
+
+/** A row and the publish time of the file it came from. */
+interface Shown {
+  row: CoinView;
+  publishedAt: number | null;
+}
 
 /** The freshest row known at once: moons.json, then the merged table rows. */
 function knownRow(d: Data, companyId: string, mint: string): CoinView | null {
@@ -26,9 +32,12 @@ function knownRow(d: Data, companyId: string, mint: string): CoinView | null {
 /** A planet file's row as a card row. */
 const fromPlanet = (r: MemecoinRow, companyId: string): CoinView => ({ ...r, companyId, live: false, nameFrom: 'planet' });
 
-/** When a row's figures were read, and what to say about it. */
-function figureTimes(row: CoinView, d: Data): { price: [number | null, string]; pool: [number | null, string] } {
-  const published: [number | null, string] = [d.meta?.generatedAt ?? null, PUBLISHED];
+/** The publish time of a known row: its table's when it is a table row in no body, else that of the views. */
+const knownAt = (row: CoinView, d: Data): number | null => (row.nameFrom === 'tables' && !row.live ? d.tablesAsOf : d.viewsAt);
+
+/** When a row's figures were read, and what to say about it. `publishedAt` is the publish time of its file. */
+function figureTimes(row: CoinView, publishedAt: number | null, d: Data): { price: [number | null, string]; pool: [number | null, string] } {
+  const published: [number | null, string] = [publishedAt, PUBLISHED];
   if (row.nameFrom !== 'tables') return { price: published, pool: published };
   const table: [number | null, string] = [d.tablesAsOf, FROM_TABLE];
   // A table row in this minute's bodies carries this minute's liquidity and volume.
@@ -85,11 +94,12 @@ function QuotedIn({ quoteMint, company }: { quoteMint: string | null; company: C
   );
 }
 
-function CoinCard({ row, company, headingId }: { row: CoinView; company: CompanyView; headingId: string }) {
+function CoinCard({ shown, company, headingId }: { shown: Shown; company: CompanyView; headingId: string }) {
   const data = useData();
   const now = useNow();
   const { set } = useView();
-  const times = figureTimes(row, data);
+  const { row } = shown;
+  const times = figureTimes(row, shown.publishedAt, data);
   const [priceAt, priceNote] = times.price;
   const [poolAt, poolNote] = times.pool;
   return (
@@ -147,15 +157,19 @@ export function TokenCard({ company, mint }: { company: CompanyView; mint: strin
   const store = useStore();
   const headingId = useId();
   const known = useMemo(() => knownRow(data, company.id, mint), [data, company.id, mint]);
-  const [fromFile, setFromFile] = useState<CoinView | null>(null);
+  const [fromFile, setFromFile] = useState<Shown | null>(null);
   // Whether the planet file has answered (with or without this coin).
   const [planetAnswered, setPlanetAnswered] = useState(false);
+
+  // The planet file is asked for again when meta names a new one, so an open card follows the data.
+  const planetHash = data.meta !== null && Object.hasOwn(data.meta.files.planets, company.id) ? data.meta.files.planets[company.id]! : null;
 
   useEffect(() => {
     let current = true;
     const settle = (r: MemecoinRow | undefined): void => {
       if (!current) return;
-      if (r !== undefined) setFromFile(fromPlanet(r, company.id));
+      // Its time is that of the meta held when the file arrived: the file was published with it, not later.
+      if (r !== undefined) setFromFile({ row: fromPlanet(r, company.id), publishedAt: store.get().meta?.generatedAt ?? null });
       setPlanetAnswered(true);
     };
     store.loadPlanet(company.id).then(
@@ -165,9 +179,16 @@ export function TokenCard({ company, mint }: { company: CompanyView; mint: strin
     return () => {
       current = false;
     };
-  }, [store, company.id, mint]);
+  }, [store, company.id, mint, planetHash]);
 
-  const row = fromFile ?? known;
+  // Of the planet file's row and the row known at once, the one from the newer publish.
+  const shown = useMemo((): Shown | null => {
+    const k = known === null ? null : { row: known, publishedAt: knownAt(known, data) };
+    if (fromFile === null) return k;
+    if (k === null || k.publishedAt === null) return fromFile;
+    return fromFile.publishedAt !== null && fromFile.publishedAt >= k.publishedAt ? fromFile : k;
+  }, [fromFile, known, data]);
+  const row = shown?.row ?? null;
   const tablesSettled = data.tablesState === 'ready' || data.tablesState === 'unavailable';
   const searching = row === null && !(planetAnswered && tablesSettled);
   useEffect(() => {
@@ -176,10 +197,20 @@ export function TokenCard({ company, mint }: { company: CompanyView; mint: strin
     if (row === null && planetAnswered && data.tablesState === 'idle') store.needTables();
   }, [row, planetAnswered, data.tablesState, store]);
 
+  // The heading is a new element once a searched coin is found: the focus moves to it instead of to the page.
+  const wasMissing = useRef(row === null);
+  useLayoutEffect(() => {
+    const found = row !== null;
+    if (found && wasMissing.current && (document.activeElement === null || document.activeElement === document.body)) {
+      document.getElementById(headingId)?.focus();
+    }
+    wasMissing.current = !found;
+  }, [row, headingId]);
+
   return (
     <section className="panel-card token-card" aria-labelledby={headingId}>
       {row !== null ? (
-        <CoinCard row={row} company={company} headingId={headingId} />
+        <CoinCard shown={shown!} company={company} headingId={headingId} />
       ) : (
         <>
           <h2 id={headingId} className="card-title coin-title" tabIndex={-1}>

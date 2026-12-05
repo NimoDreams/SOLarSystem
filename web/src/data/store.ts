@@ -28,6 +28,11 @@ export interface Data {
   /** Exactly the rows of moons.json when meta names one; otherwise the live moons of `coins` once the tables are loaded, and empty before. */
   moons: CoinView[];
   arrivals: ArrivalEvent[];
+  /**
+   * The publish time (meta.generatedAt) of the poll that last changed the files the views are built from. A
+   * later poll with unchanged files moves `meta` on but not this: the figures are as old as their files.
+   */
+  viewsAt: number | null;
   /** When the loaded table chunks were written (the publisher versions them by that time). */
   tablesAsOf: number | null;
   tablesState: 'idle' | 'loading' | 'ready' | 'unavailable';
@@ -80,6 +85,7 @@ export function createStore(o: StoreOptions) {
   let tablesState: Data['tablesState'] = 'idle';
   let tablesWanted = false;
   let fetchFailing = false;
+  let viewsAt: number | null = null;
   const planets = new Map<string, { hash: string; file: PlanetFile }>();
 
   // Work that finishes after the thing it belonged to was cancelled applies nothing. `generation`
@@ -103,6 +109,7 @@ export function createStore(o: StoreOptions) {
       coins,
       moons,
       arrivals: arrivals?.events ?? [],
+      viewsAt,
       tablesAsOf: tablesState === 'ready' ? tablesVersion : null,
       tablesState,
       freshness: freshness(meta, nowSec(), { sample: o.sample, fetchFailing }),
@@ -208,6 +215,8 @@ export function createStore(o: StoreOptions) {
       notify();
       return;
     }
+    // New rule values alone re-merge the same files: their figures keep their time.
+    if (filesChanged) viewsAt = meta.generatedAt;
     companies = system === null ? [] : companyViews(system, rules);
     rebuild();
   }

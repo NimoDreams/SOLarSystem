@@ -67,7 +67,7 @@ function MoonList({ company, title }: { company: CompanyView; title: string }) {
             Liquidity
           </th>
           <th scope="col" className="num">
-            24h
+            24h volume
           </th>
         </tr>
       </thead>
@@ -89,12 +89,13 @@ function MoonList({ company, title }: { company: CompanyView; title: string }) {
 }
 
 export function PlanetPanel({ company }: { company: CompanyView }) {
-  const { companies, meta } = useData();
+  const { companies, viewsAt } = useData();
   const { set } = useView();
   const ranked = useMemo(() => companies.filter((c) => c.heatRank !== null).length, [companies]);
   const p = company.planet;
   const title = planetLabel(company);
-  const recorded = meta?.generatedAt ?? null;
+  // Counts and launches come from system.json: as old as the poll that last brought it.
+  const recorded = viewsAt;
   const counts = p?.counts ?? null;
   const headingId = useId();
   const n = (k: keyof NonNullable<typeof counts>): string => count(counts === null ? null : counts[k]);

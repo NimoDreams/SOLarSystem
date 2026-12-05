@@ -54,7 +54,7 @@ describe('the arrivals feed', () => {
     const why = screen.getByRole('button', { name: /Why/ });
     fireEvent.click(why);
     expect(why.getAttribute('aria-expanded')).toBe('true');
-    expect(reasonOf(why).textContent).toContain('Launched with $2,500 of liquidity. Origin: pump-fun.');
+    expect(reasonOf(why).textContent).toContain('Launched on pump-fun with $2,500 of liquidity.');
     expect(within(reasonOf(why)).queryByRole('link')).toBeNull();
   });
 
@@ -72,6 +72,17 @@ describe('the arrivals feed', () => {
     fireEvent.click(why);
     expect(reasonOf(why).textContent).toContain('Became a moon: liquidity $61,234, at or above the $45,000 bar.');
     expect(within(reasonOf(why)).getByRole('link', { name: 'How this works' }).getAttribute('href')).toBe('?how=rule-moonLiquidityUsd');
+  });
+
+  it('each Why button has its own name', () => {
+    feed([
+      { mint: addr('one'), name: 'One' },
+      { mint: addr('two'), name: 'Two', at: T0 - 300 },
+      { kind: 'promoted', mint: addr('rise'), name: 'Rising', at: T0 - 600, detail: { liquidityUsd: 60000 } },
+    ]);
+    const names = screen.getAllByRole('button', { name: /^Why/ }).map((b) => b.textContent);
+    expect(names).toEqual(['Why: One launched', 'Why: Two launched', 'Why: Rising became a moon']);
+    expect(new Set(names).size).toBe(3);
   });
 
   it('a row new since the last poll flashes, and nothing flashes on the first load', () => {

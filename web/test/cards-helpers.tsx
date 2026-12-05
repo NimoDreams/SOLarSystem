@@ -36,6 +36,7 @@ export function dataFrom(o: {
     moons: o.moons ? coinViews({ system: sys, chunks: [], moons: o.moons, arrivals }).filter((c) => c.tier === 'moon' && c.nameFrom === 'moons') : [],
     coins: o.chunks ? coinViews({ system: sys, chunks: o.chunks, moons: o.moons ?? null, arrivals }) : [],
     arrivals: arrivals.events,
+    viewsAt: meta.generatedAt,
     tablesState,
     tablesAsOf: tablesState === 'ready' ? T0 - 1200 : null,
   };

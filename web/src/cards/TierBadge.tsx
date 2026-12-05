@@ -5,7 +5,7 @@ import { useDisclosure } from './disclosure.js';
 import { disclosureButton, Popover } from './Popover.js';
 
 /** The link to a rule's section of the How it works page. */
-export const ruleHref = (id: RuleId | string): string => `?how=rule-${id}`;
+export const ruleHref = (id: RuleId): string => `?how=rule-${id}`;
 
 export function TierBadge(p: { facts: TierFacts; rules: Record<RuleId, Rule>; now: number }) {
   const id = useId();

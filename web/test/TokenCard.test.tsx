@@ -6,7 +6,7 @@ import { closeOpenDisclosure } from '../src/cards/disclosure.js';
 import { SidePanel } from '../src/cards/SidePanel.js';
 import { when } from '../src/format.js';
 import { at, dataFrom, fakeStore, renderWith, type FakeStore } from './cards-helpers.js';
-import { addr, arrival, chunk, company, moons, row, T0 } from './data-fixtures.js';
+import { addr, arrival, chunk, company, meta, moons, row, T0 } from './data-fixtures.js';
 
 beforeEach(() => at(''));
 afterEach(() => {
@@ -74,7 +74,7 @@ describe('the token card', () => {
     open({ tier: 'moon', liquidityUsd: 61200, details: DETAILS });
     const price = figure(/Price/);
     fireEvent.click(price);
-    expect(sourceOf(price)).toBe(`Source: CoinGecko on-chain pools. As of ${when(T0)}, under 1 min ago. Published at this time; read from CoinGecko up to a minute or two earlier.`);
+    expect(sourceOf(price)).toBe(`Source: CoinGecko on-chain pools. As of ${when(T0)}, under 1 min ago. Published at this time; read from CoinGecko shortly before.`);
   });
 
   it('a dust token card shows no details and says why', () => {
@@ -169,6 +169,44 @@ describe('the token card', () => {
     expect(store.needTables).not.toHaveBeenCalled();
   });
 
+  it("a planet file's row keeps the time it was published with, and follows a new file", async () => {
+    at(`?company=nvidia&coin=${MINT}`);
+    let file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Filed', liquidityUsd: 11111 })] };
+    const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(file));
+    renderWith(store, <SidePanel />, T0 + 300);
+    await within(card()).findByRole('heading', { name: 'Filed' });
+    const timeOf = (): string => {
+      const b = figure(/Liquidity/);
+      fireEvent.click(b);
+      const t = sourceOf(b);
+      fireEvent.click(b);
+      return t;
+    };
+    expect(timeOf()).toContain(`As of ${when(T0)}`);
+    // A poll with a new meta and the same planet file: nothing is fetched and the time stays.
+    store.update({ meta: meta({ generatedAt: T0 + 60 }) });
+    expect(store.loadPlanet).toHaveBeenCalledTimes(1);
+    expect(timeOf()).toContain(`As of ${when(T0)}`);
+    // A new planet file: the card shows its row and its time.
+    file = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Filed', liquidityUsd: 77777 })] };
+    store.update({ meta: meta({ generatedAt: T0 + 120 }, { planets: { nvidia: 'eeeeeeeeeeeeeeee' } }) });
+    await waitFor(() => expect(figure(/Liquidity/).textContent).toBe('$77,777'));
+    expect(store.loadPlanet).toHaveBeenCalledTimes(2);
+    expect(timeOf()).toContain(`As of ${when(T0 + 120)}`);
+  });
+
+  it('a newer moons.json row wins over an older planet file row', async () => {
+    at(`?company=nvidia&coin=${MINT}`);
+    const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, tier: 'moon', liquidityUsd: 61000 })] };
+    const store = fakeStore(dataFrom({ companies: [company()], moons: moons([row({ mint: MINT, tier: 'moon', liquidityUsd: 60000 })]) }), () => Promise.resolve(file));
+    renderWith(store, <SidePanel />);
+    await waitFor(() => expect(figure(/Liquidity/).textContent).toBe('$61,000'));
+    store.update({
+      ...dataFrom({ companies: [company()], meta: meta({ generatedAt: T0 + 60 }), moons: moons([row({ mint: MINT, tier: 'moon', liquidityUsd: 65000 })]) }),
+    });
+    expect(figure(/Liquidity/).textContent).toBe('$65,000');
+  });
+
   it('takes the fresher row from the planet file when it arrives', async () => {
     const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [{ ...row({ mint: MINT, liquidityUsd: 99999 }) }] };
     const store = open({ tier: 'asteroid', liquidityUsd: 3000 }, { loadPlanet: () => Promise.resolve(file) });
@@ -204,6 +242,8 @@ describe('the token card', () => {
     expect(card().textContent).toContain('Looking for this token in the full list.');
     store.update({ ...dataFrom({ companies: [company()], chunks: [chunk([row({ mint: MINT, tier: 'faded', name: 'Old Coin' })])] }) });
     expect(within(card()).getByRole('heading', { name: 'Old Coin' })).toBeTruthy();
+    // The focus stays on the card's heading when the searched coin is found.
+    expect(document.activeElement).toBe(within(card()).getByRole('heading', { name: 'Old Coin' }));
     expect(card().textContent).toContain('Details are not collected for dust or faded tokens.');
   });
 

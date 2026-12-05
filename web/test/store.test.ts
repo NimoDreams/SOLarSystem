@@ -343,6 +343,24 @@ describe('the data store', () => {
     expect(h.store.get().rules.surgeRatio.value).toBe(2);
   });
 
+  it('dates the views by the poll that last changed their files, not by the newest meta', async () => {
+    const h = harness();
+    h.o.publish(v1());
+    await h.start();
+    expect(h.store.get().viewsAt).toBe(T0);
+    h.o.publish({ ...v1(), generatedAt: T0 + 60 });
+    await h.poll();
+    expect(h.store.get().meta?.generatedAt).toBe(T0 + 60);
+    expect(h.store.get().viewsAt).toBe(T0);
+    h.o.publish({ ...v1(), generatedAt: T0 + 90, meta: { rules: { ...meta().rules, surgeRatio: 2 } } });
+    await h.poll();
+    expect(h.store.get().viewsAt).toBe(T0);
+    h.o.publish(v2());
+    h.o.publish({ ...v2(), generatedAt: T0 + 120 });
+    await h.poll();
+    expect(h.store.get().viewsAt).toBe(T0 + 120);
+  });
+
   it('turns LIVE into Delayed at 301 s on its own clock, with no poll ending', async () => {
     const h = harness();
     h.o.publish(v1());
