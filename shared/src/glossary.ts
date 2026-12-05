@@ -1,7 +1,15 @@
+import { FACTORIES } from './factories.js';
 import { ALL_RULES, span, usd, type Rule, type RuleId } from './rules.js';
 import { ROLLING_WINDOW } from './schedule.js';
 
 type Rules = Record<RuleId, Rule>;
+
+/** Where an entry is shown: in the tables from plan 3 on, or only once the sky, the constellations or replay is on. */
+export type ShownIn = 'tables' | 'sky' | 'constellations' | 'replay';
+
+/** Items in words: "a, b and c". */
+const inWords = (items: readonly string[]): string =>
+  items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)!}`;
 
 export interface GlossaryEntry {
   id: 'planet' | 'star' | 'moon' | 'asteroid' | 'dust' | 'faded' | 'belt' | 'factory' | 'constellation';
@@ -9,8 +17,8 @@ export interface GlossaryEntry {
   /** The entry in words, from the rule values; it states only the rules in force (default: all). */
   text: (rules: Rules, inForce?: ReadonlySet<RuleId>) => string;
   ruleIds: RuleId[];
-  /** Whether the tables (plan 3) or only the sky (plan 4) show it. */
-  shownIn: 'tables' | 'sky';
+  /** Whether the tables (plan 3) show it, or only the sky, the constellations or replay once each is on. */
+  shownIn: ShownIn;
 }
 
 export const GLOSSARY: readonly GlossaryEntry[] = [
@@ -95,12 +103,14 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     shownIn: 'sky',
     ruleIds: [],
     text: () =>
-      'A factory is a launchpad, drawn as a structure that fires each new memecoin toward its planet. There are five: pump-fun, stonkfun, letsbonk-fun, raydium-launchlab and meteora-dbc. A memecoin from any other origin has no factory and appears at the outer edge of its belt. Factories fire on first launch only.',
+      'A factory is a launchpad, drawn as a structure that fires each new memecoin toward its planet. ' +
+      `There are ${FACTORIES.length}: ${inWords(FACTORIES.map((f) => f.dex))}. ` +
+      'A memecoin from any other origin has no factory and appears at the outer edge of its belt. Factories fire on first launch only.',
   },
   {
     id: 'constellation',
     title: 'Constellation',
-    shownIn: 'sky',
+    shownIn: 'constellations',
     ruleIds: [],
     text: () =>
       'A constellation is a hand-made shape of stars, with a name, a short story and the companies that form it. Stars outside any constellation form the background field.',
@@ -110,7 +120,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
 export interface Limit {
   id: string;
   text: (rules: Rules) => string;
-  shownIn: 'tables' | 'sky';
+  shownIn: ShownIn;
   /** A rule that ships with this limit: where that rule is not in force (an older recorder), the limit does not hold and is not shown. */
   requires?: RuleId;
 }
@@ -151,7 +161,7 @@ export const LIMITS: readonly Limit[] = [
   },
   {
     id: 'replay-start',
-    shownIn: 'sky',
+    shownIn: 'replay',
     text: () => "Replay before the recorder's start date shows launches only, reconstructed from pool creation times.",
   },
   {
@@ -164,5 +174,5 @@ export const LIMITS: readonly Limit[] = [
     shownIn: 'tables',
     text: () => 'A quote token missing from the RWA list is shown as an unlisted company with thinner data until the list maps it.',
   },
-  { id: 'constellations', shownIn: 'sky', text: () => 'Constellations are hand-made tributes, not data.' },
+  { id: 'constellations', shownIn: 'constellations', text: () => 'Constellations are hand-made tributes, not data.' },
 ];

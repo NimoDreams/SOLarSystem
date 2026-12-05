@@ -1,3 +1,5 @@
+import { ROLLING_WINDOW, RULES, span, usd, type Rule, type RuleId } from '@solarsystem/shared';
+
 /** Every number that shapes the sky scene. Reference-frame pixels are for a 1600 x 900 viewport. */
 export const SCENE = {
   focalRef: 953,
@@ -32,4 +34,170 @@ export const SCENE = {
   starCapMaxUsd: 1_000_000_000_000,
   maxFlights: 12,
   labelMaxChars: 24,
+
+  // Belt extent and shape, in planet radii (visual direction 5.4).
+  beltInner: 1.55,
+  beltOuter: 2.45,
+  beltOuterBig: 2.7,
+  beltBigRadius: 30,
+  beltSquashMin: 0.34,
+  beltSquashRange: 0.08,
+  beltTiltMax: 0.35,
+  // Radial structure of the older pieces: share of the belt's width, from the inner edge.
+  ringlets: [0.12, 0.38, 0.6, 0.86],
+  ringletShare: 0.7,
+  ringletSpread: 0.05,
+  // Piece brightness (0..1) and size (css px at landing zoom).
+  dustAlpha: 0.32,
+  alphaMin: 0.3,
+  dustSize: 0.9,
+  sizeMin: 0.6,
+  sizeMax: 2.5,
+  glowShare: 0.2,
+  // Belt drift: rad/s at the inner edge, falling off with radius to this power.
+  driftInner: 0.045,
+  driftPower: 1.5,
+  // Moons: orbits in planet radii, radius in css px, speed in rad/s (visual direction 5.3).
+  moonOrbitStart: 2.95,
+  moonOrbitStep: 0.48,
+  moonRadiusMin: 3,
+  moonRadiusShare: 0.25,
+  moonSpeedInner: 0.12,
+  moonSpeedOuter: 0.05,
+  moonSpeedSteps: 7,
+  // Stars with market data: core and glow radius in css px (visual direction 5.6).
+  starCoreMin: 0.75,
+  starCoreMax: 2,
+  starGlowMin: 3,
+  starGlowMax: 12,
 } as const;
+
+/** The shape of SCENE with its values widened, so a legend text can be built from other values to test it. */
+export type SceneValues = {
+  readonly [K in keyof typeof SCENE]: (typeof SCENE)[K] extends ReadonlyArray<number> ? ReadonlyArray<number> : number;
+};
+
+type Rules = Record<RuleId, Rule>;
+
+/** A share in whole percent: 0.14 is "14%". */
+const pct = (x: number): string => `${Math.round(x * 100)}%`;
+
+const BIG: ReadonlyArray<readonly [number, string]> = [
+  [1e12, 'trillion'],
+  [1e9, 'billion'],
+  [1e6, 'million'],
+];
+
+/** Large dollar amounts in words: "$10 million", "$1 trillion"; smaller ones as `usd` writes them. */
+function bigUsd(n: number): string {
+  for (const [scale, word] of BIG) if (n >= scale) return `$${Number((n / scale).toFixed(2))} ${word}`;
+  return usd(n);
+}
+
+/**
+ * What each mark of the sky means, printed on "How it works". Every number in a text comes from SCENE or from
+ * the rules; a text takes them as arguments (the real ones by default) so a test can build it from others.
+ */
+export const LEGEND: ReadonlyArray<{ id: string; title: string; text: (scene?: SceneValues, rules?: Rules) => string }> = [
+  {
+    id: 'planet-size',
+    title: 'Planet size',
+    text: (s = SCENE) =>
+      "A planet's size is how much its memecoins add up to overall: the liquidity they hold, how much they have traded on an average day lately, and how many there are. " +
+      `The smallest planet is drawn with a radius of ${s.radiusMin} pixels and the largest with ${s.radiusMax} pixels in the opening view, and everything in the sky scales with the window.`,
+  },
+  {
+    id: 'planet-direction',
+    title: 'Where a planet sits',
+    text: (s = SCENE) =>
+      'Where a planet sits shows its heat: how unusual its activity is right now. The hottest planet is straight ahead when the page opens, the next is to its right, the next to its left, and so on outward, so the quietest planets meet behind you. ' +
+      `Ranks are brought up to date every ${span(s.rerankEverySec)}. When they change, planets glide to their new places over ${s.rerankGlideSec} seconds, never while you hold the pointer down or have a planet selected. ` +
+      'A company not yet on the stock list sits at the quiet end, after the ranked planets, in grey.',
+  },
+  {
+    id: 'halo',
+    title: 'The gold halo',
+    text: (_s = SCENE, r = RULES) =>
+      `A planet is surging when its ratio, worked out as above, reaches ${r.surgeRatio.value} times and its activity is at least ${usd(r.surgeActivityUsd.value)}. ` +
+      'A surging planet wears a soft gold halo that pulses slowly. Gold in the sky always means something is happening.',
+  },
+  {
+    id: 'rings',
+    title: 'Rings',
+    text: () =>
+      "Each ring around a planet is one issuer of its tokens, in that issuer's colour, the same colour it has in the tables. " +
+      'Rings run from the inside out in a fixed issuer order, so an issuer keeps its place from planet to planet. ' +
+      'The more issuers a planet has, the thinner its rings, so together they always fill the same band.',
+  },
+  {
+    id: 'body-colour',
+    title: 'Body colour',
+    text: () =>
+      "A planet's body takes a muted version of its company's brand colour, chosen by hand. " +
+      'A company with no clear brand colour, or one that became a planet after the colours were chosen, is grey. ' +
+      'The colour helps you recognise a planet and says nothing about the data.',
+  },
+  {
+    id: 'belt-position',
+    title: 'Where a memecoin sits in the belt',
+    text: (s = SCENE) =>
+      "Each point in a planet's belt is one of its memecoins that is not a moon: an asteroid or dust. Its distance from the planet is its age. " +
+      `A memecoin launched less than ${s.freshHours} hours ago sits in the outer ${pct(s.freshBand)} of the belt and moves inward through it as the hours pass. ` +
+      `After that it keeps moving inward, quickly at first and then more slowly, and reaches the inner edge at ${s.ageInnerDays} days old. ` +
+      `About ${pct(s.ringletShare)} of the older memecoins gather on a few thin ringlets, so a busy belt reads as one ringed structure. ` +
+      'The belt turns slowly, its inner part faster than its outer part.',
+  },
+  {
+    id: 'belt-brightness',
+    title: 'Brightness and size in the belt',
+    text: (s = SCENE, r = RULES) =>
+      `An asteroid's brightness is how much it traded over ${ROLLING_WINDOW}, on a logarithmic scale: ${pct(s.alphaMin)} bright with no trading, and fully bright at ${usd(s.brightVolumeUsd)} or more. ` +
+      `Its size is the liquidity of its deepest pool: ${s.sizeMin} pixels at ${usd(s.sizeLiquidityMinUsd)} or less, up to ${s.sizeMax} pixels at ${usd(s.sizeLiquidityMaxUsd)} or more. ` +
+      `The brightest ${pct(s.glowShare)} of a planet's asteroids also glow. ` +
+      `Dust, which traded under ${usd(r.activeVolumeUsd.value)} over ${ROLLING_WINDOW}, is drawn small and faint, all alike.`,
+  },
+  {
+    id: 'gold-pieces',
+    title: 'Gold points',
+    text: (s = SCENE) =>
+      `A gold point in a belt is a memecoin launched less than ${s.freshHours} hours ago. ` +
+      'It glows and sits at the outer edge of the belt, so a burst of launches thickens that edge in gold. ' +
+      `Once it is ${s.freshHours} hours old it is drawn as the asteroid or dust it is.`,
+  },
+  {
+    id: 'moons',
+    title: 'Moons',
+    text: (s = SCENE) =>
+      'A moon has left the belt and has its own ruled orbit outside it. ' +
+      'Orbits go by seniority: the moon that has held the title longest is innermost, so moons do not swap orbits when their volumes change. ' +
+      `A moon's size is how much it traded over ${ROLLING_WINDOW}: a radius of ${s.moonRadiusMin} pixels at ${usd(s.moonVolumeMinUsd)} or less, ` +
+      `growing on a logarithmic scale to ${pct(s.moonRadiusShare)} of its planet's radius at ${usd(s.moonVolumeMaxUsd)} or more. ` +
+      'Inner moons move faster than outer ones.',
+  },
+  {
+    id: 'stars',
+    title: 'Stars',
+    text: (s = SCENE) =>
+      'Every star is a real company with tokens on Solana and no memecoin yet. ' +
+      'A star with market data has a warm white core and a glow in the colour of its first issuer. ' +
+      `Both grow with its market cap across all chains, on a logarithmic scale, from the smallest at ${bigUsd(s.starCapMinUsd)} or less to the largest at ${bigUsd(s.starCapMaxUsd)} or more. ` +
+      'A star that CoinGecko has no market data for is a small grey point with no glow.',
+  },
+  {
+    id: 'factories',
+    title: 'Factories and launches',
+    text: (s = SCENE) =>
+      'The factories below the band are the launchpads where memecoins are made. ' +
+      "When a memecoin launches, a gold point flies from its factory to the outer edge of its planet's belt, and a thin gold ring marks where it lands. " +
+      'A memecoin from any other launchpad has no factory and appears with the ring alone. ' +
+      `At most ${s.maxFlights} flights are shown at once: in a burst, the rest land with the ring alone. ` +
+      'With reduced motion turned on, every launch shows its ring without the flight.',
+  },
+  {
+    id: 'not-drawn',
+    title: 'What is not drawn',
+    text: (_s = SCENE, r = RULES) =>
+      `Faded memecoins, quiet for more than ${r.fadeAfterDays.value} days, are not drawn. They stay in the tables, and one that trades again returns to its belt. ` +
+      'The sky goes all the way round you: the planets behind you, with their memecoins, are still there, a turn away.',
+  },
+];

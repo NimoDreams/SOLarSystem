@@ -1,6 +1,7 @@
 // How each recorder interval is worded on the How it works page. Every period is printed from SCHEDULE, never
 // typed: the wording says only what kind of pace a key sets.
-import { SCHEDULE, span } from '@solarsystem/shared';
+import { SCHEDULE, span, type ShownIn } from '@solarsystem/shared';
+import type { Features } from '../state/scene.js';
 
 const DAY = 86400;
 
@@ -41,6 +42,6 @@ export const howOften = (keys: ReadonlyArray<keyof typeof SCHEDULE>): string =>
     return w === null ? [] : [w(period(SCHEDULE[k]))];
   }).join('; ');
 
-/** The entries the page shows: the tables' ones, and the sky's only once the sky is built. */
-export const shownNow = <T extends { shownIn: 'tables' | 'sky' }>(entries: readonly T[], sceneBuilt: boolean): T[] =>
-  entries.filter((e) => sceneBuilt || e.shownIn === 'tables');
+/** The entries the page shows: the tables' ones always, the others only once their feature is on. */
+export const shownNow = <T extends { shownIn: ShownIn }>(entries: readonly T[], features: Features): T[] =>
+  entries.filter((e) => e.shownIn === 'tables' || features[e.shownIn]);

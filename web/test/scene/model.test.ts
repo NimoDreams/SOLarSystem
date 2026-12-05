@@ -1,0 +1,152 @@
+import { buildRules, keys, type CompanyEntry, type SystemFile } from '@solarsystem/shared';
+import { describe, expect, it } from 'vitest';
+import { coinKey, coinViews, companyViews, type CoinView, type CompanyView } from '../../src/data/merge.js';
+import { readMeta, readMoons, readSystem } from '../../src/data/validate.js';
+import { PALETTE } from '../../src/scene/palette.js';
+import { planetColours } from '../../src/scene/sky/colour.js';
+import { factoryDirs, starDir } from '../../src/scene/sky/layout.js';
+import { buildSky } from '../../src/scene/sky/model.js';
+import { issuerRings } from '../../src/scene/sky/rings.js';
+import { company, planetEntry, system } from '../data-fixtures.js';
+import { sampleFiles } from '../data-fixtures.js';
+
+const NOW = 1_800_000_000;
+
+/** Views of hand-made companies, as the store makes them. */
+function views(companies: CompanyEntry[]): CompanyView[] {
+  return companyViews(system(companies) as SystemFile, buildRules());
+}
+
+const star = (id: string, o: Partial<CompanyEntry> = {}): CompanyEntry => {
+  const c = company({ id, ...o });
+  delete c.planet;
+  return { ...c, kind: 'star' };
+};
+
+describe('buildSky', () => {
+  it('builds a model from the sample snapshot', () => {
+    const files = sampleFiles();
+    const json = (k: string): unknown => JSON.parse(files.get(k)!.toString('utf8'));
+    const meta = readMeta(json(keys.meta))!;
+    const sys = readSystem(json(keys.system))!;
+    const moonsFile = readMoons(json(keys.moons))!;
+    const companies = companyViews(sys, buildRules(meta.rules));
+    const inFile = new Set(moonsFile.moons.map(coinKey));
+    const moons = coinViews({ system: sys, chunks: [], moons: moonsFile, arrivals: null }).filter((c) => inFile.has(coinKey(c)));
+
+    const sky = buildSky({ companies, moons, nowSec: meta.generatedAt });
+    expect(sky.planets.length).toBe(companies.filter((c) => c.kind === 'planet').length);
+    expect(sky.stars.length).toBe(companies.filter((c) => c.kind === 'star').length);
+    const bodies = companies.reduce((n, c) => n + (c.planet?.bodies.length ?? 0), 0);
+    expect(bodies).toBeGreaterThan(0);
+    expect(sky.planets.reduce((n, p) => n + p.pieces.mints.length + p.moons.length, 0)).toBe(bodies);
+    expect(sky.planets.reduce((n, p) => n + p.moons.length, 0)).toBe(moonsFile.moons.length);
+    for (const p of sky.planets) {
+      for (const v of [p.place.dir.az, p.place.dir.el, p.place.radius, ...p.pieces.t, ...p.pieces.size, ...p.pieces.alpha]) {
+        expect(Number.isFinite(v)).toBe(true);
+      }
+      for (const m of p.moons) for (const v of [m.orbit, m.radius, m.speed, m.phase]) expect(Number.isFinite(v)).toBe(true);
+      expect(p.bodies).toBe(p.pieces.mints.length + p.moons.length);
+    }
+    expect(sky.factories).toEqual(factoryDirs());
+  });
+
+  it('sorts planets smallest radius first, then id, stand-ins included', () => {
+    const cs = views([
+      company({ id: 'big', planet: planetEntry({ liquidityUsd: 1e7, avgDailyVolume7dUsd: 1e6 }) }),
+      company({ id: 'b-small', planet: planetEntry({ liquidityUsd: 10, avgDailyVolume7dUsd: 1 }) }),
+      company({ id: 'a-small', planet: planetEntry({ liquidityUsd: 10, avgDailyVolume7dUsd: 1 }) }),
+      company({ id: 'unlisted:x', unlisted: true, planet: planetEntry({ liquidityUsd: 1e5, avgDailyVolume7dUsd: 1e4 }) }),
+      star('s'),
+    ]);
+    const sky = buildSky({ companies: cs, moons: [], nowSec: NOW });
+    expect(sky.planets.map((p) => p.id)).toEqual(['a-small', 'b-small', 'unlisted:x', 'big']);
+    const radii = sky.planets.map((p) => p.place.radius);
+    expect([...radii].sort((a, b) => a - b)).toEqual(radii);
+    const standIn = sky.planets.find((p) => p.id === 'unlisted:x')!;
+    expect(standIn.unlisted).toBe(true);
+    expect(standIn.heatRank).toBeNull();
+    expect([standIn.body, standIn.dark]).toEqual(['#9aa0a8', '#4a4f58']);
+  });
+
+  it("puts a planet's issuers on rings in issuer order, each in its palette colour", () => {
+    const issuer = (id: string, name: string) => ({ id, name, tokens: [] });
+    const cs = views([
+      company({
+        id: 'p',
+        issuers: [issuer('zeta-co', 'Zeta'), issuer('unknown', 'Unknown'), issuer('ondo-tokenized-assets', 'Ondo'), issuer('xstocks-ecosystem', 'xStocks')],
+        planet: planetEntry(),
+      }),
+    ]);
+    const [p] = buildSky({ companies: cs, moons: [], nowSec: NOW }).planets;
+    const geometry = issuerRings(p!.place.radius, 4);
+    expect(p!.rings).toEqual([
+      { colour: PALETTE['--issuer-xstocks'], issuer: 'xStocks', ...geometry[0] },
+      { colour: PALETTE['--issuer-ondo'], issuer: 'Ondo', ...geometry[1] },
+      { colour: PALETTE['--issuer-4'], issuer: 'Zeta', ...geometry[2] },
+      { colour: PALETTE['--issuer-unknown'], issuer: 'Unknown', ...geometry[3] },
+    ]);
+    expect(p!.body).toBe(planetColours('p').body);
+  });
+
+  it("gives each planet its own moons, the belt the rest, and carries its ticker, rank and surge", () => {
+    const cs = views([
+      company({
+        id: 'p',
+        symbol: 'PPP',
+        planet: planetEntry({
+          bodies: [
+            ['m1', 0, NOW - 86400 * 9, 90000, 9000],
+            ['a1', 1, NOW - 86400 * 9, 900, 90],
+            ['d1', 2, NOW - 86400 * 9, 9, 0],
+          ],
+        }),
+      }),
+      company({ id: 'q', planet: planetEntry({ bodies: [] }) }),
+    ]);
+    const moons = [
+      { mint: 'm1', companyId: 'p', tier: 'moon', tierSince: 5, volume24hUsd: 9000, name: 'M' },
+      { mint: 'm2', companyId: 'p', tier: 'asteroid', tierSince: 5, volume24hUsd: 9000, name: 'not a moon now' },
+    ] as CoinView[];
+    const sky = buildSky({ companies: cs, moons, nowSec: NOW });
+    const p = sky.planets.find((x) => x.id === 'p')!;
+    expect(p.ticker).toBe('PPP');
+    expect(p.moons.map((m) => m.mint)).toEqual(['m1']);
+    expect(p.pieces.mints).toEqual(['a1', 'd1']);
+    expect(p.bodies).toBe(3);
+    expect(p.heatRank).toBe(cs.find((c) => c.id === 'p')!.heatRank);
+    expect(p.surging).toBe(cs.find((c) => c.id === 'p')!.surging);
+    const q = sky.planets.find((x) => x.id === 'q')!;
+    expect(q.moons).toEqual([]);
+    expect(q.pieces.mints).toEqual([]);
+  });
+
+  it('lights a star with market data, sized by market cap, and leaves one without as a grey point', () => {
+    const issuer = (id: string, name: string) => ({ id, name, tokens: [] });
+    const cs = views([
+      star('small', { marketCapUsd: 1e7, priceUsd: 1, issuers: [issuer('backpack-securities-ecosystem', 'Backpack'), issuer('xstocks-ecosystem', 'xStocks')] }),
+      star('large', { marketCapUsd: 1e13, priceUsd: 1, issuers: [issuer('ondo-tokenized-assets', 'Ondo')] }),
+      star('mid', { marketCapUsd: Math.sqrt(1e7 * 1e12), priceUsd: null, issuers: [] }),
+      star('price-only', { marketCapUsd: null, priceUsd: 2, issuers: [issuer('ondo-tokenized-assets', 'Ondo')] }),
+      star('dark', { marketCapUsd: null, priceUsd: null, issuers: [issuer('ondo-tokenized-assets', 'Ondo')] }),
+      company({ id: 'planet', planet: planetEntry() }),
+    ]);
+    const stars = new Map(buildSky({ companies: cs, moons: [], nowSec: NOW }).stars.map((s) => [s.id, s]));
+    expect([...stars.keys()].sort()).toEqual(['dark', 'large', 'mid', 'price-only', 'small']);
+    expect(stars.get('small')).toMatchObject({ lit: true, core: 0.75, glow: 3, colour: PALETTE['--issuer-xstocks'] });
+    expect(stars.get('large')).toMatchObject({ lit: true, core: 2, glow: 12, colour: PALETTE['--issuer-ondo'] });
+    expect(stars.get('mid')!.core).toBeCloseTo(0.75 + 1.25 * 0.5, 9);
+    expect(stars.get('mid')!.glow).toBeCloseTo(3 + 9 * 0.5, 9);
+    expect(stars.get('mid')!.colour).toBe(PALETTE['--issuer-unknown']);
+    expect(stars.get('price-only')).toMatchObject({ lit: true, core: 0.75, glow: 3 });
+    expect(stars.get('dark')).toMatchObject({ lit: false, colour: '#7d8798', core: 0.75, glow: 0 });
+    expect(stars.get('dark')!.dir).toEqual(starDir('dark'));
+  });
+
+  it('builds an empty sky from no companies', () => {
+    const sky = buildSky({ companies: [], moons: [], nowSec: NOW });
+    expect(sky.planets).toEqual([]);
+    expect(sky.stars).toEqual([]);
+    expect(sky.factories).toHaveLength(5);
+  });
+});

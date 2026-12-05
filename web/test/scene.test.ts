@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasWebGL, SCENE_BUILT, viewMode } from '../src/state/scene.js';
+import { FEATURES, hasWebGL, SCENE_BUILT, viewMode } from '../src/state/scene.js';
 
 const NOTICE = 'Your browser cannot show the sky (WebGL is unavailable). The tables hold the same data.';
 
@@ -11,6 +11,10 @@ function fakeDocument(answer: () => unknown): Document {
 describe('scene', () => {
   it('the sky is not built yet', () => {
     expect(SCENE_BUILT).toBe(false);
+  });
+
+  it('no sky feature is on yet: the sky, constellations and replay come later', () => {
+    expect(FEATURES).toEqual({ sky: false, constellations: false, replay: false });
   });
 
   it('without a built scene the page is tables only, with no notice, whatever WebGL says', () => {
