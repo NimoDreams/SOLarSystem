@@ -1003,7 +1003,7 @@ curl -sI "$SITE/no-such-page" | grep -i '^HTTP\|^content-type'
 
 Expect `HTTP/2 200`; then `cache-control: max-age=60` and a `content-type` of `text/javascript` or `application/javascript`; then `HTTP/2 404` with `content-type: text/html`. If the last one shows `application/xml` instead, the `404.html` page is missing: do 9.4 again.
 
-Checks 4 and 5 are for the placeholder page. Once the web app is uploaded (`site-v1` and later), use the checks in 15.6 instead.
+Checks 4 and 5 are for the placeholder page. Once the web app is uploaded (`site-v1` and later), use the checks in 15.6 instead; for `site-v3` and later, the checks in the browser are in 17.4.
 
 **5. In a browser:**
 
@@ -1752,7 +1752,7 @@ Expect `BucketName is set`. If it says `BucketName is NOT set`, do not go on: ch
 aws s3 sync web/dist/assets "s3://$BUCKET/site/assets/" --cache-control "public, max-age=31536000, immutable" --region us-east-1 --dryrun
 ```
 
-Expect only lines starting `(dryrun) upload: web/dist/assets/`, each going to a path ending in `/site/assets/<the same name>`. Among them must be the three new `.js` files (`index-`, `SkyView-`, `renderer-`) and the two `.css` files. The fonts may be listed too (their names are unchanged; `aws s3 sync` sends them again because the build is newer). No `delete` line (this command has no `--delete`). If any line names a path not under `/site/assets/`, stop and ask the agents.
+Expect only lines starting `(dryrun) upload: web/dist/assets/`, each going to a path ending in `/site/assets/<the same name>`. On the first upload of `site-v3`, among them must be the three new `.js` files (`index-`, `SkyView-`, `renderer-`) and the two `.css` files; when you run it again, fewer lines or none is fine (15.5, "Running this section again"). The fonts may be listed too (their names are unchanged; `aws s3 sync` sends them again because the build is newer). No `delete` line (this command has no `--delete`). If any line names a path not under `/site/assets/`, stop and ask the agents.
 
 Then the same command without `--dryrun`:
 
@@ -1806,9 +1806,9 @@ open "$SITE"
 
 The address is in the address bar; keep it out of screenshots you share. Expect, within a few seconds:
 
-1. **The sky opens.** A night-blue paper background with faint ruled lines. Planets drawn as engraved globes, in **three loose rows** around the middle of the window: scattered, not in one straight line. Each has its ticker below it, most have a belt of small glowing points around them, and some have small moons on thin ruled orbits. Small glowing points above and below are stars. Below the planets, a little right of centre, a small drawing of a factory labelled `pump.fun`. Over the sky: the name and `LIVE` at the top left, "New arrivals" on the left, the "Sky" and "Tables" switch at the top centre with "Sky" filled in, and a ruled strip near the bottom with `HOTTEST NOW` in the middle and `QUIET` at both ends.
+1. **The sky opens.** A night-blue paper background with faint ruled lines. Planets drawn as engraved globes, in **three loose rows** around the middle of the window: scattered, not in one straight line. Most have their ticker below them (a label that would run into a bigger planet's shows when you point at its planet), most have a belt of small glowing points around them, and some have small moons on thin ruled orbits. Small glowing points above and below are stars. Below the planets, a little right of centre and just above the ruled strip at the bottom, a small drawing of a factory labelled `pump.fun`. On a shorter window the factory or its label can sit behind the strip: press on empty sky and drag upward a little to bring it into view. Over the sky: the name and `LIVE` at the top left, "New arrivals" on the left, the "Sky" and "Tables" switch at the top centre with "Sky" filled in, and a ruled strip near the bottom with `HOTTEST NOW` in the middle and `QUIET` at both ends.
 2. **Dragging turns it.** Press on empty sky and drag sideways: the sky turns left or right, all the way round if you keep going. Drag up or down: it tilts a little, and stops at a limit. The white brackets on the compass strip move with the view.
-3. **A planet.** Hover over a planet: a small label shows its ticker and number of bodies. Click it: the sky turns and zooms so the planet sits left of centre, the other planets dim, and its panel opens on the right (the same panel as in `site-v2`). Click a moon of that planet: its card opens. Press Esc once to close the card, again to step back to the opening view (clicking empty sky also steps back).
+3. **A planet.** Hover over a planet: a small label shows its ticker and number of bodies. Click it: the sky turns and zooms so the planet sits left of centre, the other planets dim, and its panel opens on the right (the same panel as in `site-v2`). Click a moon of that planet: its card opens. Press Esc once to close the card, again to step back out to the wide view, still turned toward that planet (clicking empty sky also steps back).
 4. **The drawer.** Click "Tables" at the top centre. A drawer rises over the lower part of the window with the four tabs, Planets, Moons, Asteroids and Stars. Click a row in the Planets tab: the drawer closes, the sky turns to that planet and its panel opens. Click "Sky" to lower the drawer without choosing a row.
 5. **The compass strip.** Click anywhere on the strip at the bottom: the sky turns to that direction. The dots on it are the planets, all the way round.
 6. **"How it works".** Click it at the bottom right. Besides the rules and sources of `site-v2`, it now has a section **"Reading the sky"**, with entries such as "Planet size", "Where a planet sits", "Moons", "Stars" and "Factories and launches". Close it with Esc or its close button.

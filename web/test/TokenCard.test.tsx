@@ -171,6 +171,8 @@ describe('the token card', () => {
     const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'From File' })] };
     const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(filed(file)));
     renderWith(store, <SidePanel />);
+    // The planet file's answer, applied inside act: the card's effects (the figures' subscriptions) are in before a click.
+    await act(async () => {});
     expect(await within(card()).findByRole('heading', { name: 'From File' })).toBeTruthy();
     expect(store.needTables).not.toHaveBeenCalled();
   });
@@ -181,6 +183,8 @@ describe('the token card', () => {
     let fileAt = T0;
     const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(filed(file, fileAt)));
     renderWith(store, <SidePanel />, T0 + 300);
+    // The planet file's answer, applied inside act: the card's effects (the figures' subscriptions) are in before a click.
+    await act(async () => {});
     await within(card()).findByRole('heading', { name: 'Filed' });
     const timeOf = (): string => {
       const b = figure(/Liquidity/);
@@ -209,6 +213,7 @@ describe('the token card', () => {
       const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Fresh', priceUsd: 0.25, dexes: ['pump-fun', 'raydium'] })] };
       const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(filed(file, T0)));
       renderWith(store, <SidePanel />, T0 + 120);
+      await act(async () => {});
       await within(card()).findByRole('heading', { name: 'Fresh' });
       // A minute later system.json names the coin as a body (it was just launched); the planet file is unchanged.
       const launched = company({ planet: planetEntry({ bodies: [body(MINT, 1, 3000, 500)] }) });

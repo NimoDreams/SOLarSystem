@@ -399,17 +399,17 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   }, []);
 
   // The arrivals list, watched from the first one loaded (which is what came before: nothing is replayed), against the
-  // data's own time.
+  // data's own time. It is shown the list on every poll (each brings a new data time), not only when the list changes,
+  // so its gap rule measures the time since the list was last seen.
   const watcher = useRef<ReturnType<typeof createArrivalWatcher> | null>(null);
   const arrivalsLoaded = data.publishedAt.arrivals !== null;
   const { arrivals } = data;
   useEffect(() => {
     if (import.meta.env.DEV && replay !== null) return;
-    const nowSec = at.current;
-    if (!arrivalsLoaded || nowSec === null) return;
+    if (!arrivalsLoaded || generatedAt === null) return;
     watcher.current ??= createArrivalWatcher();
-    showEvents(watcher.current(arrivals, nowSec));
-  }, [arrivals, arrivalsLoaded, showEvents, replay]);
+    showEvents(watcher.current(arrivals, generatedAt));
+  }, [arrivals, generatedAt, arrivalsLoaded, showEvents, replay]);
 
   // Dev only: the sample's own launches replayed, re-timed to the moment they are replayed; the ranks turned in `glide`.
   const arrivalsRef = useRef(arrivals);

@@ -103,6 +103,12 @@ describe('stylesheets', () => {
     expect(rules(shell, '.drawer .table-scroll').some((b) => declares(b, 'min-height', '0'))).toBe(true);
   });
 
+  it('the attribution over the sky has the compass box\'s panel fill behind it, so it stays readable over a globe', () => {
+    const shell = css('shell/shell.css');
+    expect(rules(shell, '.sky-colophon').some((b) => declares(b, 'background-color', 'var(--panel)'))).toBe(true);
+    expect(rules(shell, '.compass').some((b) => declares(b, 'background-color', 'var(--panel)'))).toBe(true);
+  });
+
   it('raises the drawer over 0.5 s on the curve of visual direction 8, and cuts it under reduced motion', () => {
     const shell = css('shell/shell.css');
     for (const selector of ['.drawer', '.drawer-open']) {
