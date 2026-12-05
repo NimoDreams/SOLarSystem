@@ -1,11 +1,11 @@
-import { ALL_RULES, buildRules, keys, type TierFacts } from '@solarsystem/shared';
+import { ALL_RULES, buildRules, type TierFacts } from '@solarsystem/shared';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
 import { TierBadge } from '../src/cards/TierBadge.js';
 import { when } from '../src/format.js';
 import { readMeta, readRulesInForce } from '../src/data/validate.js';
-import { meta, sampleFiles, T0 } from './data-fixtures.js';
+import { meta, T0 } from './data-fixtures.js';
 
 afterEach(() => {
   cleanup();
@@ -96,8 +96,10 @@ describe('TierBadge', () => {
   });
 
   describe('says only what the rules in force say', () => {
-    // The sample is recorder-v5 data: twelve rules, a moon bar of $50,000, no volume bar, no silence limit.
-    const raw = JSON.parse(sampleFiles().get(keys.meta)!.toString('utf8'));
+    // Recorder-v5 data, built from the fixture meta: twelve rules, a moon bar of $50,000, no volume bar, no silence limit.
+    const raw = JSON.parse(JSON.stringify(meta()));
+    delete raw.rules.moonVolumeUsd;
+    delete raw.rules.moonSilentDays;
     const v5 = { rules: buildRules(readMeta(raw)!.rules, readRulesInForce(raw)), inForce: readRulesInForce(raw) };
     const v6raw = JSON.parse(JSON.stringify(meta()));
     const v6 = { rules: buildRules(readMeta(v6raw)!.rules, readRulesInForce(v6raw)), inForce: readRulesInForce(v6raw) };

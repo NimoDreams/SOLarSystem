@@ -10,3 +10,4 @@ export * from './links.js';
 export * from './explain.js';
 export * from './solana.js';
 export * from './currencies.js';
+export * from './factories.js';

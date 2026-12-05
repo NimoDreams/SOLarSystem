@@ -27,15 +27,21 @@ describe('validation of published files', () => {
     expect(readRulesInForce(json({ ...meta(), rules: { ...meta().rules, moonVolumeUsd: '5000', normDays: null, somethingNew: 3 } })).size).toBe(12);
     expect(readRulesInForce(json({ ...meta(), rules: undefined })).size).toBe(0);
     expect(readRulesInForce(null).size).toBe(0);
-    // The sample is recorder-v5 data.
+    // The sample is recorder-v6 data: all fourteen rules are in force, the volume bar and the silence limit included.
     const sample = readRulesInForce(JSON.parse(sampleFiles().get(keys.meta)!.toString('utf8')));
-    expect(sample.size).toBe(12);
-    expect(sample.has('moonVolumeUsd') || sample.has('moonSilentDays')).toBe(false);
+    expect([...sample].sort()).toEqual([...ALL_RULES].sort());
+    expect(sample.size).toBe(14);
   });
 
   it('accepts every file of the sample', () => {
     const files = sampleFiles();
-    expect(files.size).toBe(49);
+    // meta, system, arrivals and moons, then one file per planet and one per table chunk, as meta lists them.
+    const listed = readMeta(JSON.parse(files.get(keys.meta)!.toString('utf8')))!;
+    const expectedPlanets = Object.keys(listed.files.planets).length;
+    const expectedChunks = listed.files.tables!.chunks;
+    expect(files.size).toBe(4 + expectedPlanets + expectedChunks);
+    expect(expectedPlanets).toBe(99);
+    expect(expectedChunks).toBe(5);
     const parse = (key: string): unknown => JSON.parse(files.get(key)!.toString('utf8'));
     let planets = 0;
     let chunks = 0;
@@ -65,8 +71,8 @@ describe('validation of published files', () => {
         throw new Error(`unexpected sample file ${key}`);
       }
     }
-    expect(planets).toBe(41);
-    expect(chunks).toBe(4);
+    expect(planets).toBe(expectedPlanets);
+    expect(chunks).toBe(expectedChunks);
     // A valid file reads back as itself: nothing in the sample needed cleaning.
     expect(readSystem(parse('system.json'))).toEqual(parse('system.json'));
     expect(readMoons(parse('moons.json'))).toEqual(parse('moons.json'));

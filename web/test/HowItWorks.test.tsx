@@ -7,7 +7,6 @@ import {
   RULE_VALUES,
   SCHEDULE,
   SOURCES,
-  keys,
   span,
   usd,
   type RuleId,
@@ -20,7 +19,7 @@ import { when } from '../src/format.js';
 import { HOW_OFTEN, period, shownNow } from '../src/how/howOften.js';
 import { at, dataFrom, fakeStore, renderWith, search } from './cards-helpers.js';
 import { readMeta, readRulesInForce } from '../src/data/validate.js';
-import { company, meta, sampleFiles } from './data-fixtures.js';
+import { company, meta } from './data-fixtures.js';
 import { read, WEB, walk } from './helpers.js';
 
 beforeEach(() => at(''));
@@ -329,8 +328,10 @@ describe('the How it works page', () => {
         .map((a) => a.getAttribute('href')!)
         .filter((h) => h.startsWith('?how=rule-'));
 
-    it('with recorder-v5 data (the sample): twelve rule sections, no volume bar, no silence limit', () => {
-      const raw = JSON.parse(sampleFiles().get(keys.meta)!.toString('utf8'));
+    it('with recorder-v5 data (a fixture meta without the two newer rules): twelve rule sections, no volume bar, no silence limit', () => {
+      const raw = JSON.parse(JSON.stringify(meta()));
+      delete raw.rules.moonVolumeUsd;
+      delete raw.rules.moonSilentDays;
       open('?how=', dataFrom({ companies: [company()], meta: readMeta(raw)!, rulesInForce: readRulesInForce(raw) }));
       expect(ruleSections()).toHaveLength(12);
       expect(ruleSections()).not.toContain('rule-moonVolumeUsd');

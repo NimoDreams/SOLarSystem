@@ -17,7 +17,7 @@ describe('the sample snapshot, end to end', () => {
       [keys.moons, m.files.moons],
       ...Object.entries(m.files.planets).map(([id, hash]): [string, string] => [keys.planet(id), hash]),
     ];
-    expect(named).toHaveLength(3 + 41);
+    expect(named).toHaveLength(3 + 99);
     for (const [key, hash] of named) {
       const bytes = files.get(key);
       expect(bytes, key).toBeDefined();
@@ -44,10 +44,11 @@ describe('the sample snapshot, end to end', () => {
     expect(d.arrivals).toHaveLength(raw(keys.arrivals)['events']!.length);
     expect(d.moons).toHaveLength(raw(keys.moons)['moons']!.length);
     expect(d.companies.filter((c) => c.heatRank !== null).length).toBe(d.meta!.counts.planets);
-    // recorder-v5 data: its twelve rules are in force, and the moon bar is stated by liquidity alone.
-    expect(d.rulesInForce.size).toBe(12);
-    expect(d.rules.moonLiquidityUsd.value).toBe(50000);
-    expect(d.rules.moonLiquidityUsd.statement).not.toMatch(/volume/);
+    // recorder-v6 data: all fourteen rules are in force, and the moon bar is liquidity of $25,000 with a volume half.
+    expect(d.rulesInForce.size).toBe(14);
+    expect(d.rules.moonLiquidityUsd.value).toBe(25000);
+    expect(d.rules.moonVolumeUsd.value).toBe(5000);
+    expect(d.rules.moonSilentDays.value).toBe(7);
     store.needTables();
     await vi.waitFor(() => expect(store.get().tablesState).toBe('ready'), { timeout: 5000 });
     const tableRows = [0, 1, 2, 3].reduce((n, i) => n + raw(keys.table(d.meta!.files.tables!.version, i))['rows']!.length, 0);
