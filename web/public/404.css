@@ -1,0 +1,42 @@
+/* The 404 page cannot use the hashed build assets. Values match src/theme/tokens.css. */
+html,
+body {
+  margin: 0;
+  background: #0f1a2b; /* --paper */
+  color: #e9dfc6; /* --ink */
+  font-family: serif;
+}
+
+.frame {
+  margin: 12px;
+  padding: 16px 20px;
+  border: 1px solid rgba(233, 223, 198, 0.55); /* --ink-55 */
+  outline: 1px solid rgba(233, 223, 198, 0.55);
+  outline-offset: 3px;
+}
+
+.wordmark {
+  margin: 0 0 24px;
+  font-size: 20px; /* --size-wordmark */
+  font-weight: 400;
+  letter-spacing: 4px; /* --tracking-wordmark */
+}
+
+.wordmark-sol {
+  color: #d0a95c; /* --gold */
+}
+
+a {
+  color: inherit;
+}
+
+a:focus-visible {
+  outline: 1px solid #ffffff; /* --focus */
+  outline-offset: 2px;
+}
+
+.attribution {
+  font-style: italic;
+  font-size: 12px; /* --size-attribution */
+  color: rgba(233, 223, 198, 0.6); /* --ink-60 */
+}

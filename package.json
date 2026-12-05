@@ -9,7 +9,8 @@
   "workspaces": [
     "shared",
     "recorder",
-    "infra"
+    "infra",
+    "web"
   ],
   "scripts": {
     "test": "vitest run",
@@ -19,7 +20,8 @@
     "recorder": "node recorder/dist/main.js",
     "recorder:status": "node recorder/dist/status.js",
     "publisher": "node recorder/dist/publish.js",
-    "rehearse": "bash scripts/rehearse-server.sh"
+    "rehearse": "bash scripts/rehearse-server.sh",
+    "dev:web": "npm run dev -w web"
   },
   "devDependencies": {
     "typescript": "^5.9.0",

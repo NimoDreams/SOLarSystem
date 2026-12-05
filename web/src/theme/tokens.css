@@ -1,0 +1,62 @@
+/*
+ * Design tokens. Every value comes from docs/visual-direction.md:
+ * colours from section 3.1 (base palette) and 3.2 (issuers), type from section 4,
+ * shell sizes from section 7.1. Components use these properties, never a literal colour.
+ */
+:root {
+  /* 3.1 Base palette */
+  --paper: #0f1a2b;
+  --paper-mottle-light: #1c2c46;
+  --paper-mottle-dark: #0a1220;
+  --paper-mottle-opacity: 0.35;
+  --panel: rgba(20, 33, 54, 0.94);
+  --ink: #e9dfc6;
+  --gold: #d0a95c; /* events only: launches, surges, live, constellations */
+  --gold-glow: #e8b860;
+  --fresh-arrival: #f3cf86;
+  --asteroid: #dfe6f2;
+  --dust: rgba(150, 165, 190, 0.32);
+  --asteroid-glow: #cfdcf2;
+  --shadow-hatching: rgba(6, 11, 22, 0.85);
+  --up: #9fcaa0;
+  --down: #dc8c80;
+  --focus: #ffffff; /* selection and focus rings */
+
+  /* Ink at the opacities sections 4 and 7.1 use */
+  --ink-60: rgba(233, 223, 198, 0.6); /* attribution */
+  --ink-55: rgba(233, 223, 198, 0.55); /* small caps labels */
+
+  /* Background treatment: the vignette darkens the corners to 60% */
+  --vignette: rgba(0, 0, 0, 0.4);
+
+  /* 3.2 Issuer colours */
+  --issuer-xstocks: #7fc0ae;
+  --issuer-ondo: #8fa8e6;
+  --issuer-backpack: #d9736a;
+  --issuer-4: #b892d6;
+  --issuer-5: #9bbf6c;
+  --issuer-6: #d98fb0;
+  --issuer-unknown: #9aa0a8;
+
+  /* 4 Typography. Latin subsets only; other scripts fall back to the system serif. */
+  --font-display: 'Bodoni Moda', serif;
+  --font-text: 'Source Serif 4', serif;
+  --numbers: tabular-nums lining-nums;
+
+  --tracking-display: 4px; /* display labels, 3 to 5 px */
+  --size-small-caps: 10.5px;
+  --tracking-small-caps: 2px; /* 2 to 2.5 px */
+  --size-planet-label: 16px; /* radius over 28 */
+  --size-planet-label-small: 12px;
+  --size-sub-label: 11.5px;
+  --size-panel-title: 26px;
+  --size-panel-value: 19px;
+  --size-table: 13.5px;
+  --size-feed: 13.5px;
+  --size-feed-second: 11.5px;
+
+  /* 7.1 Layout */
+  --size-wordmark: 20px;
+  --tracking-wordmark: 4px;
+  --size-attribution: 12px;
+}

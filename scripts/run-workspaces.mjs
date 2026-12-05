@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 const script = process.argv[2];
-const present = ['shared', 'recorder', 'infra'].filter((w) => existsSync(`${w}/package.json`));
+const present = ['shared', 'recorder', 'infra', 'web'].filter((w) => existsSync(`${w}/package.json`));
 if (!script) {
   console.error('usage: run-workspaces.mjs <script>');
   process.exit(2);

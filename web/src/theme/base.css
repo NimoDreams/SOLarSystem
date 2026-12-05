@@ -1,0 +1,86 @@
+/* Page base and the shell of visual direction 7.1, without the sky. Colours come from tokens.css only. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--paper);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-variant-numeric: var(--numbers);
+  background-color: var(--paper);
+  /* The vignette: the corners darken; drawn by CSS, no image. */
+  background-image: radial-gradient(ellipse at center, transparent 55%, var(--vignette) 100%);
+  background-attachment: fixed;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The double ruled frame: two ink hairlines a few pixels apart. */
+.frame {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 24px);
+  margin: 12px;
+  padding: 16px 20px;
+  border: 1px solid var(--ink-55);
+  outline: 1px solid var(--ink-55);
+  outline-offset: 3px;
+}
+
+.masthead {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+}
+
+.wordmark {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--size-wordmark);
+  font-weight: 400;
+  letter-spacing: var(--tracking-wordmark);
+}
+
+.wordmark-sol {
+  color: var(--gold);
+}
+
+.freshness {
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--ink-60);
+}
+
+.tables {
+  flex: 1;
+}
+
+.colophon {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  font-style: italic;
+  font-size: var(--size-attribution);
+  color: var(--ink-60);
+}
+
+.noscript {
+  margin: 24px;
+  font-family: var(--font-text);
+  color: var(--ink);
+}
