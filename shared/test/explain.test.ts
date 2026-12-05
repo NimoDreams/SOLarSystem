@@ -22,34 +22,48 @@ describe('usd and utc', () => {
 describe('explainTier', () => {
   const since = T('2026-12-02T14:00:00Z');
   const low = T('2026-12-03T09:00:00Z');
-  it('explains a moon at or above the bar', () => {
-    const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 61200 }), RULES, 0);
-    expect(r.text).toBe('Moon: liquidity $61,200, at or above the $50,000 bar since 2 Dec 14:00 UTC.');
+  const day = 86400;
+  it('explains a moon by the entry rule and its figures now', () => {
+    const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 61200, volume24hUsd: 420, lastActiveAt: since }), RULES, since + 3600);
+    expect(r.text).toBe(
+      'Moon since 2 Dec 14:00 UTC: it had at least $25,000 of liquidity and $5,000 of 24 hour volume. Now: liquidity $61,200, 24 hour volume $420.',
+    );
     expect(r.pending).toBeNull();
-    expect(r.ruleIds).toEqual(['moonLiquidityUsd']);
+    expect(r.ruleIds).toEqual(expect.arrayContaining(['moonLiquidityUsd', 'moonVolumeUsd']));
   });
-  it('explains a held moon between the bars', () => {
-    const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 31000 }), RULES, 0);
-    expect(r.text).toBe('Moon: liquidity $31,000 is under the $50,000 entry bar but not under $25,000, so it keeps the title. A moon since 2 Dec 14:00 UTC.');
-    expect(r.pending).toBeNull();
-    expect(r.ruleIds).toEqual(expect.arrayContaining(['moonLiquidityUsd', 'moonDemoteLiquidityUsd']));
+  it('starts with Moon: when the tier start is not known', () => {
+    const r = explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 61200, volume24hUsd: 420 }), RULES, 0);
+    expect(r.text).toBe('Moon: it had at least $25,000 of liquidity and $5,000 of 24 hour volume. Now: liquidity $61,200, 24 hour volume $420.');
   });
   it('explains a moon under the demotion bar with a pending demotion', () => {
-    const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 21900, lowSince: low }), RULES, 0);
-    expect(r.text).toContain('$21,900');
-    expect(r.text).toContain('A moon since 2 Dec 14:00 UTC.');
-    expect(r.pending).toBe('Liquidity has been under $25,000 since 3 Dec 09:00 UTC; it will be demoted if a fresh sweep reading at least 24 hours after that is still under.');
+    const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 12900, volume24hUsd: 10, lowSince: low, lastActiveAt: low }), RULES, low + 60);
+    expect(r.text).toContain('Now: liquidity $12,900');
+    expect(r.pending).toBe('Liquidity has been under $15,000 since 3 Dec 09:00 UTC; it will be demoted if a fresh sweep reading at least 24 hours after that is still under.');
     expect(r.ruleIds).toEqual(expect.arrayContaining(['moonLiquidityUsd', 'moonDemoteLiquidityUsd', 'moonDemoteMinGapSec']));
   });
   it('gives no pending line to a low moon that has no low-since time', () => {
-    const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 21900, lowSince: null }), RULES, 0);
+    const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 12900, lowSince: null }), RULES, 0);
     expect(r.pending).toBeNull();
-    expect(r.text).toContain('A moon since 2 Dec 14:00 UTC.');
   });
-  it('never claims a number for a moon with no liquidity', () => {
+  it('says when a moon has not traded for more than a day', () => {
+    const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 61200, volume24hUsd: 0, lastActiveAt: low }), RULES, low + day + 1);
+    expect(r.pending).toBe('No trading since 3 Dec 09:00 UTC; it loses the title after 7 days without trading.');
+    expect(r.ruleIds).toContain('moonSilentDays');
+  });
+  it('gives no silence line within a day of the last trade, or with no last trade time', () => {
+    expect(explainTier(facts({ tier: 'moon', liquidityUsd: 61200, lastActiveAt: low }), RULES, low + day).pending).toBeNull();
+    expect(explainTier(facts({ tier: 'moon', liquidityUsd: 61200, lastActiveAt: null }), RULES, low + 30 * day).pending).toBeNull();
+  });
+  it('prefers the low-since line when a moon is both low and silent', () => {
+    const r = explainTier(facts({ tier: 'moon', liquidityUsd: 12900, lowSince: low, lastActiveAt: low - 3 * day }), RULES, low + day);
+    expect(r.pending).toContain('Liquidity has been under $15,000 since 3 Dec 09:00 UTC');
+  });
+  it('never claims a number for a moon with null facts', () => {
     const r = explainTier(facts({ tier: 'moon', tierSince: since }), RULES, 0);
-    expect(r.text).toContain('not available');
-    expect(r.text).not.toMatch(/\$\d.*\$\d.*\$\d/);
+    expect(r.text).toBe(
+      'Moon since 2 Dec 14:00 UTC: it had at least $25,000 of liquidity and $5,000 of 24 hour volume. Now: liquidity not available, 24 hour volume not available.',
+    );
+    expect(r.pending).toBeNull();
   });
   it('explains an asteroid', () => {
     const r = explainTier(facts({ tier: 'asteroid', volume24hUsd: 420 }), RULES, 0);
@@ -72,21 +86,19 @@ describe('explainTier', () => {
     expect(explainTier(facts({ tier: 'faded' }), RULES, 0).text).toContain('not available');
   });
   it('leaves out the since clause when the tier start is not known, and invents no time', () => {
-    expect(explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 61200 }), RULES, 0).text).toBe('Moon: liquidity $61,200, at or above the $50,000 bar.');
-    expect(explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 31000 }), RULES, 0).text).toBe(
-      'Moon: liquidity $31,000 is under the $50,000 entry bar but not under $25,000, so it keeps the title.',
-    );
-    const low = explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 21900, lowSince: T('2026-12-03T09:00:00Z') }), RULES, 0);
-    expect(low.text).toBe('Moon: liquidity $21,900 is under the $50,000 entry bar and under $25,000, but it has not been demoted yet.');
+    const low = explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 12900, lowSince: T('2026-12-03T09:00:00Z') }), RULES, 0);
+    expect(low.text).toBe('Moon: it had at least $25,000 of liquidity and $5,000 of 24 hour volume. Now: liquidity $12,900, 24 hour volume not available.');
     expect(low.pending).toContain('3 Dec 09:00 UTC');
-    expect(explainTier(facts({ tier: 'moon', tierSince: null }), RULES, 0).text).toBe('Moon: liquidity not available.');
     for (const tier of ['moon', 'asteroid', 'dust', 'faded'] as const) {
       expect(explainTier(facts({ tier, tierSince: null, liquidityUsd: 61200 }), RULES, 0).text).not.toMatch(/since\b.*(UTC|not available)|1 Jan/);
     }
   });
   it('follows the rule values', () => {
-    const r = explainTier(facts({ tier: 'moon', liquidityUsd: 80000 }), buildRules({ moonLiquidityUsd: 75000 }), 0);
+    const r = explainTier(facts({ tier: 'moon', liquidityUsd: 80000 }), buildRules({ moonLiquidityUsd: 75000, moonVolumeUsd: 7100 }), 0);
     expect(r.text).toContain('$75,000');
+    expect(r.text).toContain('$7,100');
+    const silent = explainTier(facts({ tier: 'moon', liquidityUsd: 80000, lastActiveAt: 0 }), buildRules({ moonSilentDays: 9 }), 2 * 86400);
+    expect(silent.pending).toContain('after 9 days without trading');
   });
 });
 
@@ -94,20 +106,23 @@ describe('money in explanations is whole dollars', () => {
   it('explainTier, explainEvent and explainHeat never print cents', () => {
     const cents = /\$[\d,]+\.\d/;
     const tiers = [
-      explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 836785.695 }), RULES, 0),
-      explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 49999.6, lowSince: 0 }), RULES, 0),
+      explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 836785.695, volume24hUsd: 4999.9 }), RULES, 0),
+      explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 14999.6, lowSince: 0 }), RULES, 0),
       explainTier(facts({ tier: 'asteroid', volume24hUsd: 420.55 }), RULES, 0),
     ];
-    expect(tiers[0]!.text).toBe('Moon: liquidity $836,785, at or above the $50,000 bar.');
-    expect(tiers[1]!.text).toContain('$49,999 is under the $50,000 entry bar');
+    expect(tiers[0]!.text).toBe('Moon: it had at least $25,000 of liquidity and $5,000 of 24 hour volume. Now: liquidity $836,785, 24 hour volume $4,999.');
+    expect(tiers[1]!.pending).toContain('under $15,000');
+    expect(tiers[1]!.text).toContain('liquidity $14,999');
     expect(tiers[2]!.text).toBe('Asteroid: not a moon, and 24 hour volume $420 is at least $1.');
     const events = [
       explainEvent({ kind: 'launch', ruleId: null, detail: { liquidityUsd: 2486.4259 } }, RULES),
       explainEvent({ kind: 'promoted', ruleId: null, detail: { liquidityUsd: 61234.99, threshold: 50000.5 } }, RULES),
+      explainEvent({ kind: 'promoted', ruleId: null, detail: { liquidityUsd: 61234.99, threshold: 25000, volume24hUsd: 7400.8, volumeThreshold: 5000 } }, RULES),
       explainEvent({ kind: 'demoted', ruleId: null, detail: { liquidityUsd: 21900.2, threshold: 25000 } }, RULES),
     ];
     expect(events[0]!.text).toBe('Launched with $2,486 of liquidity.');
     expect(events[1]!.text).toBe('Became a moon: liquidity $61,234, at or above the $50,000 bar.');
+    expect(events[2]!.text).toBe('Became a moon: liquidity $61,234 and 24 hour volume $7,400, at or above $25,000 and $5,000.');
     const heat = explainHeat({ volume24hUsd: 12345.678, launches24h: 1, usualActivityUsd: 999.99, daysRecorded: 3 }, RULES);
     for (const t of [...tiers, ...events, heat].map((x) => x.text)) expect(t).not.toMatch(cents);
     expect(heat.text).toContain('$12,345 of 24 hour volume');
@@ -127,21 +142,61 @@ describe('explainEvent', () => {
     expect(explainEvent(e, RULES, { origin: '  \u200B ' }).text).toBe('Launched with $4,100 of liquidity.');
     expect(explainEvent(e, RULES, { origin: 'a\u202Eb' }).text).toBe('Launched on ab with $4,100 of liquidity.');
   });
-  it('explains a promotion', () => {
+  it('explains a promotion with both values from the event', () => {
+    const r = explainEvent(
+      { kind: 'promoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 61200, threshold: 25000, volume24hUsd: 7400, volumeThreshold: 5000 } },
+      RULES,
+    );
+    expect(r.text).toBe('Became a moon: liquidity $61,200 and 24 hour volume $7,400, at or above $25,000 and $5,000.');
+    expect(r.ruleIds).toEqual(['moonLiquidityUsd', 'moonVolumeUsd']);
+  });
+  it('takes the volume bar from the rules when a promotion with volume has none', () => {
+    const r = explainEvent({ kind: 'promoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 61200, volume24hUsd: 7400 } }, buildRules({ moonVolumeUsd: 7100 }));
+    expect(r.text).toBe('Became a moon: liquidity $61,200 and 24 hour volume $7,400, at or above $25,000 and $7,100.');
+  });
+  it('explains a promotion written before the volume bar, from liquidity alone', () => {
     const r = explainEvent({ kind: 'promoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 61200, threshold: 50000 } }, RULES);
     expect(r.text).toBe('Became a moon: liquidity $61,200, at or above the $50,000 bar.');
     expect(r.ruleIds).toEqual(['moonLiquidityUsd']);
+  });
+  it('explains a demotion for silence', () => {
+    const r = explainEvent({ kind: 'demoted', ruleId: 'moonSilentDays', detail: { daysSinceActive: 8, threshold: 7 } }, RULES);
+    expect(r.text).toBe('Demoted: no trading for 7 days.');
+    expect(r.ruleIds).toEqual(['moonSilentDays']);
+    expect(explainEvent({ kind: 'demoted', ruleId: 'moonSilentDays', detail: {} }, buildRules({ moonSilentDays: 9 })).text).toBe('Demoted: no trading for 9 days.');
+  });
+  it('explains a demotion when the rule changed, by the half that failed', () => {
+    const vol = explainEvent(
+      { kind: 'demoted', ruleId: 'moonVolumeUsd', detail: { liquidityUsd: 400000, threshold: 25000, volume24hUsd: 0, volumeThreshold: 5000 } },
+      RULES,
+    );
+    expect(vol.text).toBe('Demoted when the rule changed: 24 hour volume $0 is under $5,000.');
+    expect(vol.ruleIds).toEqual(['moonLiquidityUsd', 'moonVolumeUsd']);
+    const liq = explainEvent(
+      { kind: 'demoted', ruleId: 'moonVolumeUsd', detail: { liquidityUsd: 21900, threshold: 25000, volume24hUsd: 9000, volumeThreshold: 5000 } },
+      RULES,
+    );
+    expect(liq.text).toBe('Demoted when the rule changed: liquidity $21,900 is under $25,000.');
+    const liq2 = explainEvent({ kind: 'demoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 21900, threshold: 25000 } }, RULES);
+    expect(liq2.text).toBe('Demoted when the rule changed: liquidity $21,900 is under $25,000.');
+  });
+  it('prints no number for a null fact in a rule-change demotion', () => {
+    const r = explainEvent({ kind: 'demoted', ruleId: 'moonVolumeUsd', detail: {} }, RULES);
+    expect(r.text).toBe('Demoted when the rule changed: it did not meet both the $25,000 liquidity bar and the $5,000 24 hour volume bar.');
+    expect(explainEvent({ kind: 'demoted', ruleId: 'moonVolumeUsd', detail: { liquidityUsd: 400000 } }, RULES).text).toBe(
+      'Demoted when the rule changed: it did not meet both the $25,000 liquidity bar and the $5,000 24 hour volume bar.',
+    );
   });
   it('falls back to the rule values when a detail key is absent', () => {
     const r = explainEvent({ kind: 'promoted', ruleId: null, detail: {} }, buildRules({ moonLiquidityUsd: 75000 }));
     expect(r.text).toBe('Became a moon: liquidity not available, at or above the $75,000 bar.');
   });
   it('explains a demotion', () => {
-    const r = explainEvent({ kind: 'demoted', ruleId: 'moonDemoteLiquidityUsd', detail: { liquidityUsd: 21900, threshold: 25000, checks: 2 } }, RULES);
-    expect(r.text).toBe('Demoted: liquidity $21,900, still under $25,000 on 2 sweep readings at least 24 hours apart.');
+    const r = explainEvent({ kind: 'demoted', ruleId: 'moonDemoteLiquidityUsd', detail: { liquidityUsd: 12900, threshold: 15000, checks: 2 } }, RULES);
+    expect(r.text).toBe('Demoted: liquidity $12,900, still under $15,000 on 2 sweep readings at least 24 hours apart.');
     expect(r.pending).toBeNull();
     expect(r.ruleIds).toContain('moonDemoteLiquidityUsd');
-    expect(explainEvent({ kind: 'demoted', ruleId: null, detail: {} }, RULES).text).toContain('$25,000 on 2 sweep readings');
+    expect(explainEvent({ kind: 'demoted', ruleId: null, detail: {} }, RULES).text).toContain('$15,000 on 2 sweep readings');
   });
   it('cleans an unknown kind and never returns a non-string', () => {
     const k = 'a' + String.fromCodePoint(0x202e) + 'b';

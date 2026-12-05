@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { span, usd, RULES, buildRules } from '../src/rules.js';
+import { span, usd, RULES, RULE_VALUES, RULES_EPOCH, buildRules } from '../src/rules.js';
 
 describe('RULES', () => {
   it('gives every rule a statement and a reason', () => {
@@ -12,8 +12,12 @@ describe('RULES', () => {
     for (const [k, r] of Object.entries(RULES)) expect(r.id).toBe(k);
   });
   it('holds the product values', () => {
-    expect(RULES.moonLiquidityUsd.value).toBe(50000);
-    expect(RULES.moonDemoteLiquidityUsd.value).toBe(25000);
+    expect(RULES.moonLiquidityUsd.value).toBe(25000);
+    expect(RULES.moonDemoteLiquidityUsd.value).toBe(15000);
+    expect(RULES.moonVolumeUsd.value).toBe(5000);
+    expect(RULES.moonVolumeUsd.unit).toBe('usd');
+    expect(RULES.moonSilentDays.value).toBe(7);
+    expect(RULES.moonSilentDays.unit).toBe('days');
     expect(RULES.moonDemoteChecks.value).toBe(2);
     expect(RULES.moonDemoteMinGapSec.value).toBe(86400);
     expect(RULES.moonDemoteMinGapSec.unit).toBe('seconds');
@@ -25,6 +29,23 @@ describe('RULES', () => {
     expect(RULES.surgeRatio.value).toBe(3);
     expect(RULES.surgeActivityUsd.value).toBe(25000);
     expect(RULES.normDays.value).toBe(7);
+  });
+  it('holds the new product values', () => {
+    expect(RULE_VALUES).toMatchObject({ moonLiquidityUsd: 25000, moonDemoteLiquidityUsd: 15000, moonVolumeUsd: 5000, moonSilentDays: 7 });
+    expect(RULES_EPOCH).toBe(2);
+  });
+  it('the moon rules state both halves of entry with values built from the data', () => {
+    const r = buildRules({ moonLiquidityUsd: 31000, moonVolumeUsd: 7100, moonSilentDays: 9 });
+    expect(r.moonLiquidityUsd.statement).toContain('$31,000');
+    expect(r.moonLiquidityUsd.statement).toContain('$7,100');
+    expect(r.moonSilentDays.statement).toContain('9 days');
+  });
+  it('the volume bar is needed to become a moon, not to stay one', () => {
+    expect(RULES.moonVolumeUsd.statement).toContain('$5,000');
+    expect(RULES.moonVolumeUsd.statement).toMatch(/not to stay/);
+    expect(RULES.moonLiquidityUsd.reason).toMatch(/setup and test tokens/);
+    expect(RULES.moonSilentDays.statement).toContain('7 days');
+    expect(RULES.moonSilentDays.reason).toMatch(/people trade/);
   });
   it('the demotion gap rule states its wait in hours, built from the value', () => {
     expect(RULES.moonDemoteMinGapSec.statement).toContain('24 hours');
@@ -42,7 +63,7 @@ describe('RULES', () => {
     expect(RULES.moonDemoteChecks.statement).toContain(`${RULES.moonDemoteChecks.value} readings`);
   });
   it('statements quote the current value', () => {
-    expect(RULES.moonLiquidityUsd.statement).toContain('$50,000');
+    expect(RULES.moonLiquidityUsd.statement).toContain('$25,000');
     expect(RULES.fadeAfterDays.statement).toContain('30 days');
   });
   it('span states whole hours as hours and anything else as minutes', () => {
@@ -59,7 +80,7 @@ describe('buildRules', () => {
     const r = buildRules({ moonLiquidityUsd: 75000 });
     expect(r.moonLiquidityUsd.value).toBe(75000);
     expect(r.moonLiquidityUsd.statement).toContain('$75,000');
-    expect(r.moonDemoteLiquidityUsd.statement).toContain('$25,000');
+    expect(r.moonDemoteLiquidityUsd.statement).toContain('$15,000');
   });
   it('ignores values that are not finite numbers', () => {
     expect(buildRules({ fadeAfterDays: NaN }).fadeAfterDays.value).toBe(30);

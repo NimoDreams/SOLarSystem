@@ -444,11 +444,11 @@ describe('scheduler', () => {
     });
   });
 
-  it('after a long gap one tick runs activeSweep and fullSweep back to back, and a moon at 19,000 gets one low check, not two', async () => {
+  it('after a long gap one tick runs activeSweep and fullSweep back to back, and a moon at 12,000 gets one low check, not two', async () => {
     const db = openDb(':memory:');
     let liquidity = 52000;
     const spec = (a: string) => ({
-      attributes: { address: a, pool_created_at: new Date((T - 600) * 1000).toISOString(), reserve_in_usd: String(liquidity), volume_usd: { h24: '500' }, base_token_price_usd: '1' },
+      attributes: { address: a, pool_created_at: new Date((T - 600) * 1000).toISOString(), reserve_in_usd: String(liquidity), volume_usd: { h24: '6000' }, base_token_price_usd: '1' },
       relationships: { base_token: { data: { id: 'b', type: 'token' } }, quote_token: { data: { id: 'q', type: 'token' } }, dex: { data: { id: 'd', type: 'dex' } } },
     });
     const cg = {
@@ -473,7 +473,7 @@ describe('scheduler', () => {
     await s.tick();
     expect(db.prepare('select tier from memecoins').get()).toEqual({ tier: 'moon' });
     t += 13 * 3600; // long enough that both sweeps are due in the same tick
-    liquidity = 19000;
+    liquidity = 12000;
     await s.tick();
     expect(log.filter((l) => /^job (activeSweep|fullSweep) ok/.test(l))).toHaveLength(4); // two ticks, both sweeps each
     expect(db.prepare('select tier, low_liquidity_streak from memecoins').get()).toEqual({ tier: 'moon', low_liquidity_streak: 1 });

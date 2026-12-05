@@ -204,9 +204,9 @@ describe('refreshCompanies never detaches a mint that has pools', () => {
     };
     return { db, lines, refresh };
   }
-  const row = (liquidityUsd: number, quoteMint = MX): PoolRow => ({
+  const row = (liquidityUsd: number, quoteMint = MX, volume24hUsd = 500): PoolRow => ({
     address: 'PoolC', createdAt: T - 3600, dex: 'raydium', baseMint: MEME, baseSymbol: 'MEME', baseName: 'Meme',
-    quoteMint, quoteSymbol: 'xX', liquidityUsd, volume24hUsd: 500, priceUsd: 1, change24hPct: null,
+    quoteMint, quoteSymbol: 'xX', liquidityUsd, volume24hUsd, priceUsd: 1, change24hPct: null,
   });
   const owner = (db: Db, mint: string) =>
     (db.prepare('select company_id from company_tokens where mint = ?').get(mint) as { company_id: string } | undefined)?.company_id;
@@ -231,7 +231,7 @@ describe('refreshCompanies never detaches a mint that has pools', () => {
   it('a moon at 60,000 whose company then lists no tokens is still demoted when its liquidity falls to 1,000', async () => {
     const { db, refresh } = setup({});
     await refresh({ x: [MX] }, T);
-    ingestPools(db, [row(60000)], { now: T, sweep: 'active', sweepStartedAt: T });
+    ingestPools(db, [row(60000, MX, 6000)], { now: T, sweep: 'active', sweepStartedAt: T });
     expect(db.prepare('select tier from memecoins').get()).toEqual({ tier: 'moon' });
     await refresh({ x: [] }, T + WEEK);
     for (let i = 1; i <= 3; i++) {

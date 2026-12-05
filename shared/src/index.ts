@@ -9,3 +9,4 @@ export * from './text.js';
 export * from './links.js';
 export * from './explain.js';
 export * from './solana.js';
+export * from './currencies.js';

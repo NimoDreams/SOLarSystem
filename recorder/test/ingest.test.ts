@@ -154,17 +154,17 @@ describe('ingestPools', () => {
   it('promotes at the moon bar with the reason in the event', () => {
     const db = openDb(':memory:');
     ingestPools(db, [pool()], { now: T, sweep: 'partial' });
-    const r = ingestPools(db, [pool({ liquidityUsd: 52000 })], { now: T + 60, sweep: 'partial' });
+    const r = ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T + 60, sweep: 'partial' });
     expect(r.events).toBe(1);
     const e = events(db).at(-1)!;
     expect(e).toMatchObject({ kind: 'promoted', at: T + 60, rule_id: 'moonLiquidityUsd' });
-    expect(JSON.parse(e.detail_json)).toEqual({ liquidityUsd: 52000, threshold: 50000 });
+    expect(JSON.parse(e.detail_json)).toEqual({ liquidityUsd: 52000, threshold: 25000, volume24hUsd: 6000, volumeThreshold: 5000 });
     expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', tier_since: T + 60 });
   });
 
   it('does not write a promoted event for a coin first seen as a moon', () => {
     const db = openDb(':memory:');
-    ingestPools(db, [pool({ liquidityUsd: 90000 })], { now: T, sweep: 'partial' });
+    ingestPools(db, [pool({ liquidityUsd: 90000, volume24hUsd: 6000 })], { now: T, sweep: 'partial' });
     expect(events(db).map((e) => e.kind)).toEqual(['launch', 'star_to_planet']);
     expect(memecoin(db, 'M1').tier).toBe('moon');
   });
@@ -174,20 +174,20 @@ describe('ingestPools', () => {
     const file = join(dir, 'r.db');
     try {
       let db = openDb(file);
-      ingestPools(db, [pool({ liquidityUsd: 52000 })], { now: T, sweep: 'partial' });
-      ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: T + 10, sweep: 'partial' });
+      ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T, sweep: 'partial' });
+      ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: T + 10, sweep: 'partial' });
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 0 });
-      ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: T + 20, sweep: 'active', sweepStartedAt: T + 15 });
+      ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: T + 20, sweep: 'active', sweepStartedAt: T + 15 });
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1 });
       db.close();
       db = openDb(file);
       expect(memecoin(db, 'M1')).toMatchObject({ low_liquidity_streak: 1, last_check_sweep: T + 20 });
-      const r = ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: T + 1900, sweep: 'active', sweepStartedAt: T + 15 + 1800 });
+      const r = ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: T + 1900, sweep: 'active', sweepStartedAt: T + 15 + 1800 });
       expect(r.events).toBe(1);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'asteroid', low_liquidity_streak: 0 });
       const e = events(db).at(-1)!;
       expect(e).toMatchObject({ kind: 'demoted', rule_id: 'moonDemoteLiquidityUsd' });
-      expect(JSON.parse(e.detail_json)).toEqual({ liquidityUsd: 19000, threshold: 25000, checks: 2 });
+      expect(JSON.parse(e.detail_json)).toEqual({ liquidityUsd: 12000, threshold: 15000, checks: 2 });
       db.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -452,7 +452,7 @@ describe('relinkUnlisted', () => {
   it('merges on a conflict: keeps both histories, the earliest launch and star, and the real row state', () => {
     const db = openDb(':memory:');
     ingestPools(db, [pool({ liquidityUsd: 3000 })], { now: T, sweep: 'partial' });
-    ingestPools(db, [pool({ liquidityUsd: 52000 })], { now: T + 5, sweep: 'partial' }); // promoted
+    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T + 5, sweep: 'partial' }); // promoted
     insertReal(db, 'M1', 'tesla', T - 5000, T - 1);
     const ins = db.prepare("insert into events (at, kind, mint, company_id, rule_id, detail_json) values (?,?,?,?,?,'{}')");
     ins.run(T - 100, 'launch', 'M1', 'tesla', null);
@@ -479,10 +479,10 @@ describe('relinkUnlisted', () => {
   it('does not create a duplicate memecoin or launch when ingestPools runs before relinkUnlisted', () => {
     const db = openDb(':memory:');
     ingestPools(db, [pool({ liquidityUsd: 3000 })], { now: T, sweep: 'partial' });
-    ingestPools(db, [pool({ liquidityUsd: 52000 })], { now: T + 5, sweep: 'partial' });
+    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T + 5, sweep: 'partial' });
     const obsBefore = obs(db, 'unlisted:Q1');
     mapQ1(db);
-    const r = ingestPools(db, [pool({ liquidityUsd: 52000 })], { now: T + 10, sweep: 'partial' });
+    const r = ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T + 10, sweep: 'partial' });
     expect(r.newMemecoins).toBe(0);
     expect(count(db, 'memecoins')).toBe(1);
     expect(memecoin(db, 'M1')).toMatchObject({ company_id: 'tesla', name: 'Meme Coin', tier: 'moon' });
@@ -497,7 +497,7 @@ describe('relinkUnlisted', () => {
   it('does not create a duplicate memecoin when finishSweep runs before relinkUnlisted', () => {
     const db = openDb(':memory:');
     ingestPools(db, [pool({ liquidityUsd: 3000, volume24hUsd: 40 })], { now: T, sweep: 'partial' });
-    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 40 })], { now: T + 5, sweep: 'partial' });
+    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T + 5, sweep: 'partial' });
     const obsBefore = obs(db, 'unlisted:Q1');
     mapQ1(db);
     finishSweep(db, { now: T + 100, sweep: 'active', seen: new Set(), sweepStartedAt: T + 50, complete: true, zeroOlderThan: T + 40 });
@@ -550,14 +550,14 @@ describe('relinkUnlisted', () => {
     expect(relinkUnlisted(db, T + 10)).toBe(1);
     expect(memecoin(db, 'M1')).toMatchObject({ company_id: 'tesla', tier: 'moon', tier_since: T - 5000, low_liquidity_streak: 1, last_check_sweep: T - 300 });
     expect(tierEvents(db)).toHaveLength(0);
-    ingestPools(db, [pool({ liquidityUsd: 52000 })], { now: T + 20, sweep: 'partial' });
+    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T + 20, sweep: 'partial' });
     expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', tier_since: T - 5000 });
     expect(tierEvents(db)).toHaveLength(0);
   });
 
   it('keeps an unlisted moon when merging it into a real asteroid with a later tier_since', () => {
     const db = openDb(':memory:');
-    ingestPools(db, [pool({ liquidityUsd: 52000 })], { now: T, sweep: 'partial' }); // unlisted moon, tier_since T
+    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T, sweep: 'partial' }); // unlisted moon, tier_since T
     putRow(db, 'tesla', 'asteroid', T + 5, 0, null);
     mapQ1(db);
     expect(relinkUnlisted(db, T + 10)).toBe(1);
@@ -587,7 +587,7 @@ describe('pending relink at the start of a call', () => {
   const setup = () => {
     const db = openDb(':memory:');
     ingestPools(db, [pool({ address: 'A', quoteMint: 'Q1', liquidityUsd: 3000, volume24hUsd: 10 })], { now: T, sweep: 'partial' });
-    ingestPools(db, [pool({ address: 'A', quoteMint: 'Q1', liquidityUsd: 52000, volume24hUsd: 10 })], { now: T + 5, sweep: 'partial' });
+    ingestPools(db, [pool({ address: 'A', quoteMint: 'Q1', liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T + 5, sweep: 'partial' });
     mapBoth(db);
     return db;
   };
@@ -608,7 +608,7 @@ describe('pending relink at the start of a call', () => {
     const before = obs(db, 'unlisted:Q1');
     ingestPools(db, [pool({ address: 'B', quoteMint: 'Q2', liquidityUsd: 9000, volume24hUsd: 20 })], { now: T + 10, sweep: 'partial' });
     history(db, before);
-    expect(memecoin(db, 'M1')).toMatchObject({ liquidity_usd: 52000, volume_24h_usd: 30 });
+    expect(memecoin(db, 'M1')).toMatchObject({ liquidity_usd: 52000, volume_24h_usd: 6020 });
   });
 
   it('relinks at the start of finishSweep with the same guarantees', () => {
@@ -616,7 +616,7 @@ describe('pending relink at the start of a call', () => {
     const before = obs(db, 'unlisted:Q1');
     finishSweep(db, { now: T + 10, sweep: 'full', seen: new Set(), sweepStartedAt: T + 8, complete: true });
     history(db, before);
-    expect(memecoin(db, 'M1')).toMatchObject({ liquidity_usd: 52000, volume_24h_usd: 10 });
+    expect(memecoin(db, 'M1')).toMatchObject({ liquidity_usd: 52000, volume_24h_usd: 6000 });
   });
 
   it('writes at most one tier-change event for a memecoin that is relinked and refreshed in one call', () => {
@@ -679,25 +679,25 @@ describe('pending relink at the start of a call', () => {
 
 describe('sweeps', () => {
   const lowMoon = (db: Db) => {
-    ingestPools(db, [pool({ liquidityUsd: 52000 })], { now: T, sweep: 'partial' });
+    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T, sweep: 'partial' });
   };
 
   it('counts one demotion check per fresh reading of the deepest pool, then demotes on a later reading', () => {
     const db = openDb(':memory:');
     lowMoon(db);
     const S1 = T + 100;
-    ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: T + 101, sweep: 'active', sweepStartedAt: S1 });
-    ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: T + 102, sweep: 'active', sweepStartedAt: S1 });
+    ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: T + 101, sweep: 'active', sweepStartedAt: S1 });
+    ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: T + 102, sweep: 'active', sweepStartedAt: S1 });
     finishSweep(db, { now: T + 103, sweep: 'active', seen: new Set(['P1']), sweepStartedAt: S1, complete: true });
     expect(readAt(db, 'P1')).toBe(T + 102);
     expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T + 101 });
     expect(events(db).some((e) => e.kind === 'demoted')).toBe(false);
     const S2 = T + 100 + 1800;
-    ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: T + 1901, sweep: 'active', sweepStartedAt: S2 });
+    ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: T + 1901, sweep: 'active', sweepStartedAt: S2 });
     expect(memecoin(db, 'M1').tier).toBe('asteroid');
     const e = events(db).filter((x) => x.kind === 'demoted');
     expect(e).toHaveLength(1);
-    expect(JSON.parse(e[0]!.detail_json)).toEqual({ liquidityUsd: 19000, threshold: 25000, checks: 2 });
+    expect(JSON.parse(e[0]!.detail_json)).toEqual({ liquidityUsd: 12000, threshold: 15000, checks: 2 });
   });
 
   it('a fullSweep reading and an activeSweep reading of the same pool minutes apart count once', () => {
@@ -705,20 +705,20 @@ describe('sweeps', () => {
     lowMoon(db);
     const F = T + 100;
     // a long fullSweep that began at F reads the moon at F+1500; an activeSweep starting at F+1560 reads it at F+1620
-    ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: F + 1500, sweep: 'full', sweepStartedAt: F });
-    ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: F + 1620, sweep: 'active', sweepStartedAt: F + 1560 });
+    ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: F + 1500, sweep: 'full', sweepStartedAt: F });
+    ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: F + 1620, sweep: 'active', sweepStartedAt: F + 1560 });
     expect(readAt(db, 'P1')).toBe(F + 1620);
     expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: F + 1500 });
-    ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: F + 1500 + 1200, sweep: 'active', sweepStartedAt: F + 1560 });
+    ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: F + 1500 + 1200, sweep: 'active', sweepStartedAt: F + 1560 });
     expect(memecoin(db, 'M1').tier).toBe('asteroid');
   });
 
   describe('a demotion check is a fresh reading of the deepest pool', () => {
     // D is the deepest pool, S a shallow one of the same memecoin
-    const D = (o: Partial<PoolRow> = {}) => pool({ address: 'D', liquidityUsd: 19000, ...o });
+    const D = (o: Partial<PoolRow> = {}) => pool({ address: 'D', liquidityUsd: 12000, ...o });
     const S = (o: Partial<PoolRow> = {}) => pool({ address: 'S', liquidityUsd: 500, volume24hUsd: 50, ...o });
     const moon = (db: Db) => {
-      ingestPools(db, [pool({ address: 'D', liquidityUsd: 52000 }), S()], { now: T - 100, sweep: 'partial' });
+      ingestPools(db, [pool({ address: 'D', liquidityUsd: 52000, volume24hUsd: 6000 }), S()], { now: T - 100, sweep: 'partial' });
       expect(memecoin(db, 'M1').tier).toBe('moon');
     };
 
@@ -738,7 +738,7 @@ describe('sweeps', () => {
       expect(memecoin(db, 'M1').tier).toBe('asteroid');
       const e = events(db).filter((x) => x.kind === 'demoted');
       expect(e).toHaveLength(1);
-      expect(JSON.parse(e[0]!.detail_json)).toEqual({ liquidityUsd: 19000, threshold: 25000, checks: 2 });
+      expect(JSON.parse(e[0]!.detail_json)).toEqual({ liquidityUsd: 12000, threshold: 15000, checks: 2 });
     });
 
     it('counts a non-partial call that reads only S when D was freshly read by a partial call long enough after the last check', () => {
@@ -760,10 +760,10 @@ describe('sweeps', () => {
   });
 
   describe('liquidity_read_at is the only freshness signal', () => {
-    const D = (o: Partial<PoolRow> = {}) => pool({ address: 'D', liquidityUsd: 19000, volume24hUsd: 40, ...o });
-    /** Moon whose deepest pool D was read at 19,000 at T: one counted check, last_check_sweep T. */
+    const D = (o: Partial<PoolRow> = {}) => pool({ address: 'D', liquidityUsd: 12000, volume24hUsd: 40, ...o });
+    /** Moon whose deepest pool D was read at 12,000 at T: one counted check, last_check_sweep T. */
     const lowOnce = (db: Db) => {
-      ingestPools(db, [D({ liquidityUsd: 52000 })], { now: T - 100, sweep: 'partial' });
+      ingestPools(db, [D({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T - 100, sweep: 'partial' });
       ingestPools(db, [D()], { now: T, sweep: 'active', sweepStartedAt: T });
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T });
       expect(readAt(db, 'D')).toBe(T);
@@ -784,7 +784,7 @@ describe('sweeps', () => {
       const db = openDb(':memory:');
       lowOnce(db);
       ingestPools(db, [D({ liquidityUsd: null })], { now: T + 1300, sweep: 'active', sweepStartedAt: T + 1290 });
-      expect(db.prepare("select liquidity_usd l from pools where address='D'").get()).toEqual({ l: 19000 });
+      expect(db.prepare("select liquidity_usd l from pools where address='D'").get()).toEqual({ l: 12000 });
       expect(readAt(db, 'D')).toBe(T);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T });
       expect(events(db).some((e) => e.kind === 'demoted')).toBe(false);
@@ -799,7 +799,7 @@ describe('sweeps', () => {
       const e = events(db).filter((x) => x.kind === 'demoted');
       expect(e).toHaveLength(1);
       expect(e[0]).toMatchObject({ at: T + 1300 });
-      expect(JSON.parse(e[0]!.detail_json)).toEqual({ liquidityUsd: 19000, threshold: 25000, checks: 2 });
+      expect(JSON.parse(e[0]!.detail_json)).toEqual({ liquidityUsd: 12000, threshold: 15000, checks: 2 });
     });
 
     it('a database whose pools table predates the column opens, gains it, and old rows count only once really read', () => {
@@ -812,7 +812,7 @@ describe('sweeps', () => {
           created_at INTEGER, first_seen_at INTEGER NOT NULL,
           liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL, updated_at INTEGER NOT NULL
         )`);
-        old.prepare("insert into pools values ('D', 'M1', 'Q1', 'pump-fun', ?, ?, 19000, 40, 0.5, ?)").run(T - 600, T - 500, T - 500);
+        old.prepare("insert into pools values ('D', 'M1', 'Q1', 'pump-fun', ?, ?, 12000, 40, 0.5, ?)").run(T - 600, T - 500, T - 500);
         old.close();
         let db = openDb(file);
         expect((db.prepare('select name from pragma_table_info(?)').all('pools') as Array<{ name: string }>).map((c) => c.name)).toContain(
@@ -821,7 +821,7 @@ describe('sweeps', () => {
         expect(readAt(db, 'D')).toBeNull();
         // a moon whose deepest pool is that old row, with one counted check long ago
         db.prepare(
-          "insert into memecoins (mint, company_id, name, symbol, origin_dex, first_pool_created_at, last_active_at, liquidity_usd, volume_24h_usd, price_usd, tier, tier_since, low_liquidity_streak, last_check_sweep) values ('M1','unlisted:Q1','n','s','d',?,?,19000,40,0.5,'moon',?,1,?)",
+          "insert into memecoins (mint, company_id, name, symbol, origin_dex, first_pool_created_at, last_active_at, liquidity_usd, volume_24h_usd, price_usd, tier, tier_since, low_liquidity_streak, last_check_sweep) values ('M1','unlisted:Q1','n','s','d',?,?,12000,40,0.5,'moon',?,1,?)",
         ).run(T - 600, T - 500, T - 500, T - 5000);
         // a non-partial call that reads only a shallow pool does not count the old, never-read D
         ingestPools(db, [pool({ address: 'S', liquidityUsd: 500 })], { now: T, sweep: 'active', sweepStartedAt: T });
@@ -842,101 +842,101 @@ describe('sweeps', () => {
 
   describe('low since: the clock starts at the first low observation (R31)', () => {
     const active = (db: Db, rows: PoolRow[], now: number) => ingestPools(db, rows, { now, sweep: 'active', sweepStartedAt: now });
-    const D = (liquidityUsd: number) => pool({ address: 'D', liquidityUsd });
+    const D = (liquidityUsd: number, volume24hUsd = 50) => pool({ address: 'D', liquidityUsd, volume24hUsd });
     const E = (liquidityUsd: number) => pool({ address: 'E', liquidityUsd });
     const demoted = (db: Db) => events(db).filter((e) => e.kind === 'demoted');
 
     it('scenario A: a pool that becomes deepest because another was read is not backdated', () => {
       const db = openDb(':memory:');
-      ingestPools(db, [D(52000), E(19500)], { now: T - 5000, sweep: 'partial' });
+      ingestPools(db, [D(52000, 6000), E(12500)], { now: T - 5000, sweep: 'partial' });
       expect(memecoin(db, 'M1').tier).toBe('moon');
-      active(db, [D(19000)], T);
+      active(db, [D(12000)], T);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T });
-      active(db, [E(19500)], T + 100);
+      active(db, [E(12500)], T + 100);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T });
       expect(demoted(db)).toHaveLength(0);
-      active(db, [E(19500)], T + 1300);
+      active(db, [E(12500)], T + 1300);
       expect(memecoin(db, 'M1').tier).toBe('asteroid');
       expect(demoted(db)).toHaveLength(1);
       expect(demoted(db)[0]).toMatchObject({ at: T + 1300 });
-      expect(JSON.parse(demoted(db)[0]!.detail_json)).toEqual({ liquidityUsd: 19500, threshold: 25000, checks: 2 });
+      expect(JSON.parse(demoted(db)[0]!.detail_json)).toEqual({ liquidityUsd: 12500, threshold: 15000, checks: 2 });
     });
 
     it('scenarios B/C: a low pool read before the drop does not date the drop', () => {
       const db = openDb(':memory:');
       const L = T;
-      ingestPools(db, [D(52000)], { now: L - 100, sweep: 'partial' });
-      active(db, [D(52000)], L);
+      ingestPools(db, [D(52000, 6000)], { now: L - 100, sweep: 'partial' });
+      active(db, [D(52000, 6000)], L);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 0 });
-      active(db, [E(19500)], L + 1300);
+      active(db, [E(12500)], L + 1300);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 0 });
-      active(db, [D(19000)], L + 2000);
+      active(db, [D(12000)], L + 2000);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: L + 2000 });
-      active(db, [E(19500)], L + 2600);
+      active(db, [E(12500)], L + 2600);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: L + 2000 });
       expect(demoted(db)).toHaveLength(0);
-      active(db, [E(19500)], L + 3200);
+      active(db, [E(12500)], L + 3200);
       expect(memecoin(db, 'M1').tier).toBe('asteroid');
       expect(demoted(db).map((e) => e.at)).toEqual([L + 3200]);
     });
 
     it('a recovery resets the clock: the next drop is dated afresh', () => {
       const db = openDb(':memory:');
-      ingestPools(db, [D(52000)], { now: T - 100, sweep: 'partial' });
-      active(db, [D(19000)], T);
+      ingestPools(db, [D(52000, 6000)], { now: T - 100, sweep: 'partial' });
+      active(db, [D(12000)], T);
       expect(memecoin(db, 'M1')).toMatchObject({ low_liquidity_streak: 1, last_check_sweep: T });
       active(db, [D(30000)], T + 600);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 0 });
-      active(db, [D(19000)], T + 2000);
+      active(db, [D(12000)], T + 2000);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T + 2000 });
-      active(db, [D(19000)], T + 2500);
+      active(db, [D(12000)], T + 2500);
       expect(memecoin(db, 'M1').tier).toBe('moon');
-      active(db, [D(19000)], T + 3200);
+      active(db, [D(12000)], T + 3200);
       expect(memecoin(db, 'M1').tier).toBe('asteroid');
       expect(demoted(db).map((e) => e.at)).toEqual([T + 3200]);
     });
 
     it('a recovery seen by a partial call also resets the streak', () => {
       const db = openDb(':memory:');
-      ingestPools(db, [D(52000)], { now: T - 100, sweep: 'partial' });
-      active(db, [D(19000)], T);
+      ingestPools(db, [D(52000, 6000)], { now: T - 100, sweep: 'partial' });
+      active(db, [D(12000)], T);
       ingestPools(db, [D(30000)], { now: T + 600, sweep: 'partial' });
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 0 });
     });
 
     it('a deepest pool whose read time is older than the drop never confirms it', () => {
       const db = openDb(':memory:');
-      ingestPools(db, [D(52000), E(19500)], { now: T - 5000, sweep: 'partial' });
-      active(db, [D(19000)], T);
-      active(db, [D(18000)], T + 1300);
+      ingestPools(db, [D(52000, 6000), E(12500)], { now: T - 5000, sweep: 'partial' });
+      active(db, [D(12000)], T);
+      active(db, [D(11000)], T + 1300);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T });
       expect(demoted(db)).toHaveLength(0);
     });
 
     it('a single-pool moon read low at T and again at T+1,800 is demoted at T+1,800', () => {
       const db = openDb(':memory:');
-      ingestPools(db, [D(52000)], { now: T - 100, sweep: 'partial' });
-      active(db, [D(19000)], T);
-      active(db, [D(19000)], T + 1800);
+      ingestPools(db, [D(52000, 6000)], { now: T - 100, sweep: 'partial' });
+      active(db, [D(12000)], T);
+      active(db, [D(12000)], T + 1800);
       expect(demoted(db).map((e) => e.at)).toEqual([T + 1800]);
-      expect(JSON.parse(demoted(db)[0]!.detail_json)).toEqual({ liquidityUsd: 19000, threshold: 25000, checks: 2 });
+      expect(JSON.parse(demoted(db)[0]!.detail_json)).toEqual({ liquidityUsd: 12000, threshold: 15000, checks: 2 });
     });
 
     it('a single-pool moon read low at T and again at T+600 is not demoted', () => {
       const db = openDb(':memory:');
-      ingestPools(db, [D(52000)], { now: T - 100, sweep: 'partial' });
-      active(db, [D(19000)], T);
-      active(db, [D(19000)], T + 600);
+      ingestPools(db, [D(52000, 6000)], { now: T - 100, sweep: 'partial' });
+      active(db, [D(12000)], T);
+      active(db, [D(12000)], T + 600);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T });
       expect(demoted(db)).toHaveLength(0);
     });
 
     it('a first low observation on a partial call does not start the clock', () => {
       const db = openDb(':memory:');
-      ingestPools(db, [D(52000)], { now: T - 100, sweep: 'partial' });
-      ingestPools(db, [D(19000)], { now: T, sweep: 'partial' });
+      ingestPools(db, [D(52000, 6000)], { now: T - 100, sweep: 'partial' });
+      ingestPools(db, [D(12000)], { now: T, sweep: 'partial' });
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 0, last_check_sweep: null });
-      active(db, [D(19000)], T + 100);
+      active(db, [D(12000)], T + 100);
       expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T + 100 });
     });
   });
@@ -969,11 +969,11 @@ describe('sweeps', () => {
   it('two readings 300 s apart count one demotion check, 1,800 s apart demote', () => {
     const db = openDb(':memory:');
     lowMoon(db);
-    ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: T + 101, sweep: 'active', sweepStartedAt: T + 100 });
-    ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: T + 401, sweep: 'full', sweepStartedAt: T + 400 });
+    ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: T + 101, sweep: 'active', sweepStartedAt: T + 100 });
+    ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: T + 401, sweep: 'full', sweepStartedAt: T + 400 });
     expect(readAt(db, 'P1')).toBe(T + 401);
     expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T + 101 });
-    ingestPools(db, [pool({ liquidityUsd: 19000 })], { now: T + 1901, sweep: 'active', sweepStartedAt: T + 1900 });
+    ingestPools(db, [pool({ liquidityUsd: 12000 })], { now: T + 1901, sweep: 'active', sweepStartedAt: T + 1900 });
     expect(memecoin(db, 'M1').tier).toBe('asteroid');
   });
 
@@ -987,8 +987,8 @@ describe('sweeps', () => {
 });
 
 describe('the product wait before a moon is demoted', () => {
-  const active = (db: Db, liquidityUsd: number, now: number) =>
-    ingestPools(db, [pool({ liquidityUsd })], { now, sweep: 'active', sweepStartedAt: now });
+  const active = (db: Db, liquidityUsd: number, now: number, volume24hUsd = 50) =>
+    ingestPools(db, [pool({ liquidityUsd, volume24hUsd })], { now, sweep: 'active', sweepStartedAt: now });
   const withProductGap = (run: () => void) => {
     GAP.value = PRODUCT_GAP;
     try { run(); } finally { GAP.value = 1200; }
@@ -998,34 +998,34 @@ describe('the product wait before a moon is demoted', () => {
 
   it('a moon low for 23 hours 59 minutes stays a moon, and is demoted by a reading at 24 hours', () => withProductGap(() => {
     const db = openDb(':memory:');
-    active(db, 60000, T);
+    active(db, 60000, T, 6000);
     expect(memecoin(db, 'M1').tier).toBe('moon');
-    active(db, 24000, T + 100);
-    active(db, 24000, T + 100 + DAY - 60);
+    active(db, 14000, T + 100);
+    active(db, 14000, T + 100 + DAY - 60);
     expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T + 100 });
-    active(db, 24000, T + 100 + DAY);
+    active(db, 14000, T + 100 + DAY);
     expect(memecoin(db, 'M1').tier).not.toBe('moon');
     const demoted = events(db).filter((e) => e.kind === 'demoted');
     expect(demoted.map((e) => e.at)).toEqual([T + 100 + DAY]);
-    expect(JSON.parse(demoted[0]!.detail_json)).toEqual({ liquidityUsd: 24000, threshold: 25000, checks: 2 });
+    expect(JSON.parse(demoted[0]!.detail_json)).toEqual({ liquidityUsd: 14000, threshold: 15000, checks: 2 });
   }));
 
   it('a recovery to the demotion bar inside the 24 hours starts the wait again', () => withProductGap(() => {
     const db = openDb(':memory:');
-    active(db, 60000, T);
-    active(db, 24000, T + 100);
-    active(db, 25000, T + 12 * 3600);
+    active(db, 60000, T, 6000);
+    active(db, 14000, T + 100);
+    active(db, 15000, T + 12 * 3600);
     expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 0 });
-    active(db, 24000, T + 13 * 3600);
-    active(db, 24000, T + 100 + DAY);
+    active(db, 14000, T + 13 * 3600);
+    active(db, 14000, T + 100 + DAY);
     expect(memecoin(db, 'M1').tier).toBe('moon');
-    active(db, 24000, T + 13 * 3600 + DAY);
+    active(db, 14000, T + 13 * 3600 + DAY);
     expect(memecoin(db, 'M1').tier).not.toBe('moon');
   }));
 
   it('a memecoin between the two bars that was never a moon is not one', () => withProductGap(() => {
     const db = openDb(':memory:');
-    active(db, 49999, T);
+    active(db, 24999, T, 6000);
     expect(memecoin(db, 'M1').tier).toBe('asteroid');
   }));
 });

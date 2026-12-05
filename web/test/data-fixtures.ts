@@ -149,6 +149,8 @@ export function meta(o: Partial<MetaFile> = {}, files: Partial<MetaFile['files']
     },
     rules: {
       moonLiquidityUsd: 50000,
+      moonVolumeUsd: 5000,
+      moonSilentDays: 7,
       moonDemoteLiquidityUsd: 25000,
       moonDemoteChecks: 2,
       moonDemoteMinGapSec: 86400,

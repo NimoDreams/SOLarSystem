@@ -32,6 +32,8 @@ describe('SOURCES', () => {
 describe('GLOSSARY and LIMITS', () => {
   const altered = {
     moonLiquidityUsd: 61234,
+    moonVolumeUsd: 6789,
+    moonSilentDays: 11,
     moonDemoteLiquidityUsd: 31234,
     moonDemoteChecks: 3,
     moonDemoteMinGapSec: 129600,
@@ -67,7 +69,7 @@ describe('GLOSSARY and LIMITS', () => {
   const typedDefaults = (text: string): string[] => defaults.filter((d) => holds(text.replaceAll(ROLLING_WINDOW, ''), d));
 
   it('uses distinct, unusual values for the check', () => {
-    expect(new Set(Object.values(altered)).size).toBe(12);
+    expect(new Set(Object.values(altered)).size).toBe(14);
     for (const [id, v] of Object.entries(altered)) expect(buildRules()[id as RuleId].value).not.toBe(v);
   });
   it('holds no typed threshold: no default value appears when the values change', () => {
@@ -93,6 +95,20 @@ describe('GLOSSARY and LIMITS', () => {
     expect(GLOSSARY.filter((g) => g.shownIn === 'sky').map((g) => g.id)).toEqual(['belt', 'factory', 'constellation']);
     expect(LIMITS.filter((l) => l.shownIn === 'sky').map((l) => l.id)).toEqual(['replay-start', 'constellations']);
     for (const l of LIMITS) expect(l.text(buildRules()).length).toBeGreaterThan(10);
+  });
+  it('the moon entry states entry and both ways out, from the rule values', () => {
+    const moon = GLOSSARY.find((g) => g.id === 'moon')!;
+    expect(moon.ruleIds).toEqual(expect.arrayContaining(['moonLiquidityUsd', 'moonVolumeUsd', 'moonDemoteLiquidityUsd', 'moonSilentDays']));
+    const text = moon.text(rules);
+    for (const p of ['$61,234', '$6,789', '$31,234', '11 days']) expect(text).toContain(p);
+  });
+  it('says in the tables, in words, that listed assets and quote currencies are not memecoins', () => {
+    const l = LIMITS.find((x) => x.id === 'not-memecoins')!;
+    expect(l.shownIn).toBe('tables');
+    const text = l.text(rules);
+    expect(text).toMatch(/listed tokenized asset/);
+    expect(text).toMatch(/currencies/);
+    expect(text).not.toMatch(/\d/);
   });
   it('says in the tables that a zero liquidity or volume can mean the listing gave no value, in words', () => {
     const zero = LIMITS.filter((l) => l.shownIn === 'tables' && /\bzero\b/.test(l.text(rules)));
