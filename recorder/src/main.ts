@@ -7,6 +7,7 @@ import { createGovernor } from './governor.js';
 import { buildJobs, buildProbe } from './jobs.js';
 import { runLoop } from './loop.js';
 import { displayPath, resolveDbPath } from './paths.js';
+import { applyRuleChange } from './rule-change.js';
 import { createScheduler, resumeRecording } from './scheduler.js';
 import { abortableSleep } from './sleep.js';
 
@@ -53,6 +54,8 @@ async function main(): Promise<number> {
     if (process.env['SOLARSYSTEM_RESUME'] === '1') {
       if (resumeRecording(db)) log('SOLARSYSTEM_RESUME=1: cleared the access-refused state, resuming');
     }
+    // a change of the moon rule is applied to the stored moons once, before the first tick
+    applyRuleChange(db, now(), log);
     const governor = createGovernor({ db, dailyCap: cap, now });
     const ac = new AbortController();
     const sleep = (ms: number): Promise<void> => abortableSleep(ms, ac.signal);

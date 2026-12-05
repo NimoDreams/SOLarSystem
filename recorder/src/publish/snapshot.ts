@@ -1,4 +1,4 @@
-import { ARRIVALS_LIMIT, ARRIVAL_KINDS, type Tier, type TokenDetails } from '@solarsystem/shared';
+import { ARRIVALS_LIMIT, ARRIVAL_KINDS, BASE_CURRENCIES, type Tier, type TokenDetails } from '@solarsystem/shared';
 import type { Db } from '../db.js';
 import { UNLISTED } from '../ingest.js';
 import { ENDED_KEY, JOB_NAMES, REFUSED_KEY, getMeta, lastKey } from '../meta.js';
@@ -66,6 +66,16 @@ interface TokenDetailsRow {
 interface PoolDetailsRow { address: string; locked_liquidity_pct: number | null; fetched_at: number | null }
 
 const one = <T>(db: Db, sql: string, ...params: unknown[]): T => db.prepare(sql).get(...params) as T;
+
+/**
+ * SQL that is true when `column` holds a mint that can be a memecoin: not a currency stocks are quoted in, not a
+ * listed stock token (the rule ingest.ts applies, canBeMemecoin). Rows an earlier release stored for such tokens stay
+ * in the database and are left out here, before anything is counted. Bind CURRENCY_MINTS where the fragment sits.
+ * company_tokens exists in every recorder database, recorder-v4 included.
+ */
+const CURRENCY_MINTS = BASE_CURRENCIES.map((c) => c.mint);
+const canBeMemecoinSql = (column: string): string =>
+  `(${column} NOT IN (SELECT mint FROM company_tokens) AND ${column} NOT IN (${CURRENCY_MINTS.map(() => '?').join(', ')}))`;
 
 interface PoolSummary { count: number; top: string; topLiquidity: number; topQuote: string; dexes: Set<string> }
 
@@ -148,7 +158,7 @@ export function takeSnapshot(db: Db, now: number): Snapshot {
 
     const summaries = poolSummaries(db);
     const details = detailTables(db);
-    const memecoins = (db.prepare('SELECT * FROM memecoins').all() as MemecoinRow[]).map((m) => {
+    const memecoins = (db.prepare(`SELECT * FROM memecoins WHERE ${canBeMemecoinSql('mint')}`).all(...CURRENCY_MINTS) as MemecoinRow[]).map((m) => {
       const pools = summaries.get(`${m.company_id}\u0000${m.mint}`);
       return {
         mint: m.mint, companyId: m.company_id, name: m.name, symbol: m.symbol, originDex: m.origin_dex,
@@ -183,11 +193,16 @@ export function takeSnapshot(db: Db, now: number): Snapshot {
          FROM company_tokens`;
 
     const becamePlanetAt = new Map<string, number>();
-    for (const r of db.prepare("SELECT company_id, MIN(at) AS at FROM events WHERE kind = 'star_to_planet' GROUP BY company_id").all() as Array<{ company_id: string; at: number }>) {
+    for (const r of db.prepare(`SELECT company_id, MIN(at) AS at FROM events WHERE kind = 'star_to_planet' AND ${canBeMemecoinSql('mint')} GROUP BY company_id`).all(...CURRENCY_MINTS) as Array<{ company_id: string; at: number }>) {
       becamePlanetAt.set(r.company_id, r.at);
     }
+    // A company's one star_to_planet sits at its earliest launch. When that launch was a token that cannot be a
+    // memecoin, the company became a planet with its earliest real launch instead.
+    for (const r of db.prepare(`SELECT company_id, MIN(at) AS at FROM events WHERE kind = 'launch' AND ${canBeMemecoinSql('mint')} GROUP BY company_id`).all(...CURRENCY_MINTS) as Array<{ company_id: string; at: number }>) {
+      if (!becamePlanetAt.has(r.company_id)) becamePlanetAt.set(r.company_id, r.at);
+    }
     const launches24h = new Map<string, number>();
-    for (const r of db.prepare("SELECT company_id, COUNT(*) AS n FROM events WHERE kind = 'launch' AND at > ? GROUP BY company_id").all(now - DAY) as Array<{ company_id: string; n: number }>) {
+    for (const r of db.prepare(`SELECT company_id, COUNT(*) AS n FROM events WHERE kind = 'launch' AND at > ? AND ${canBeMemecoinSql('mint')} GROUP BY company_id`).all(now - DAY, ...CURRENCY_MINTS) as Array<{ company_id: string; n: number }>) {
       launches24h.set(r.company_id, r.n);
     }
 
@@ -198,7 +213,7 @@ export function takeSnapshot(db: Db, now: number): Snapshot {
       recordingStartedAt: one<{ t: number | null }>(db, 'SELECT MIN(first_seen_at) AS t FROM pools').t,
       recordingEndedAt: ended ?? null,
       lastRecordedAt: lasts.length > 0 ? Math.max(...lasts) : null,
-      poolCount: one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM pools').n,
+      poolCount: one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM pools WHERE ${canBeMemecoinSql('base_mint')}`, ...CURRENCY_MINTS).n,
       apiCallsTotal: one<{ n: number }>(db, 'SELECT COALESCE(SUM(calls), 0) AS n FROM api_calls').n,
       companies: (db.prepare('SELECT * FROM companies').all() as CompanyRow[]).map((c) => ({
         id: c.id, symbol: c.symbol, name: c.name, assetType: c.asset_type, unlisted: c.unlisted === 1, hasSolana: c.has_solana === 1,
@@ -211,7 +226,9 @@ export function takeSnapshot(db: Db, now: number): Snapshot {
       memecoins,
       becamePlanetAt,
       launches24h,
-      latestEvents: (db.prepare(`SELECT at, kind, mint, company_id, rule_id, detail_json FROM events WHERE kind IN (${ARRIVAL_KINDS.map(() => '?').join(', ')}) ORDER BY at DESC, id DESC LIMIT ?`).all(...ARRIVAL_KINDS, ARRIVALS_LIMIT) as EventRow[]).map((e) => ({
+      latestEvents: (db.prepare(`SELECT at, kind, mint, company_id, rule_id, detail_json FROM events
+         WHERE kind IN (${ARRIVAL_KINDS.map(() => '?').join(', ')}) AND ${canBeMemecoinSql('mint')}
+         ORDER BY at DESC, id DESC LIMIT ?`).all(...ARRIVAL_KINDS, ...CURRENCY_MINTS, ARRIVALS_LIMIT) as EventRow[]).map((e) => ({
         at: e.at, kind: e.kind, mint: e.mint, companyId: e.company_id, ruleId: e.rule_id, detailJson: e.detail_json,
       })),
     };

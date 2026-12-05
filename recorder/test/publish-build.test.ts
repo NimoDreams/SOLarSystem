@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ARRIVALS_LIMIT, RULES, activity } from '@solarsystem/shared';
+import { ARRIVALS_LIMIT, BASE_CURRENCIES, RULES, activity } from '@solarsystem/shared';
+import { openDb } from '../src/db.js';
+import { takeSnapshot } from '../src/publish/snapshot.js';
 import {
   buildArrivals, buildMeta, buildMoons, buildPlanets, buildSystem, buildTables, contentHash, encode, type PlanetNorm,
 } from '../src/publish/build.js';
@@ -449,5 +451,36 @@ describe('size with tokens', () => {
     for (let c = 0; c < 60; c++) for (let i = 0; i < 334; i++) memecoins.push(coin(`${c}-${i}`.padEnd(44, 'S'), `company-${String(c).padStart(4, '0')}`, { tier: 'dust', liquidityUsd: 123456.78, volume24hUsd: 98765.4 }));
     const bytes = encode(buildSystem(snap({ companies, tokens, memecoins }), noNorms)).length;
     expect(bytes).toBeLessThan(2.5 * 1024 * 1024);
+  });
+});
+
+describe('tokens that cannot be memecoins', () => {
+  it('appear in no published file, and a company left with none is a star', () => {
+    const USDC = BASE_CURRENCIES.find((c) => c.symbol === 'USDC')!.mint;
+    const db = openDb(':memory:');
+    db.prepare("INSERT INTO companies (id, symbol, name, unlisted, has_solana) VALUES ('tesla', 'TSLA', 'Tesla', 0, 1), ('nvidia', 'NVDA', 'Nvidia', 0, 1)").run();
+    db.prepare("INSERT INTO company_tokens (mint, company_id, token_id, symbol) VALUES ('Q1', 'tesla', 't1', 'TSLAx'), ('Q2', 'nvidia', 't2', 'NVDAx')").run();
+    const put = (mint: string, quote: string, companyId: string, tier: string) => {
+      db.prepare("INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, updated_at) VALUES (?, ?, ?, 'orca', ?, ?, 90000, 9000, ?)")
+        .run(`P-${mint}-${quote}`, mint, quote, T - 100, T - 100, T - 100);
+      db.prepare("INSERT INTO memecoins (mint, company_id, name, symbol, tier, tier_since) VALUES (?, ?, 'n', 's', ?, ?)").run(mint, companyId, tier, T - 100);
+      db.prepare("INSERT INTO events (at, kind, mint, company_id) VALUES (?, 'launch', ?, ?), (?, 'star_to_planet', ?, ?)").run(T - 100, mint, companyId, T - 100, mint, companyId);
+    };
+    put('M1', 'Q1', 'tesla', 'dust');
+    put('Q2', 'Q1', 'tesla', 'moon');
+    put(USDC, 'Q2', 'nvidia', 'moon');
+    const s = takeSnapshot(db, T);
+    const files: unknown[] = [buildSystem(s, noNorms), ...buildPlanets(s).values(), buildArrivals(s), ...buildTables(s, 1), buildMoons(s)];
+    const text = JSON.stringify(files);
+    expect(text).not.toContain(USDC);
+    expect(buildMoons(s).moons).toEqual([]);
+    expect([...buildPlanets(s).keys()]).toEqual(['tesla']);
+    expect(buildSystem(s, noNorms).companies.map((c) => [c.id, c.kind])).toEqual([['nvidia', 'star'], ['tesla', 'planet']]);
+    const meta = buildMeta(s, { system: 'h', arrivals: 'h', moons: 'h', planets: {}, tables: null });
+    expect(meta.counts).toMatchObject({ pools: 1, planets: 1, stars: 1, memecoins: { moon: 0, asteroid: 0, dust: 1, faded: 0 } });
+    // Q2 is still Nvidia's token in system.json, but no table row, moon or arrival names it as a memecoin
+    expect(buildTables(s, 1).flatMap((t) => t.rows.map((r) => r.mint))).toEqual(['M1']);
+    expect(buildArrivals(s).events.map((a) => a.mint)).toEqual(['M1', 'M1']);
+    db.close();
   });
 });
