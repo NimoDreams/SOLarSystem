@@ -27,6 +27,12 @@ describe('stylesheets', () => {
     expect(rules(css('how/how.css'), '.how').some((b) => declares(b, 'position', 'fixed'))).toBe(true);
   });
 
+  it('hides the skip link until it has the focus', () => {
+    const base = css('theme/base.css');
+    expect(rules(base, '.skip-link').some((b) => declares(b, 'clip-path', 'inset(50%)'))).toBe(true);
+    expect(rules(base, '.skip-link:focus').some((b) => declares(b, 'clip-path', 'none'))).toBe(true);
+  });
+
   it('draws the faded badge and the filter placeholder in ink at 55%, not 35%', () => {
     const badge = rules(css('cards/cards.css'), '.tier-badge.tier-faded').join('');
     expect(declares(badge, 'color', 'var(--ink-55)')).toBe(true);

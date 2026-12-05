@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataTable, visibleRange } from '../src/table/DataTable.js';
 import type { Column } from '../src/table/columns.js';
@@ -149,5 +149,90 @@ describe('DataTable', () => {
     const { container } = table({ rows: [{ id: 'h', name: hostile, size: 1 }] });
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByText(hostile)).toBeTruthy();
+  });
+});
+
+describe('DataTable from the keyboard', () => {
+  const element = (rows: Item[], sort: { col: string; desc: boolean } = { col: 'size', desc: false }, onOpen: (r: Item) => void = () => {}) => (
+    <DataTable
+      label="Things"
+      columns={COLUMNS}
+      rows={rows}
+      total={rows.length}
+      rowKey={(r) => r.id}
+      sort={sort}
+      onSort={() => {}}
+      onOpen={onOpen}
+      now={0}
+      empty="Nothing matches these filters."
+      viewportHeight={600}
+    />
+  );
+  const tabStops = (): string[] => bodyRows().filter((r) => r.tabIndex === 0).map((r) => r.getAttribute('data-key')!);
+  const focused = (): string | null => document.activeElement?.getAttribute('data-key') ?? null;
+  const press = (key: string): void => {
+    fireEvent.keyDown(document.activeElement!, { key });
+  };
+
+  it('is a single tab stop: one row is tabbable, the rest are not', () => {
+    render(element(items(100)));
+    expect(tabStops()).toEqual(['r0']);
+    expect(bodyRows().filter((r) => r.tabIndex === -1)).toHaveLength(bodyRows().length - 1);
+  });
+
+  it('arrows, Home, End and the page keys move the focus between rows, bringing far rows into the window', () => {
+    render(element(items(20000)));
+    bodyRows()[0]!.focus();
+    press('ArrowDown');
+    expect(focused()).toBe('r1');
+    expect(tabStops()).toEqual(['r1']);
+    press('ArrowUp');
+    press('ArrowUp');
+    expect(focused()).toBe('r0');
+    // A viewport of 600 px holds 20 rows.
+    press('PageDown');
+    expect(focused()).toBe('r20');
+    press('PageUp');
+    expect(focused()).toBe('r0');
+    press('End');
+    expect(focused()).toBe('r19999');
+    expect(tabStops()).toEqual(['r19999']);
+    press('ArrowDown');
+    expect(focused()).toBe('r19999');
+    press('PageUp');
+    expect(focused()).toBe('r19979');
+    press('Home');
+    expect(focused()).toBe('r0');
+    expect(tabStops()).toEqual(['r0']);
+  });
+
+  it('Enter and Space open the focused row', () => {
+    const onOpen = vi.fn();
+    render(element(items(10), undefined, onOpen));
+    bodyRows()[0]!.focus();
+    press('ArrowDown');
+    press('Enter');
+    press('ArrowDown');
+    press(' ');
+    expect(onOpen.mock.calls.map((c) => (c[0] as Item).id)).toEqual(['r1', 'r2']);
+  });
+
+  it('keeps the tab stop on its row through a refresh, and puts it on the first row when the row goes or the order changes', () => {
+    const { rerender } = render(element(items(100)));
+    bodyRows()[0]!.focus();
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(tabStops()).toEqual(['r2']);
+    // The same rows again (a poll): the tab stop stays.
+    rerender(element(items(100)));
+    expect(tabStops()).toEqual(['r2']);
+    // The row is gone: the first row.
+    rerender(element(items(100).filter((r) => r.id !== 'r2')));
+    expect(tabStops()).toEqual(['r0']);
+    act(() => bodyRows()[3]!.focus());
+    expect(tabStops()).toEqual(['r4']);
+    // A new order starts at the top, and so does the tab stop.
+    rerender(element(items(100), { col: 'size', desc: true }));
+    expect(tabStops()).toEqual(['r99']);
   });
 });

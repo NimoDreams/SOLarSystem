@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArrivalsFeed } from '../src/cards/ArrivalsFeed.js';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
 import { SidePanel } from '../src/cards/SidePanel.js';
+import { TablesPage } from '../src/table/TablesPage.js';
 import { when } from '../src/format.js';
 import type { LoadedPlanet } from '../src/data/store.js';
 import { at, dataFrom, fakeStore, filed, renderWith, type FakeStore } from './cards-helpers.js';
@@ -358,6 +359,41 @@ describe('the token card', () => {
     open({ tier: 'asteroid' });
     fireEvent.click(within(card()).getByRole('button', { name: /Copy address/ }));
     expect(await within(card()).findByText('Copy failed')).toBeTruthy();
+  });
+});
+
+describe('the focus when a card closes', () => {
+  const A = row({ mint: addr('alpha'), tier: 'moon', name: 'Alpha', liquidityUsd: 90000 });
+  const B = row({ mint: addr('beta'), tier: 'moon', name: 'Beta', liquidityUsd: 80000 });
+  const rowOf = (name: string): HTMLElement => within(screen.getByRole('table', { name: /^Moons:/ })).getByRole('row', { name: new RegExp(`^${name}`) });
+
+  it('goes back to the row that opened it, or to the table\'s current row when that row is gone', () => {
+    at('?tab=moons');
+    const store = fakeStore(dataFrom({ companies: [company()], moons: moons([A, B]) }));
+    renderWith(
+      store,
+      <>
+        <TablesPage />
+        <SidePanel />
+      </>,
+    );
+    act(() => rowOf('Alpha').focus());
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(rowOf('Beta'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    expect(document.activeElement).toBe(within(card()).getByRole('heading', { name: 'Beta' }));
+    // The card gives the focus back to the panel's heading, and the panel to the row.
+    fireEvent.click(within(card()).getByRole('button', { name: 'Close card' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(rowOf('Beta'));
+    // Opened again; meanwhile Beta leaves the moons. Closing puts the focus on the table's current row.
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    store.update({ moons: store.get().moons.filter((m) => m.name !== 'Beta') });
+    expect(screen.queryByRole('row', { name: /^Beta/ })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(rowOf('Alpha'));
+    expect(rowOf('Alpha').tabIndex).toBe(0);
   });
 });
 

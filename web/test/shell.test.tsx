@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App.js';
 import { createStore, StoreProvider, type Data, type Store } from '../src/data/store.js';
@@ -30,6 +30,22 @@ describe('the shell', () => {
     expect(screen.getByText('SOL').className).toBe('wordmark-sol');
     expect(screen.getByText('Data by CoinGecko API')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'How it works' }).getAttribute('href')).toBe('?how=');
+  });
+
+  it('starts with a skip link to the tables, which moves the focus to the main region', () => {
+    renderApp();
+    const tabbable = [...document.body.querySelectorAll<HTMLElement>('a[href], button, input, select, [tabindex]')].filter((el) => el.tabIndex >= 0);
+    const skip = tabbable[0]!;
+    expect(skip.tagName).toBe('A');
+    expect(skip.textContent).toBe('Skip to the tables');
+    expect(skip.className).toBe('skip-link');
+    const before = window.location.href;
+    fireEvent.click(skip);
+    const main = screen.getByRole('main');
+    expect(document.activeElement).toBe(main);
+    expect(main.tabIndex).toBe(-1);
+    expect(skip.getAttribute('href')).toBe(`#${main.id}`);
+    expect(window.location.href).toBe(before);
   });
 
   it('has a freshness label that says Loading, and a main region for the tables', () => {
