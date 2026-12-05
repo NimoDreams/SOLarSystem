@@ -1,6 +1,6 @@
 # SOLarSystem: design
 
-Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Plan 1 (the recorder and its AWS home) and plan 2 (the publisher and the public address) are built; the rest is not. Where they differ from the approved text, the text below describes what was built, and the two lists that follow say what changed and why.
+Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Plan 1 (the recorder and its AWS home), plan 2 (the publisher and the public address) and plan 3 (stock tokens, token details, and the web app's tables, panels, cards and "How it works" page) are built; the rest, starting with the sky, is not. Where they differ from the approved text, the text below describes what was built, and the three lists that follow say what changed and why.
 Repository: NimoDreams/SOLarSystem (public). Entry for the CoinGecko "Long Tail" hackathon, deadline 15 Dec 2026 23:59 UTC.
 
 Items marked **(call)** were decided by the design author, not by the owner. They can be changed without reopening the rest.
@@ -41,6 +41,52 @@ These record how plan 2 implemented published data, CloudFront, the alarm and lo
 - **Log shipping is optional by construction** (8.4). It is set up after the recorder and publisher have started, and each of its steps can only print one warning; none can fail an update or touch the recorder. A rollback to a release without its files leaves it running as it is.
 - **The alarms fire later than their thresholds suggest** (8.4). Both use two 5-minute periods and treat missing data as breaching, so "nothing published" fires about 10 to 15 minutes after the last successful publish, and "recorder idle" (900 s without an API call) about 20 to 25 minutes after the recorder's last call. Because the publisher sends both metrics, a stopped publisher sets off both.
 - **`404.html` is part of the site** (8.4). CloudFront answers every missing or forbidden path with 404 and that page, so `site/` must contain it; without it a miss would return S3's own error text. The placeholder page in `infra/site/` provides it until the web app does.
+
+## Changes since approval (plan 3, 5 Dec 2026)
+
+These record how plan 3 built the stock-token and token-details jobs, what the published files gained, and the first web app (tables, panels, cards and the "How it works" page, released as `site-v1` on the server release `recorder-v5`). The first twenty are the plan's own decisions; the rest came out of building and review.
+
+**Measured on 4 Dec 2026, before the plan (9 API calls).** The batched endpoints the design called unverified work on this key (8.1). `/onchain/networks/solana/tokens/multi/{mints}` answers 30, 31 and 50 mints in one call, with price, total reserve in USD and 24h volume but no change of its own; with `include=top_pools` the top pool carries the 24h price change. `/onchain/networks/solana/pools/multi/{addresses}` answers 30 and 40 pools in one call, each with `locked_liquidity_percentage`. `/onchain/networks/solana/tokens/{mint}/info` has no batched form; it gives the holder count, the top-10 share and the mint and freeze authorities as `"yes"` or `"no"`. Megafilter pools already carry the 24h price change. The new jobs therefore cost about 1,400 calls a day against the design's 1,700: stock tokens of planets about 290, of stars about 110, token details at most 1,008.
+
+- **The new jobs stop first when the day's budget runs short** (8.1). Governor shares: stock tokens of stars 60%, token details 65%, stock tokens of planets 70%, all below the lowest existing share (75%). Late in a busy UTC day, cards show older details, with their age.
+- **Asteroid details refresh in turn, not every 24 hours** (6a, 8.1). About 1,850 asteroids do not fit in 1,000 calls a day. Moons refresh every 6 hours; then asteroids never fetched, most traded first; then the oldest. The "How it works" page computes "in turn, about every N days" from today's counts instead of promising a period.
+- **A company's Solana figures** (6): price and 24h change come from its token with the most liquidity; liquidity and 24h volume are summed over its tokens (`solanaFigures` in `shared`).
+- **A stock's 24h change is its top pool's change, and only when the stock token is that pool's base token** (8.1). Otherwise it is "not available".
+- **A new published file, `moons.json`** (8.2): the full row of every moon, each minute, so the Moons tab and a planet's moon list are live and complete from a few kilobytes.
+- **The Asteroids tab is built from the 30-minute table chunks, overlaid each minute with the live tier, liquidity and volume from `system.json`** (8.3). A coin launched since the last chunk takes its name from `arrivals.json`; the tab says "Full list as of <time>".
+- **`Issuer.mints` became `Issuer.tokens`** (8.2): mint, symbol and Solana figures per token; a body's liquidity and volume may be `null`. The schema version stays 1.
+- **`arrivals.json` holds launches, promotions, demotions and star-to-planet events only** (6, 8.2). Faded and revived events are left out, or from about 22 Dec they would fill the 200 rows; a fade shows on the token's badge and in the tables.
+- **No sky yet, so no Sky/Tables switch** (6, 8.3). The tables fill the page, the panel and card sit on the right, the arrivals feed on the left on wide screens. The WebGL check and its notice are built and tested but switched off behind one constant until plan 4.
+- **URLs are query strings on `/`** (8.3), like `/?tab=asteroids&company=<id>&coin=<mint>`, not paths: CloudFront answers unknown paths with 404, and query strings need no stack change.
+- **The "How it works" page covers what plan 3 shows** (6a). Belts, factories, constellations, and what sizes, positions and colours mean are written in plan 4 with the scene.
+- **A text filter above each table stands in for search** (6). Global search, small-screen mode and "replay this coin's life" stay in plans 5 and 6.
+- **Text face by measurement** (8.3): Libre Baskerville if its files have tabular lining figures, otherwise Source Serif 4; display face Bodoni Moda; Latin subsets only, self-hosted. The outcome is below.
+- **No images** (6, 9). A token logo's address is API text, and no link or address is built from API text.
+- **Link patterns are fixed and few** (6, 9): Solscan for a mint, GeckoTerminal for a pool, and a DEX link only for a DEX whose pattern was loaded and seen to work (pump.fun, PumpSwap and three Raydium kinds). No CoinGecko coin-page link, because its id is API text.
+- **A sample snapshot for contributors** (10): a real snapshot from the pre-release run, gzipped in `web/sample/` (about 1.9 MB), served by the dev server and labelled "Sample data from <date>".
+- **`decideTier` is unchanged** (5). The held-moon reason is fixed where it is shown, in `explainTier`.
+- **No schema-version bump** (8.2). The new tables and columns are additive; `recorder-v4`'s publisher and status were run against a `recorder-v5` database before the release, so `recorder-v4` stays a rollback target.
+- **The site is built on the owner's Mac** from a `site-v<n>` tag and uploaded with two `aws s3 sync` commands (8.4). Site and server are released separately.
+- **The runbook gained section 15** rather than a new section 10, so no existing section number or cross-reference changed.
+
+What building taught:
+
+- **The text face is Source Serif 4** (8.3). Libre Baskerville's digits are proportional, with no tabular figures, so the rule chose the fallback. A test reads the font files and measures the digits.
+- **Only about 200 of the 1,436 issuer tokens have on-chain figures** (6, 8.1). The rest are unknown to the on-chain endpoint and show "not available".
+- **Token details separate "checked" from "read"** (8.1, 8.2). Each details table keeps `checked_at`, which schedules the next look, and `fetched_at`, which moves only when values are written; the published `detailsFetchedAt` and `lockedFetchedAt` are the read times, so an age shown is the age of the values.
+- **A 404 never erases stored details** (8.1). A token or pool that answers "not found" keeps the values it had; only `checked_at` moves. A failed info call stamps that token, ends the run's info calls and still tries the pools call once, so an outage costs about two calls a run instead of seven retry cycles.
+- **The 24h change is written as read** (8.1). A later reading without a change clears the stored one instead of keeping a stale value with no age.
+- **A stand-in's quote token is published under an issuer `unknown`** (8.2), with its Solana figures, so an unlisted planet's panel has figures too.
+- **A failing batch of stock tokens no longer blocks the batches after it** (8.1). Each batch fails alone; two failures in a row end the run, and the first error is rethrown so the job backs off.
+- **The web re-validates every file and verifies its content hash** (8.3). Everything read from `/data/v1/` is checked field by field as untrusted input, and a file whose bytes do not match the hash `meta.json` names is treated as not yet updated, so the page never shows a half-updated mix.
+- **Each file is dated by the `meta.json` that first named it** (6a, 8.3). A time shown beside data is the publish time of the file it came from, never a time that moves on its own.
+- **Money in explanations is truncated to whole dollars** (6a). Rounding could print "$50,000 is under the $50,000 bar"; truncating can only show up to 99 cents low.
+- **Tier lists in URLs are canonical** (8.3): moon, asteroid, dust, faded, in that order, so a shared link reads back to the same view.
+- **Vite and its React plugin are pinned to releases at least a week old** (9). The newest patch releases were two days old when the build was set up.
+- **The rehearsal checks that the server release holds no web packages** (10): no `react`, `react-dom` or `@vitejs/plugin-react`. Vite itself is present legitimately, as a peer of the root test runner.
+- **The server build gains a test library from the next release after `recorder-v5`** (8.4): jsdom, about 22 MB, a dependency of the root test runner. It is never loaded by the recorder; the build takes slightly longer.
+- **Platform functions handed to the data layer are wrapped** (10). A browser refuses `window.setTimeout` called without its receiver, which jsdom allows; a test now guards the wiring, and every web task was also checked in a real browser under the live Content-Security-Policy.
+- **A `moons.json` may be absent** (8.2, 8.3). The site can be newer than the server, or the server rolled back to `recorder-v4`: the page then loads what it has and says "not available" for the rest.
 
 ## 1. Intent
 
@@ -218,9 +264,10 @@ Owner requirement: the decisions and constraints behind the app are shown to use
 - Why each rule is what it is. For example: why liquidity and not market cap decides a moon (market cap is missing on 98% of pools and FDV is misleading); why a moon is demoted only after staying under $25,000 for 24 hours (moons are a company's main memecoins and should rarely lose the title); why dust fades after 30 days.
 - What sizes, positions, brightness, colours and pulses mean.
 - Where the data comes from: each CoinGecko endpoint used, what it supplies, and how often it is refreshed.
-- Known limits, stated plainly: data is up to a minute old; token details refresh every 6 or 24 hours and not for dust; the pool listing may omit pools; replay before the recorder's start date shows launches only; cross-chain market cap is not Solana-only; unlisted quote tokens have thinner data; constellations are hand-made tributes, not data.
+- Known limits, stated plainly: data is up to a minute old; token details refresh every 6 hours for moons and in turn for asteroids (as built, the page works out "about every N days" from today's counts), and not for dust; the pool listing may omit pools; replay before the recorder's start date shows launches only; cross-chain market cap is not Solana-only; unlisted quote tokens have thinner data; constellations are hand-made tributes, not data.
 - What the app does not do: no trading, no wallet, no advice, no affiliation.
 - Live figures that affect what the user sees: recorder start date, time of the last update, and counts by tier.
+- As built (plan 3): the page opens over the app from "How it works" on every view, and at a section from any explanation (`/?how=rule-<id>`). It has a section per rule (statement, reason and the value the recorder runs with, from `meta.json`), what each body is, how heat is worked out, the sources with their endpoints and how often each is read (from `SCHEDULE` in `shared`), token details, known limits, what the app does not do, and the live figures. Only what plan 3 shows is described: belts, factories, constellations and what sizes, positions and colours mean come with the scene in plan 4.
 
 Scope of transparency: anything that shapes what a user sees or how they should read it. Internal operating metrics (API call counts, quota, the budget cap, infrastructure details) are not shown in the app. CoinGecko is credited as the data source.
 
@@ -232,6 +279,7 @@ Scope of transparency: anything that shapes what a user sees or how they should 
 - A value CoinGecko did not supply is shown as "not available", never as zero or a guess.
 - Reconstructed history, the sample snapshot, "launches only" replay periods and all-chains figures are each labelled where they appear.
 - Each explanation links to its section of the "How it works" page.
+- As built (plan 3): tier badges, heat, events in the arrivals feed and pending demotions explain themselves from `explainTier`, `explainHeat` and `explainEvent` in `shared`, with money truncated to whole dollars. Every figure on a panel or card opens its source and the time of the file it came from. The sample snapshot is labelled "Sample data from <date>" in place of "LIVE", and company figures from all chains are labelled as such beside the Solana ones.
 
 ## 7. Approaches considered
 
@@ -265,7 +313,7 @@ Tables (minimum):
 - `observations`: mint, company id, observed_at, liquidity, volume_h24, price, tier. A row is written only when a value changed by more than 1% or the tier changed.
 - `events`: time, kind (`launch`, `star_to_planet`, `promoted`, `demoted`, `faded`, `revived`), subject ids, the rule that fired and the values that triggered it (section 6a). As built: `rule_id` and `detail_json`, the values at the time, written when the event happens.
 - `companies`, `company_tokens`: from the RWA endpoints, with issuer.
-- `token_details`: holders, authorities, locked liquidity, fetched_at.
+- `token_details`: holders, authorities, locked liquidity, fetched_at. As built: `token_details` (holders, top-10 share, mint and freeze authority) and `pool_details` (locked share of a memecoin's deepest pool), each with `checked_at` (when last looked at, which schedules the next look) and `fetched_at` (when the values were last read; null when never). Also `stock_tokens`: price, liquidity, 24h volume and 24h change of each Solana stock token, with `fetched_at`. `pools` and `memecoins` gained the 24h price change, written as read.
 - `api_calls`: per-day counter.
 
 Polling schedule, sized to just under 16,000 calls a day at today's universe size. The cap is 22,000 a day, which lasts through 22 Dec with a reserve; the headroom absorbs the sweeps growing as the universe grows:
@@ -277,12 +325,12 @@ Polling schedule, sized to just under 16,000 calls a day at today's universe siz
 | Active sweep | 30 min | megafilter volume-sorted until a page's volume falls under $1 | ~5,300 |
 | Full sweep | 12 h | megafilter newest-first until empty; union with the above | ~1,800 |
 | Stock markets | 15 min | `/rwas/markets`, all pages | ~800 |
-| Stock tokens on Solana (plan 3) | 15 min for planets, 6 h for stars | on-chain token data for the Solana mints, batched where the API allows | ~500 |
+| Stock tokens on Solana | 15 min for planets, 6 h for stars | `tokens/multi`, 50 mints a call, with the top pool | ~400 |
 | Company list | 24 h | `/rwas/list`, then `/rwas/{id}?tokens=true` only for new or changed ids. Full refresh weekly | ~300 |
-| Token details (plan 3) | 6 h for moons, 24 h for asteroids (cap 1,000 a day) | token info and pool detail | ~1,200 |
+| Token details | every 10 min: 6 token info calls and 1 `pools/multi` call; moons every 6 h, asteroids in turn | token info and locked liquidity | at most 1,008 |
 
-- The last two rows, "stock tokens on Solana" and "token details", are deferred to plan 3, where the panels and cards that use them are built. Plan 1 runs the other six.
-- A budget governor counts calls. At a configurable daily cap (default 22,000) it suspends the lower rows first and never suspends "new launches". It logs when it does. As built, each job stops at a share of the cap: company list 75%, full sweep 85%, stock markets 90%, active sweep 95%, most active 100%; new launches never.
+- The last two rows were built in plan 3 (release `recorder-v5`); plan 1 ran the other six. Measured in the 20-minute pre-release run: the three new jobs' first runs took about 36 calls together; steady state is about 1,300 to 1,400 calls a day for the three (planets about 290: 3 calls every 15 min; stars about 110: 27 calls every 6 h; details at most 1,008). Of 1,436 issuer tokens, about 200 have on-chain figures; the rest are unknown to the endpoint.
+- A budget governor counts calls. At a configurable daily cap (default 22,000) it suspends the lower rows first and never suspends "new launches". It logs when it does. As built, each job stops at a share of the cap: stock tokens of stars 60%, token details 65%, stock tokens of planets 70%, company list 75%, full sweep 85%, stock markets 90%, active sweep 95%, most active 100%; new launches never.
 - On 429, a 5xx or a network error, back off and retry (2, 4, 8, 16 s); never crash the loop. As built: every request times out after 30 s (counted as a network error); redirects are never followed, because the key header would go to another host; unread bodies are cancelled.
 - If the key stops working (401 or 403) or the quota runs out, the recorder keeps publishing what it has with a `recording_ended_at` time in `meta.json`. The site then shows "Recording ended on <date>" in place of "LIVE", and everything recorded stays browsable and replayable **(call)**. As built, one refusal does not end the recording: the recorder stops all jobs and probes with one call every 10 minutes; only after an hour of confirmed refusal does it set `recording_ended_at`; it then probes hourly and resumes by itself when a probe succeeds. A probe that fails for another reason (a timeout, a 500) changes nothing.
 
@@ -296,7 +344,9 @@ How the jobs behave, as built:
 - Each page is ingested with its own time, so readings within a long sweep are dated correctly.
 - The first run does a full sweep and the full company refresh (about 2,300 calls).
 - The whole-universe sweep grows with the launch rate. If the daily total would pass the cap, lengthen the sweep intervals rather than drop coverage.
-- Batched token endpoints and megafilter volume filters are not yet verified on this key. Verify first; fall back to one call per token on the slower cadence.
+- Batched token endpoints: verified on 4 Dec 2026 (see "Changes since approval (plan 3)"). `tokens/multi` and `pools/multi` are batched; token info is one token a call. Megafilter volume filters are not used.
+- **Stock tokens, as built.** Planet mints are the tokens of companies with a memecoin plus the quote tokens of unlisted stand-ins; star mints are the rest. A mint in a response is written with `fetched_at`, even with all values null; a mint missing from a response keeps its row. Liquidity is `total_reserve_in_usd`; the 24h change is the top pool's, only when the stock token is that pool's base token. A failing batch does not block the later ones; two failures in a row end the run.
+- **Token details, as built.** Order: moons not looked at for 6 hours, oldest first; then asteroids never looked at, most traded first; then the asteroids looked at longest ago, each at most once a day. Dust and faded tokens are never fetched. A "not found" keeps stored values and moves only `checked_at`; a failed info call ends that run's info calls. `"yes"` and `"no"` become true and false, anything else unknown.
 
 ### 8.2 Published data
 
@@ -305,16 +355,18 @@ As built (plan 2): the publisher, a second process beside the recorder (`recorde
 | File | Contents | Written | Cache |
 |---|---|---|---|
 | `meta.json` | schema version, `generatedAt`, `state` (`live`, `paused` while access is refused, `ended`), recording start, end and last-recorded times, counts (pools, companies, planets, unlisted stand-ins, stars, memecoins by tier; a stand-in is not counted as a planet), the rule values the recorder ran with, and a content hash for every other current file plus the current table version | every 60 s, last in each cycle | 15 s |
-| `system.json` | all companies, by id: planet or star, unlisted flag, issuers with their mints, market fields; per planet its sums (liquidity, 24h volume, launches in 24h), 7-day average volume, usual activity, days of history, tier counts, and a compact array of its non-faded memecoins (mint, tier, first pool time, liquidity, volume) | 60 s, when changed | 30 s |
-| `arrivals.json` | the latest 200 events, rebuilt from scratch every cycle, so a relinked memecoin never shows an event twice | 60 s, when changed | 15 s |
+| `system.json` | all companies, by id: planet or star, unlisted flag, asset type, issuers with their tokens (mint, symbol and Solana figures: price, liquidity, 24h volume, 24h change, `fetchedAt`; a stand-in's quote token under the issuer `unknown`), market fields; per planet its sums (liquidity, 24h volume, launches in 24h), 7-day average volume, usual activity, days of history, tier counts, and a compact array of its non-faded memecoins (mint, tier, first pool time, liquidity, volume; liquidity and volume `null` when unknown) | 60 s, when changed | 30 s |
+| `arrivals.json` | the latest 200 events of four kinds (`launch`, `promoted`, `demoted`, `star_to_planet`; faded and revived are left out), rebuilt from scratch every cycle, so a relinked memecoin never shows an event twice | 60 s, when changed | 15 s |
 | `planets/<key>.json` | full rows for that planet's non-faded memecoins; `<key>` is `keys.planet(id)` from `shared` (`~` escapes) | when changed, at most every 60 s | 30 s |
+| `moons.json` | the full row of every moon, ordered by company, then mint | 60 s, when changed | 30 s |
 | `tables/<version>/memecoins-<n>.json` | every memecoin, faded included, in chunks of 2,000 rows; `<version>` is the time the set was built | every 30 min | 1 day; expire after 2 days |
 | `replay/...` | launch and state replay files | plan 5 | |
 
 - A file whose bytes have not changed since its last upload is not uploaded again. `meta.json` is always written, and always last: it never names a file that is not already in place. If an upload fails half-way, that cycle writes no `meta.json` and the next cycle retries.
 - "Usual activity" (heat) comes from `publisher.db`, a small second database beside the recorder's: one sample per planet per hour, averaged over the trailing days. It is not backed up; losing it resets the history to the days since. If it cannot be opened, the publisher publishes without it.
 - Before the recorder has created its database, or while it is incomplete, the publisher waits and retries every 30 s; it never creates or changes the recorder's database.
-- Token details on the planet rows come with plan 3, when the recorder fetches them.
+- A full row (planet files, table chunks, `moons.json`) carries, beside the plan 2 fields, the 24h price change, the quote mint of the deepest pool, its DEX ids (cleaned, sorted, at most 8) and `details`: holders, top-10 share, the two authorities and their read time, and the locked share of the deepest pool with its read time; `details` is `null` when neither half was ever fetched, and each half's values and time are `null` when that half was not read. `meta.json` names `moons.json` by its hash.
+- The publisher reads the plan 3 tables and columns only if they exist, so it runs unchanged against a `recorder-v4` database and publishes without the new fields.
 - Run locally, the publisher writes the same tree to a folder instead of the bucket (`SOLARSYSTEM_PUBLISH_DIR`).
 
 The browser never calls CoinGecko and never receives anything but these files and the site's own assets.
@@ -327,14 +379,24 @@ The browser never calls CoinGecko and never receives anything but these files an
 - If WebGL is unavailable, show the tables with a notice.
 - Poll `meta.json` every 30 seconds and re-fetch what changed. New launches animate from factory to planet.
 
+As built (plan 3, release `site-v1`; `web/`): the tables, panels, cards and the "How it works" page; no scene yet.
+- Vite 8 and React 19, nothing else at run time: no router, no state library, no three.js yet. Vite and its React plugin are pinned to exact releases at least a week old. The build is two pages (`index.html`, `404.html` with its own `404.css`) and hashed files under `assets/`: one script, one stylesheet and the fonts.
+- **The view lives in the query string on `/`** (`tab`, `sort`, `q`, the table filters, `company`, `coin`, `how`). A mangled or hostile query string opens the defaults and says what was not found. Changing tab or opening a panel, a card or the "How it works" page adds a history entry.
+- **The data layer** polls `meta.json` every 30 seconds and fetches a file only when its hash changed. Every file is re-validated field by field and checked against the hash `meta.json` names; a file that does not match yet is retried, and the page keeps its last good data. A round that takes too long, or a failure, keeps that data and turns the label beside the name from "LIVE" to "Delayed: data is <n> minutes old". Each file is dated by the first `meta.json` that named it. `moons.json` and the planet files are read when present; without them (a server on `recorder-v4`) the page shows what it has and "not available" for the rest.
+- **Tables only, until plan 4.** Four tabs, Planets, Moons, Asteroids and Stars, each with a text filter in place of search and sortable columns where a missing value sorts last both ways; the Asteroids tab is the 30-minute table chunks overlaid with the live figures from `system.json`, windowed so thousands of rows stay quick. A planet panel and a star card open on the right (issuers, Solana figures beside all-chains figures, moons), a token card over them (figures, details, links); the arrivals feed sits on the left on wide screens. Under 900 px a panel covers the tables. The WebGL check and its notice are built and switched off behind one constant (`SCENE_BUILT`).
+- **Links** come only from `shared/src/links.ts` (Solscan, GeckoTerminal, and a few DEX patterns), built from a base58-checked address, and open in a new tab with `noopener noreferrer`. No images.
+- **Fonts** are self-hosted from two `@fontsource` packages, Latin subsets only: Bodoni Moda for display, Source Serif 4 (400 and 700, roman and italic) for text. A test measures the digits of the text face.
+- Everything from the published files is rendered as text: no HTML sink anywhere in `web/`, and the build passes the live Content-Security-Policy unchanged (no inline script, style element or style attribute).
+- `npm run dev:web` serves the sample snapshot in `web/sample/` at `/data/v1/`, labelled "Sample data from <date>"; it never reaches a build.
+
 ### 8.4 Infrastructure
 
 AWS CDK, one stack, parameterised by region and an optional domain.
 
-**As built for plans 1 and 2** (`infra/`, `docs/runbook.md`).
+**As built for plans 1 to 3** (`infra/`, `docs/runbook.md`; plan 3 changed only the page uploaded to `site/`).
 - One private bucket: all public access blocked, encrypted, TLS only, versioned, kept if the stack is deleted. Three prefixes: `backups/`, `data/` (published files) and `site/` (the web page). `backups/` objects expire after 14 days and earlier versions 14 days after that; earlier versions of `data/` files expire after 1 day and `data/v1/tables/` objects after 2 days; the other current `data/` objects and everything in `site/` never expire.
 - CloudFront in front of the bucket through origin access control: HTTPS only (HTTP redirects), HTTP/2 and HTTP/3, IPv6, price class 100, no access logs. The default behaviour serves `site/` (`index.html` at the root); `/data/*` serves `data/` with a cache policy that honours each file's own `Cache-Control` and keeps `Accept-Encoding` out of the cache key, because the files are stored gzipped. Every response carries HSTS (one year), `nosniff`, `X-Frame-Options: DENY`, `strict-origin-when-cross-origin` and a Content-Security-Policy (`default-src 'none'`, scripts, styles, fonts and connections from the site itself, images also from the two CoinGecko image hosts). Missing or forbidden paths answer 404 with `/404.html`. The bucket policy lets this one distribution read `site/*` and `data/*` only; `backups/` is not reachable by any path. No custom domain: the address is the `cloudfront.net` one (output `SiteUrl`), whose default certificate fixes the minimum TLS version.
-- A placeholder page in `infra/site/` (name, attribution, disclaimers and a status line read from `meta.json`, plain HTML, CSS and one script, nothing from another host) until the web app replaces it. The owner uploads it with `aws s3 sync`.
+- The page is the web app (8.3), from `site-v1` on. The owner builds it on the Mac from the release tag and uploads it with two `aws s3 sync` commands (runbook 15.4 to 15.6): the hashed files under `site/assets/` first, kept for a year (`public, max-age=31536000, immutable`), then the pages with `max-age=60` and `--delete` limited to everything outside `assets/`. The default behaviour honours each object's own `Cache-Control`, so a new page shows within about a minute with no invalidation. Old asset files stay, for visitors with an older page open. The placeholder page of plan 2 (plain HTML, CSS and one script) remains only at the `recorder-v4` tag, in `infra/site/`, as a way back.
 - One `t4g.small` Amazon Linux 2023 instance in a public subnet, no NAT, security group with no inbound rules and outbound TCP 443 only, IMDSv2 required, no SSH key. The image id is pinned: the owner looks it up once and passes it at every deploy, so a new Amazon Linux release never replaces the instance by accident. The image mapping covers `us-east-1` only.
 - A separate 10 GB encrypted data volume, kept if the stack is deleted, found by its serial number and mounted by UUID with `nofail`. It holds the recorder's database and `publisher.db`.
 - The instance role has no managed policy. A hand-written copy of the Session Manager agent's actions replaces `AmazonSSMManagedInstanceCore`, which would also allow reading every parameter in the account. Beyond that: `ssm:GetParameter` on the one key parameter, `kms:Decrypt` only through SSM for that parameter, `s3:PutObject` on `backups/*` and `data/*`, `cloudwatch:PutMetricData` limited to the `SOLarSystem` namespace, and three log actions on the one log group. No S3 read, list or delete, so the instance cannot read or destroy old backups; versioning keeps overwritten ones.

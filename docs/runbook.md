@@ -12,7 +12,7 @@ How to read the commands:
 
 ## 0. What this sets up
 
-1. A private storage bucket (Amazon S3). It holds three things in separate folders: nightly database backups (`backups/`), the public data files (`data/`) and a small placeholder web page (`site/`). Backups delete themselves after two to four weeks (section 10), so they are a safety net, not an archive.
+1. A private storage bucket (Amazon S3). It holds three things in separate folders: nightly database backups (`backups/`), the public data files (`data/`) and the web page (`site/`: a small placeholder at first, the web app from `site-v1` on). Backups delete themselves after two to four weeks (section 10), so they are a safety net, not an archive.
 2. One small Linux server (an EC2 `t4g.small`) that nobody can connect to from the internet. You reach it only through AWS Session Manager: a shell on the server that goes through your AWS login instead of an open port.
 3. A separate 10 GB disk (an EBS volume) on that server that holds the recorder's database. It survives if the server is replaced or the stack is deleted.
 4. The recorder itself, running as a background service that restarts on its own, plus a daily backup at 03:00 UTC.
@@ -40,7 +40,7 @@ What it costs, about $21 to $24 a month in `us-east-1`:
 What it deliberately does not include yet (a later plan adds them):
 
 - No custom domain. The site lives on the `cloudfront.net` address the stack prints.
-- No real website yet: the address shows a one-page placeholder with a live status line. The web app comes in a later plan.
+- No sky yet: from `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15). Until then it showed a one-page placeholder with a live status line. The drawn solar system comes in a later plan.
 - No replay files: the publisher writes the current state, not the history for replay.
 
 ## 1. Before you start
@@ -642,7 +642,7 @@ The first shows the last 50 lines: normally one line a minute like `published <n
 
 | Email | What it means | What to do |
 |---|---|---|
-| `ALARM` for `PublishedOk` | Nothing has been published successfully for about 10 to 15 minutes. The site keeps showing the last files, and its status line turns to "Stale". | On the server: `sudo solarsystem-status` (first line) and the publisher's log (above). If the publisher is not active, see "Publisher not active" in section 12. If it is active and the log shows `publish cycle failed`, tell the agents what it says, replacing any ids, names or addresses with placeholders. If the log shows normal `published` lines but also `heartbeat failed`, the files are fine and only the alarm metric is failing: tell the agents. |
+| `ALARM` for `PublishedOk` | Nothing has been published successfully for about 10 to 15 minutes. The site keeps showing the last files, and its label beside the name turns to "Delayed: data is <n> minutes old" (on the old placeholder page, "Stale"). | On the server: `sudo solarsystem-status` (first line) and the publisher's log (above). If the publisher is not active, see "Publisher not active" in section 12. If it is active and the log shows `publish cycle failed`, tell the agents what it says, replacing any ids, names or addresses with placeholders. If the log shows normal `published` lines but also `heartbeat failed`, the files are fine and only the alarm metric is failing: tell the agents. |
 | `ALARM` for `RecorderIdle` | The recorder has made no API call for about 20 to 25 minutes. Also expected once the recording has ended. (While CoinGecko refuses the key and the recorder is only probing, every request still counts, so this alarm stays quiet.) | On the server: `sudo solarsystem-status`. `ACCESS REFUSED SINCE` or `RECORDING ENDED AT`: see those entries above. Otherwise check Check 7 (is the recorder running?) and its log with `failed`. If the recorder looks healthy, tell the agents. |
 | Both `ALARM` emails at about the same time | Most likely the publisher itself has stopped (it measures both). | As for `PublishedOk`, first. |
 | `OK` for either | That alarm has recovered. | Nothing. |
@@ -888,6 +888,8 @@ Expect, in order: `active`; three recent lines from the recorder or publisher (e
 
 ### 9.4 Upload the placeholder page
 
+**From `site-v1` on, the public page is the web app, uploaded by sections 15.4 to 15.6.** This section remains only for going back to the placeholder from the `recorder-v4` tag (15.7).
+
 The public address shows whatever is in the bucket's `site/` folder. Until you upload the page, it answers "not found".
 
 **On the Mac**, in the repository folder (if you are still in `infra/`, type `cd ..`), with `recorder-v4` still checked out. First put the bucket name into a variable, without printing it:
@@ -999,6 +1001,8 @@ curl -sI "$SITE/no-such-page" | grep -i '^HTTP\|^content-type'
 ```
 
 Expect `HTTP/2 200`; then `cache-control: max-age=60` and a `content-type` of `text/javascript` or `application/javascript`; then `HTTP/2 404` with `content-type: text/html`. If the last one shows `application/xml` instead, the `404.html` page is missing: do 9.4 again.
+
+Checks 4 and 5 are for the placeholder page. Once the web app is uploaded (`site-v1` and later), use the checks in 15.6 instead.
 
 **5. In a browser:**
 
@@ -1203,10 +1207,10 @@ From now on use the new image id on every deploy. If the new server's first boot
 | Disk filling (`df -h` over 70%) | The database grows with the universe; on `/`, old releases or logs. | Tell the agents with the `df -h` output and the database size from the status. Do not delete files under `/var/lib/solarsystem` by hand. |
 | Backup unit failed (`systemctl status solarsystem-backup.service` shows `failed`) | Upload refused, the database busy for over 30 seconds, or the disk full. | `sudo journalctl -u solarsystem-backup -n 50 --no-pager`. `AccessDenied`: the bucket name in `/etc/solarsystem/recorder.env` does not match the stack's bucket; tell the agents. Otherwise run it again with `sudo systemctl start solarsystem-backup.service`; if it fails twice, tell the agents. |
 | `solarsystem-update` says the data disk is not mounted | The disk was detached or did not mount at boot (`nofail` lets the server boot without it). | `lsblk` to see whether the disk is there. If it is: `sudo mount /var/lib/solarsystem`, then `sudo systemctl start solarsystem-recorder solarsystem-publisher`. If it is not: check in the EC2 console that the volume is attached to the instance. |
-| `solarsystem-status` says `Publisher: inactive`, `failed` or `activating`, or the page says "Stale" ("Publisher not active") | The publisher stopped, keeps crashing, or was never installed on this server. | Restarting the publisher never affects the recorder, so the steps below are always safe. `sudo systemctl status solarsystem-publisher --no-pager` and `sudo journalctl -u solarsystem-publisher -n 50 --no-pager`. `Unit solarsystem-publisher.service could not be found`: the second update run of section 9.3 was not done; run `sudo solarsystem-update recorder-v4` once. `inactive` and `disabled` right after a rollback to a `recorder-v3-...` release: expected (section 9.8). `activating (auto-restart)` with `fatal: ...` in the log: it crashes and restarts every 30 seconds; tell the agents what it says, replacing any ids, names or addresses with placeholders. `publish cycle failed: ...` every minute: the uploads fail (for example `AccessDenied`); tell the agents what it says, replacing any ids, names or addresses with placeholders. After 10 failed minutes in a row the publisher exits by itself and systemd starts it again 30 seconds later; that is intended. Otherwise: `sudo systemctl restart solarsystem-publisher`, wait two minutes and look at the log again; if it stopped again, tell the agents. |
+| `solarsystem-status` says `Publisher: inactive`, `failed` or `activating`, or the page says "Delayed" (the placeholder said "Stale") ("Publisher not active") | The publisher stopped, keeps crashing, or was never installed on this server. | Restarting the publisher never affects the recorder, so the steps below are always safe. `sudo systemctl status solarsystem-publisher --no-pager` and `sudo journalctl -u solarsystem-publisher -n 50 --no-pager`. `Unit solarsystem-publisher.service could not be found`: the second update run of section 9.3 was not done; run `sudo solarsystem-update recorder-v4` once. `inactive` and `disabled` right after a rollback to a `recorder-v3-...` release: expected (section 9.8). `activating (auto-restart)` with `fatal: ...` in the log: it crashes and restarts every 30 seconds; tell the agents what it says, replacing any ids, names or addresses with placeholders. `publish cycle failed: ...` every minute: the uploads fail (for example `AccessDenied`); tell the agents what it says, replacing any ids, names or addresses with placeholders. After 10 failed minutes in a row the publisher exits by itself and systemd starts it again 30 seconds later; that is intended. Otherwise: `sudo systemctl restart solarsystem-publisher`, wait two minutes and look at the log again; if it stopped again, tell the agents. |
 | An alarm email | See the table under "Alarm emails" in section 7. | Section 7. |
-| The page shows `Status unavailable`, or `curl` on `/data/v1/meta.json` answers 404 | `meta.json` has not been published yet, or cannot be read. | Run section 9.6 check 1. If it answers 404, check the publisher (row above). If it answers 200 but the page still says `Status unavailable`, tell the agents. |
-| A "not found" answer comes back as a short XML text (`AccessDenied`) instead of the not-found page | `404.html` is missing from the bucket's `site/` folder. | Upload the page again (section 9.4). |
+| The page still says "Loading the latest data." after a minute, or the label beside the name stays `Loading` or `Delayed`, or `curl` on `/data/v1/meta.json` answers 404 (on the old placeholder page: `Status unavailable`) | `meta.json` has not been published yet, or cannot be read. | Run section 9.6 check 1. If it answers 404, check the publisher (row above). If it answers 200 but the page still says so, tell the agents (with the first red line of the browser's console, 15.6). |
+| A "not found" answer comes back as a short XML text (`AccessDenied`) instead of the not-found page | `404.html` is missing from the bucket's `site/` folder. | Upload the page again: section 15.5 for the web app (section 9.4 only for the placeholder). |
 | `curl` reaches anything under `/backups/` (an answer `200`) | It must never happen: the bucket policy should allow CloudFront `site/*` and `data/*` only. | Stop and tell the agents at once. |
 | `cdk diff` shows a replacement (`requires replacement`, `[-/+]`) or a removal (`[-] AWS::...`) | Something in the change would recreate or delete a resource. | Do not deploy. Tell the agents what you saw, with account ids, instance ids and names replaced by placeholders (section 9.2). |
 | `cdk diff` says `may be replaced` | A preview's hedge. It is expected on the server when `UserData` is the only property changing, and on `DataVolumeAttachment` at the same time (section 9.2): that is a restart, not a replacement. Anywhere else it may be a real replacement. | For the two expected cases, carry on. For anything else, do not deploy; tell the agents what you saw, with ids and names replaced by placeholders. |
@@ -1268,16 +1272,17 @@ To delete them, only when you are sure (both are permanent and cannot be undone)
 
 ## 15. Token details, stock tokens and the web app (releases recorder-v5 and site-v1)
 
-Subsections 15.4 onward (the web app) will be added when `site-v1` is released. This part covers `recorder-v5`, the server half.
+Subsections 15.1 to 15.3 cover `recorder-v5`, the server half. Subsections 15.4 to 15.7 cover `site-v1`, the web app that replaces the placeholder page: you build it on the Mac and upload it to the bucket. The two are released separately; do 15.1 to 15.3 first.
 
 ### 15.1 What changes and what does not
 
-`recorder-v5` makes the recorder fetch three more things from CoinGecko: the Solana tokens of listed stocks (two jobs) and per-token details such as holder counts. The publisher then writes them into the public files, and a new file, `moons.json`, appears beside the others. Nothing visible changes on the placeholder page.
+`recorder-v5` makes the recorder fetch three more things from CoinGecko: the Solana tokens of listed stocks (two jobs) and per-token details such as holder counts. The publisher then writes them into the public files, and a new file, `moons.json`, appears beside the others. Nothing visible changes on the placeholder page; the web app (15.4 to 15.7) shows the new data.
 
 - **No `cdk deploy`.** No part of the stack changes. Do not run `cdk deploy` for this release.
 - **One update run on the server**, as in section 8. It is one run, not two: the two-run exception in section 9.3 was for the move from `recorder-v3` to `recorder-v4` only.
 - **Recording pauses for up to 5 minutes** while the update stops the recorder and publisher and starts the new ones. The public files stay as last written during that time, and the alarms can raise a short false alarm that clears by itself.
 - The database gains new tables by itself the first time `recorder-v5` starts. `recorder-v4` can still read it, so rolling back (15.3) is safe.
+- From the next recorder release after `recorder-v5`, the server's build also installs a test library the web app's tests need (about 22 MB, never run on the server), so the build takes slightly longer. Nothing to do.
 
 ### 15.2 On the server
 
@@ -1332,3 +1337,164 @@ sudo solarsystem-update --rollback <old-release-name>
 ```
 
 This is the section 8 rollback. The recorder and publisher run `recorder-v4` again, against the same database. The public files then lose the new fields (`moons.json` stops being updated, and issuers carry no token details). Once the web app is uploaded, it shows "not available" in their place. Tell the agents what went wrong. To go forward again later, run `sudo solarsystem-update recorder-v5` (or the newer tag the agents give you), once.
+
+### 15.4 Build the site on the Mac
+
+The web app is a set of plain files (two pages, a stylesheet for the "not found" page and a folder of scripts, styles and fonts). You build them on the Mac from the release tag and upload them in 15.5. Nothing on the server changes, and no `cdk deploy` is needed. The server stays on `recorder-v5` (or whatever 15.2 left it on); a site-only release never needs a server update.
+
+**On the Mac**, in the repository folder (if you are in `infra/`, type `cd ..`):
+
+```
+git fetch --tags
+git ls-remote --tags origin site-v1
+git checkout site-v1
+source ~/.nvm/nvm.sh && nvm use
+npm ci
+npm run build
+```
+
+What to expect, command by command:
+
+- `git ls-remote` prints one or two lines ending in `refs/tags/site-v1`. If it prints nothing, the tag is not on GitHub yet: stop and ask the agents.
+- `git checkout` prints `HEAD is now at ...` (git also explains "detached HEAD"; that is fine). If it refuses because of "local changes", you have edited a file in the folder: tell the agents which file `git status` names, and do not go on.
+- `nvm use` prints `Now using node v24...`.
+- `npm ci` takes a minute or two and ends with a line like `added <n> packages`, perhaps followed by a note about funding or vulnerabilities (those notes are fine). If it ends with `npm error` instead, tell the agents the last ten lines, with any `/Users/...` path replaced by `<path>`.
+- `npm run build` builds every part of the project and takes well under a minute. Its last lines are the web app's: a list of files under `dist/`, then `✓ built in <n>ms`. If it ends with `error` or `npm error` instead, tell the agents the last twenty lines, with any path replaced as above.
+
+Then check what was built:
+
+```
+ls web/dist web/dist/assets
+```
+
+Expect, under `web/dist`, exactly four names: `404.css`, `404.html`, `assets` and `index.html`. Under `web/dist/assets`, 14 files whose names end in a short code of letters and digits before the extension (like `index-AbC123xY.js`): one ending in `.js`, one ending in `.css` and twelve fonts ending in `.woff2`. About 540 KB in all. If `web/dist` is missing or holds anything else, do not upload: tell the agents what `ls` printed.
+
+Stay on this tag until 15.5 is done.
+
+### 15.5 Upload the site
+
+Two uploads, each with a dry run first. **First the asset files, then the pages**, so the page never points at a file that is not there yet. Old asset files from an earlier release are left in place on purpose: a visitor who still has the old page open needs them, and they are small.
+
+**On the Mac**, in the repository folder, with `site-v1` still checked out. Put the bucket name into `BUCKET` exactly as in section 9.4 (the two lines starting `BUCKET=` and `case`), and expect `BucketName is set`. If it says `BucketName is NOT set`, do not go on: check your profile and region as in section 1, then set `BUCKET` again.
+
+**Running this section again** (a later site release, or a retry): `aws s3 sync` only sends what is new or changed. A dry run that prints nothing, or lists only some of the files, is fine; the real run then does the same.
+
+**Upload 1: the assets.** Dry run (changes nothing):
+
+```
+aws s3 sync web/dist/assets "s3://$BUCKET/site/assets/" --cache-control "public, max-age=31536000, immutable" --region us-east-1 --dryrun
+```
+
+Expect only lines starting `(dryrun) upload: web/dist/assets/`, one for each file under `web/dist/assets` (on the first upload of `site-v1`, all 14), each going to a path ending in `/site/assets/<the same name>`. No `delete` line (this command has no `--delete`). If any line names a path not under `/site/assets/`, stop and ask the agents.
+
+Then the same command without `--dryrun`:
+
+```
+aws s3 sync web/dist/assets "s3://$BUCKET/site/assets/" --cache-control "public, max-age=31536000, immutable" --region us-east-1
+```
+
+Expect the same lines without `(dryrun)`. These files never change once named: a new release brings files with new names, so they can be kept by browsers for a year.
+
+**Upload 2: the pages.** Dry run:
+
+```
+aws s3 sync web/dist "s3://$BUCKET/site/" --exclude "assets/*" --delete --cache-control "max-age=60" --region us-east-1 --dryrun
+```
+
+On the first upload of `site-v1` (over the placeholder), expect exactly five lines:
+
+- three starting `(dryrun) upload: web/dist/`, for `index.html`, `404.html` and `404.css`;
+- two starting `(dryrun) delete: s3://`, for the placeholder's `site.css` and `status.js`, each path ending in `/site/site.css` and `/site/status.js`.
+
+Nothing under `assets/` is listed: `--exclude "assets/*"` keeps this command away from that folder, including its `--delete`. On a later site release the deletes are gone, and the uploads are the pages that changed (often all three).
+
+**The same warning as in 9.4:** check that the command says `/site/` after the bucket. `--delete` removes anything in the target folder that is not in `web/dist`, so pointed at the whole bucket it would delete the data files and the backups. If you see a `delete` line for anything other than `/site/site.css` or `/site/status.js`, or any line whose path is not under `/site/`, do not run the upload: stop and ask the agents.
+
+If the dry run matches, the same command without `--dryrun`:
+
+```
+aws s3 sync web/dist "s3://$BUCKET/site/" --exclude "assets/*" --delete --cache-control "max-age=60" --region us-east-1
+```
+
+Expect the same five lines without `(dryrun)`.
+
+The address keeps the pages for up to a minute (`max-age=60`), so the new page shows within about a minute; no other step (such as clearing CloudFront's cache) is needed. Now you can go back to the main branch: `git checkout main`.
+
+### 15.6 Checks, from the Mac
+
+Put the site address into `SITE` as in section 9.6, and expect `SiteUrl is set`. Wait a minute after 15.5.
+
+**1. The page answers:**
+
+```
+curl -sI "$SITE/" | head -n 1
+```
+
+Expect `HTTP/2 200`.
+
+**2. A script file is served, as a script, to be kept for a year:**
+
+```
+curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'
+```
+
+Expect one line like `assets/index-AbC123xY.js`. Use it in the next command in place of `<that path>`:
+
+```
+curl -sI "$SITE/<that path>" | grep -i '^HTTP\|^cache-control\|^content-type'
+```
+
+Expect three lines, in any order: `HTTP/2 200`, `cache-control: public, max-age=31536000, immutable`, and a `content-type` of `text/javascript` or `application/javascript`.
+
+If the first command prints nothing, the old placeholder page is probably still being served: wait a minute and try again; if it stays, do 15.5 again. If the second command shows `HTTP/2 404` with `content-type: text/html` (the "not found" page, with `cache-control: max-age=60`), the script file is missing from the bucket: do upload 1 of 15.5 again.
+
+**3. The "not found" page:**
+
+```
+curl -sI "$SITE/no-such-page" | grep -i '^HTTP\|^content-type'
+```
+
+Expect `HTTP/2 404` and `content-type: text/html`. If it shows `application/xml`, `404.html` is missing: do upload 2 of 15.5 again.
+
+**4. The security policy is still sent with the page:**
+
+```
+curl -sI "$SITE/" | grep -i '^content-security-policy'
+```
+
+Expect one line, the same policy as in 9.6, check 1, starting `content-security-policy: default-src 'none'; script-src 'self'`. If there is no line, tell the agents.
+
+**5. In a browser:**
+
+```
+open "$SITE"
+```
+
+The address is in the address bar; keep it out of screenshots you share. Expect, within a few seconds:
+
+- the name SOLarSystem at the top left, with SOL in gold;
+- beside it, `LIVE`. If the published data is more than five minutes old, or the page cannot fetch it, it says `Delayed: data is <n> minutes old` instead: that is the publisher or the connection, not the page (see the last point under "If not" below); `Paused` or `Recording ended on <date>` mean CoinGecko is refusing the key (section 7);
+- four tabs, Planets, Moons, Asteroids and Stars, with rows under the open one;
+- on a wide window, a "New arrivals" column on the left;
+- at the bottom right, "How it works" and "Data by CoinGecko API".
+
+Then try it:
+
+1. Click a row in the Planets tab. A panel opens on the right with that company's issuers and its Solana figures.
+2. Open the Moons tab and click a row. Its card opens; click the `moon` badge on it. A sentence says why it is a moon, with its numbers.
+3. Click "How it works" at the bottom right. A page opens over the tables with the rules and where the data comes from; close it with Esc or its close button.
+
+If not:
+
+- The page is blank, or still says "Loading the latest data." after a minute: open the browser's console (Chrome: View, Developer, JavaScript Console; Safari: first Settings, Advanced, "Show features for web developers", then Develop, Show JavaScript Console) and tell the agents the first red line, with the site address replaced by `<site>`.
+- You see the old placeholder (`LIVE, updated <n> seconds ago` and a line of counts): wait a minute and reload. If it is still the old page, do 15.5 again.
+- `Delayed` stays after a reload: either the publisher has stopped publishing (the published data is more than five minutes old) or the page cannot fetch the data files. Run section 9.6 check 2; if `generatedAt` does not move, see "Publisher not active" in section 12; if it moves, tell the agents.
+
+### 15.7 Going back
+
+The site and the server are released separately. Going back on one never needs the other.
+
+- **To an earlier site release** (when the agents give you a later one, say `site-v2`, and it misbehaves): check out the earlier site tag (`git checkout site-v1`), build as in 15.4 and upload as in 15.5. The upload puts the earlier pages back; the earlier asset files are still in the bucket (15.5 never deletes them), and upload 1 puts back any that are missing.
+- **To the placeholder page:** check out `recorder-v4` (the placeholder lives there, in `infra/site`; `git checkout recorder-v4`) and do section 9.4. Its dry run then also lists `delete` lines for `404.css` and for every file under `/site/assets/` (the web app's files), because `infra/site` has none of them; all of them must be under `/site/`. That is expected. Afterwards go back to the main branch: `git checkout main`.
+
+The server needs nothing in either case.

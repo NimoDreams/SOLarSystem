@@ -42,6 +42,11 @@ describe('policy', () => {
     }
   });
 
+  it('only web/src/data/fetch.ts calls fetch', () => {
+    const callers = walk(path.join(WEB, 'src')).filter((file) => /\bfetch\s*\(/.test(read(file)));
+    expect(callers.map((file) => path.relative(WEB, file).split(path.sep).join('/'))).toEqual(['src/data/fetch.ts']);
+  });
+
   it('the sink check finds eval( and new Function, but not a name ending in eval', () => {
     expect(sinksIn('eval(x)')).toHaveLength(1);
     expect(sinksIn('window.eval (x)')).toHaveLength(1);
@@ -62,6 +67,9 @@ describe('policy', () => {
     expect(htmlPolicyProblems('<p style="color:red">')).toContain('style attribute');
     expect(htmlPolicyProblems('<a href="https://example.com/">')).toContain('URL with a host');
     expect(htmlPolicyProblems('<link href="//example.com/x.css">')).toContain('URL with a host');
+    expect(htmlPolicyProblems('<script src="//localhost/x.js"></script>')).toContain('URL with a host');
+    expect(htmlPolicyProblems("<img src='//host:8080/x'>")).toContain('URL with a host');
+    expect(htmlPolicyProblems('<a href=//cdn>')).toContain('URL with a host');
     expect(htmlPolicyProblems('<script type="module" src="/src/main.tsx"></script>')).toEqual([]);
   });
 });

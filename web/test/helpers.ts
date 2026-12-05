@@ -27,6 +27,7 @@ export function htmlPolicyProblems(html: string): string[] {
   if (/<style\b/i.test(html)) problems.push('style element');
   if (/\sstyle\s*=/i.test(html)) problems.push('style attribute');
   if (/\son[a-z]+\s*=/i.test(html)) problems.push('event handler attribute');
-  if (/(?:https?:)?\/\/[a-z0-9.-]+\.[a-z]{2,}/i.test(html)) problems.push('URL with a host');
+  // A protocol-relative reference names a host whatever its form (//localhost, //host:8080, //host).
+  if (/(?:https?:)?\/\/[a-z0-9.-]+\.[a-z]{2,}/i.test(html) || /\s(?:src|href|action)\s*=\s*["']?\/\//i.test(html)) problems.push('URL with a host');
   return problems;
 }
