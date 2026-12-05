@@ -5,7 +5,7 @@ import { count } from '../../format.js';
 import { SCENE } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
 import { piecePoint, pieceSpeed } from '../sky/belt.js';
-import { sceneLabel, visibleLabels } from '../sky/labels.js';
+import { planetLabel, sceneLabel, visibleLabels } from '../sky/labels.js';
 import { planetScale, project } from '../sky/project.js';
 import type { Camera, Selection, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
 import { globeExtent } from './globe.js';
@@ -17,7 +17,6 @@ const ORBIT_TICKS = 36;
 const ORBIT_TICK = 2.4;
 /** Orbits of planets smaller than this carry no ticks unless the planet is selected. */
 const TICKS_FROM_RADIUS = 20;
-const MOON_DARK = '#172640';
 const MOON_DARK_TURN = (-35 * Math.PI) / 180;
 const MOON_HALO = 2;
 /** Letter-spacing of a planet label as a share of its size: 4 px at 16 px, 3 px at 12 px. */
@@ -28,6 +27,11 @@ const FACTORY_HATCH_STYLE = ink(0.5);
 const FACTORY_NAME_STYLE = ink(0.78);
 const FACTORY_WIDTH = 34;
 const STAR_RING = 9;
+/** The double frame (visual direction 5.1): inset in reference px, and line width in css px. */
+const FRAME = [
+  [14, 1.2],
+  [20, 0.6],
+] as const;
 /** The size labels are measured at; a width at any other size is in proportion. */
 const MEASURE_PX = 100;
 
@@ -100,7 +104,7 @@ export function createOverlay(): Overlay {
   function textOf(ctx: CanvasRenderingContext2D, p: SkyPlanet): LabelText {
     const known = texts.get(p);
     if (known !== undefined) return known;
-    const ticker = sceneLabel(p.ticker ?? p.name).toUpperCase();
+    const ticker = planetLabel(p.ticker, p.name);
     const sub = `${count(p.bodies)} ${p.bodies === 1 ? 'body' : 'bodies'}`;
     ctx.font = display(MEASURE_PX);
     setTracking(ctx, TRACKING * MEASURE_PX);
@@ -155,7 +159,7 @@ export function createOverlay(): Overlay {
       ctx.beginPath();
       ctx.arc(mx, my, r, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = MOON_DARK;
+      ctx.fillStyle = PALETTE['--moon-dark'];
       ctx.beginPath();
       ctx.arc(mx, my, r, MOON_DARK_TURN, MOON_DARK_TURN + Math.PI);
       ctx.fill();
@@ -343,12 +347,14 @@ export function createOverlay(): Overlay {
         drawLabels(ctx, s);
       }
 
-      // The double ruled frame, fixed to the screen: the same lines the page draws around its tables.
+      // The double ruled frame, fixed to the screen. Its insets scale with the window as every scene size does;
+      // its line widths do not. Each line lies inside its inset, as a border would.
       ctx.strokeStyle = PALETTE['--ink-35'];
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(14.6, 14.6, vp.w - 29.2, vp.h - 29.2);
-      ctx.lineWidth = 0.6;
-      ctx.strokeRect(20.3, 20.3, vp.w - 40.6, vp.h - 40.6);
+      for (const [inset, width] of FRAME) {
+        const at = inset * vp.scale + width / 2;
+        ctx.lineWidth = width;
+        ctx.strokeRect(at, at, vp.w - 2 * at, vp.h - 2 * at);
+      }
     },
   };
 

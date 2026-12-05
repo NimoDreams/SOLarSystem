@@ -17,12 +17,10 @@ import {
   type Texture,
 } from 'three';
 import { SCENE } from '../legend.js';
-import { rgb01 } from '../palette.js';
+import { PALETTE, rgb01 } from '../palette.js';
 import type { Camera, SkyStar, Viewport } from '../types.js';
 
 const RAD = Math.PI / 180;
-/** The core of a star with market data (visual direction 5.6). */
-const CORE = '#fff8e8';
 const UNLIT_ALPHA = 0.4;
 const GLOW_ALPHA = 0.5;
 const TWINKLE = 0.12;
@@ -130,7 +128,7 @@ void main() {
   vRadius = aSize.y * uPx * uDpr;
   vSide = 2.0 * vRadius;
 #else
-  vColour = mix(aColour, vec3(${rgb01(CORE).map((v) => v.toFixed(4)).join(', ')}), aLit);
+  vColour = mix(aColour, vec3(${rgb01(PALETTE['--star-core']).map((v) => v.toFixed(4)).join(', ')}), aLit);
   vAlpha = mix(${UNLIT_ALPHA.toFixed(2)}, 1.0 - uTwinkle + wave, aLit);
   vRadius = aSize.x * uPx * uDpr;
   vSide = 2.0 * vRadius + 2.0;

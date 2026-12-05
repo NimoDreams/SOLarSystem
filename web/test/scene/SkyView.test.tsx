@@ -230,6 +230,40 @@ describe('SkyView', () => {
     expect(calls.frames).toEqual([0, 0]);
   });
 
+  it('follows the reduced motion setting while the page is open', () => {
+    let reduced = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      get matches() {
+        return q.includes('prefers-reduced-motion') && reduced;
+      },
+      media: q,
+      addEventListener: (_: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => void listeners.delete(fn),
+    }));
+    const { calls, factory } = fakeRenderer();
+    renderWith(fakeStore(SAMPLE), <SkyView createRenderer={factory} />);
+    sizeHost(1200, 700);
+    runFrame();
+    runFrame();
+    expect(calls.options.map((o) => o.reducedMotion)).toEqual([false]);
+    expect(calls.frames[1]!).toBeGreaterThan(0);
+
+    reduced = true;
+    act(() => {
+      for (const fn of [...listeners]) fn();
+    });
+    // A renderer for the new setting replaces the old one, with the model and the size it had.
+    expect(calls.options.map((o) => o.reducedMotion)).toEqual([false, true]);
+    expect(calls.disposed).toBe(1);
+    expect(calls.models).toHaveLength(2);
+    sizeHost(1200, 700);
+    const before = calls.frames.length;
+    runFrame();
+    runFrame(3000);
+    expect(calls.frames.slice(before)).toEqual([0, 0]);
+  });
+
   it('stops drawing when the renderer loses its context', () => {
     const { calls, factory } = fakeRenderer();
     renderWith(fakeStore(SAMPLE), <SkyView createRenderer={factory} />);

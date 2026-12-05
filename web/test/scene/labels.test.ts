@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
-import { sceneLabel, visibleLabels } from '../../src/scene/sky/labels.js';
+import { planetLabel, sceneLabel, visibleLabels } from '../../src/scene/sky/labels.js';
 
 describe('sceneLabel', () => {
   it('draws a hostile name as short plain text', () => {
@@ -23,6 +23,32 @@ describe('sceneLabel', () => {
     expect(sceneLabel('\u200B\u202E\u2066')).toBe('');
     expect(sceneLabel('')).toBe('');
     expect(sceneLabel('abc defgh', 5)).toBe('abc\u2026');
+  });
+});
+
+describe('planetLabel', () => {
+  it('caps the label after upper-casing, which can lengthen text', () => {
+    // U+00DF becomes "SS" and U+FB03 becomes "FFI" in upper case: the cap counts what is drawn.
+    const sharp = planetLabel('\u00DF'.repeat(30), null);
+    expect(sharp).toBe('S'.repeat(SCENE.labelMaxChars - 1) + '\u2026');
+    const ligature = planetLabel('\uFB03'.repeat(23), null);
+    expect([...ligature].length).toBeLessThanOrEqual(SCENE.labelMaxChars);
+    expect(ligature).toBe('FFI'.repeat(7) + 'FF\u2026');
+    expect(planetLabel('\u202E' + '\u00DF'.repeat(300), null)).toBe(sharp);
+    for (const hostile of ['\u00DF'.repeat(12), 'x' + '\uFB03'.repeat(8), '\u0149'.repeat(24)]) {
+      expect([...planetLabel(hostile, null)].length, hostile).toBeLessThanOrEqual(SCENE.labelMaxChars);
+      expect([...planetLabel(null, hostile)].length, hostile).toBeLessThanOrEqual(SCENE.labelMaxChars);
+    }
+  });
+
+  it('is the ticker in capitals, and the name when the ticker has nothing to show', () => {
+    expect(planetLabel('nvda', 'NVIDIA')).toBe('NVDA');
+    expect(planetLabel(null, 'Anduril')).toBe('ANDURIL');
+    // A ticker of invisible characters only is no ticker.
+    expect(planetLabel('\u200B\u202E', 'Anduril')).toBe('ANDURIL');
+    expect(planetLabel('  ', 'A'.repeat(40))).toBe('A'.repeat(SCENE.labelMaxChars - 1) + '\u2026');
+    expect(planetLabel('\u200B', '\u2066')).toBe('');
+    expect(planetLabel(null, null)).toBe('');
   });
 });
 

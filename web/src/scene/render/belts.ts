@@ -11,8 +11,8 @@ import { ADDITIVE, LIGHT } from './stars.js';
 /** A glowing piece's sprite is this many times its size. */
 const GLOW_SIZE = 3.3;
 const GLOW_ALPHA = 0.8;
-/** The dust colour without its opacity, which the model carries as the piece's alpha. */
-const DUST = '#96a5be';
+/** The dust colour; its opacity is left out here, because the model carries it as the piece's alpha. */
+const DUST = PALETTE['--dust'];
 
 const VERTEX = /* glsl */ `
 uniform vec2 uCentre; // the planet's centre, css px

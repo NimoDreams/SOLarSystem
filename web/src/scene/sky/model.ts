@@ -3,7 +3,7 @@
 import type { CoinView, CompanyView } from '../../data/merge.js';
 import { issuerColour, orderIssuers, otherIssuerOrder } from '../../table/issuers.js';
 import { SCENE } from '../legend.js';
-import { paletteColour } from '../palette.js';
+import { PALETTE, paletteColour } from '../palette.js';
 import type { SkyModel, SkyPlanet, SkyStar } from '../types.js';
 import { buildPieces, beltShape } from './belt.js';
 import { GREY, planetColours } from './colour.js';
@@ -12,7 +12,7 @@ import { buildMoons } from './moons.js';
 import { issuerRings } from './rings.js';
 
 /** A star without market data (visual direction 5.6). */
-export const UNLIT_STAR = '#7d8798';
+export const UNLIT_STAR = PALETTE['--star-unlit'];
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 

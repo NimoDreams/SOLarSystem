@@ -19,6 +19,17 @@ export function sceneLabel(text: string | null, max: number = SCENE.labelMaxChar
   return chars.slice(0, cap - 1).join('').trimEnd() + ELLIPSIS;
 }
 
+/**
+ * A planet's label: its ticker in capitals, or its name in capitals when the ticker has nothing visible in it; empty
+ * when neither has. Upper-casing can lengthen text (one letter can become two or three), so the capitals are made
+ * first and the cap of `sceneLabel` is applied to what will be drawn.
+ */
+export function planetLabel(ticker: string | null, name: string | null, max: number = SCENE.labelMaxChars): string {
+  // Cleaned first, at a few times the cap, so the capitals are made from a short, visible text.
+  const capitals = (text: string | null): string => sceneLabel(cleanText(text, 4 * SCENE.labelMaxChars)?.toUpperCase() ?? null, max);
+  return capitals(ticker) || capitals(name);
+}
+
 interface LabelBox {
   id: string;
   /** Top left corner, width and height in css px. */

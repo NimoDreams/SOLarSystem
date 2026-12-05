@@ -15,6 +15,9 @@ export const PALETTE = {
   '--dust': 'rgba(150, 165, 190, 0.32)',
   '--asteroid-glow': '#cfdcf2',
   '--shadow-hatching': 'rgba(6, 11, 22, 0.85)',
+  '--star-core': '#fff8e8',
+  '--star-unlit': '#7d8798',
+  '--moon-dark': '#172640',
   '--up': '#9fcaa0',
   '--down': '#dc8c80',
   '--focus': '#ffffff',
@@ -50,15 +53,20 @@ export const TYPE = {
   '--size-sub-label': 11.5,
 } as const;
 
-/** Red, green and blue of a #rrggbb colour, each 0..1, as the canvas would paint them (no colour-space change). */
-export function rgb01(hex: string): [number, number, number] {
-  const n = Number.parseInt(hex.slice(1), 16);
+/**
+ * Red, green and blue of a palette colour, each 0..1, as the canvas would paint them (no colour-space change).
+ * The colour is #rrggbb, or rgb()/rgba() as the stylesheet writes it, whose opacity is left out.
+ */
+export function rgb01(colour: string): [number, number, number] {
+  const parts = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(colour);
+  if (parts !== null) return [Number(parts[1]) / 255, Number(parts[2]) / 255, Number(parts[3]) / 255];
+  const n = Number.parseInt(colour.slice(1), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
-/** A #rrggbb colour at an opacity, as a canvas fill or stroke style. */
-export function withAlpha(hex: string, alpha: number): string {
-  const [r, g, b] = rgb01(hex);
+/** A palette colour at an opacity of its own, as a canvas fill or stroke style. */
+export function withAlpha(colour: string, alpha: number): string {
+  const [r, g, b] = rgb01(colour);
   return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${alpha})`;
 }
 

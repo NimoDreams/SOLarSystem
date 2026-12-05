@@ -111,7 +111,7 @@ export function drawGlobe(p: SkyPlanet, look: GlobeLook): HTMLCanvasElement {
   ctx.rect(-extent, -extent, 2 * extent, 2 * extent);
   ctx.arc(SHADOW_OFFSET * r, SHADOW_OFFSET * r, SHADOW_RADIUS * r, 0, TAU);
   ctx.clip('evenodd');
-  ctx.fillStyle = withAlpha('#060b16', SHADOW_WASH);
+  ctx.fillStyle = withAlpha(PALETTE['--shadow-hatching'], SHADOW_WASH);
   ctx.fillRect(-r, -r, 2 * r, 2 * r);
   const spacing = Math.max(1.6 * hair, r * 0.07);
   ctx.strokeStyle = PALETTE['--shadow-hatching'];

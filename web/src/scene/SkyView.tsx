@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type JSX } from 'react';
 import { useData } from '../data/store.js';
 import { count } from '../format.js';
+import { useMediaQuery } from '../state/media.js';
 import { focusTarget } from './sky/camera.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
@@ -12,9 +13,6 @@ const MAX_DPR = 2;
 const LANDING: Camera = { az: 0, tilt: 0, zoom: 1 };
 const NOTHING: Selection = { planet: null, coin: null, star: null, hover: null };
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-
-// Always called through the window, never stored unbound (a browser refuses matchMedia without its `this`).
-const reducedMotion = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION).matches;
 
 const pixelRatio = (): number => {
   const dpr = window.devicePixelRatio;
@@ -61,12 +59,13 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<{ renderer: SkyRenderer | null; vp: Viewport | null; model: SkyModel; look(): void }>({ renderer: null, vp: null, model, look: () => {} });
   const { createRenderer } = p;
+  // Followed while the page is open: a change of the setting makes a renderer for the new one.
+  const still = useMediaQuery(REDUCED_MOTION, false);
 
   useEffect(() => {
     const el = host.current;
     if (el === null) return;
     const state = live.current;
-    const still = reducedMotion();
     let gone = false;
     let lost = false;
     let request = 0;
@@ -159,7 +158,7 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
       state.vp = null;
       state.look = () => {};
     };
-  }, [createRenderer]);
+  }, [createRenderer, still]);
 
   // A new model reaches a renderer that already exists; one made later takes the current model itself.
   useEffect(() => {

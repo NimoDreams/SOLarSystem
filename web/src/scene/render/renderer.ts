@@ -48,9 +48,16 @@ interface Drawn {
   extent: number;
   /** From the centre to the furthest thing the planet draws, in reference px. */
   reach: number;
+  /** Everything the globe's image depicts, as one string: while it is the same, the image is the same. */
+  depicts: string;
   /** The image in use and what it was drawn for. */
   texture: CanvasTexture | null;
   look: string;
+}
+
+/** What a planet's globe image is drawn from (see drawGlobe): a new model with the same values keeps the image. */
+function depiction(p: SkyPlanet): string {
+  return [p.place.radius, p.body, p.dark, p.belt.tilt, ...p.rings.flatMap((r) => [r.colour, r.radius, r.width])].join('|');
 }
 
 function layer(host: HTMLElement, name: string): HTMLCanvasElement {
@@ -72,6 +79,12 @@ function globeTexture(canvas: HTMLCanvasElement): CanvasTexture {
   // The canvas's first row is the top of the quad, whose y runs down the screen as css px do.
   texture.flipY = false;
   texture.premultiplyAlpha = true;
+  // Once the image is on the graphics card the canvas it was drawn on is emptied: nothing reads it again (the
+  // texture is never updated, and a lost context ends the scene), and its pixels would otherwise be held twice.
+  texture.onUpdate = () => {
+    canvas.width = 0;
+    canvas.height = 0;
+  };
   return texture;
 }
 
@@ -139,11 +152,12 @@ export const createRenderer: RendererFactory = (host, o) => {
     faces.addEventListener('loadingdone', fontsArrived);
   }
 
-  function clearPlanets(): void {
+  /** Takes the planets out of the scene. A globe image named in `keep` (by planet id) is left for its next owner. */
+  function clearPlanets(keep: ReadonlyMap<string, Drawn> | null = null): void {
     for (const d of drawn) {
       scene.remove(d.quad);
       d.quad.material.dispose();
-      d.texture?.dispose();
+      if (keep?.get(d.planet.id) !== d) d.texture?.dispose();
       if (d.belt !== null) {
         scene.remove(...d.belt.objects);
         d.belt.dispose();
@@ -198,13 +212,19 @@ export const createRenderer: RendererFactory = (host, o) => {
 
   return {
     setModel(m) {
-      clearPlanets();
+      // A planet that looks the same in the new model keeps its globe image: a poll that moves only belts and
+      // moons draws and uploads no globe. Images of planets that left or changed are released.
+      const kept = new Map<string, Drawn>();
+      const next = new Map(m.planets.map((p) => [p.id, depiction(p)]));
+      for (const d of drawn) if (d.texture !== null && next.get(d.planet.id) === d.depicts) kept.set(d.planet.id, d);
+      clearPlanets(kept);
       model = m;
       stars.setModel(m.stars);
       drawn = m.planets.map((planet, i) => {
         const order = FIRST_PLANET_ORDER + ORDER_STEP * i;
+        const before = kept.get(planet.id);
         const belt = belts.make(planet, order);
-        const quad = new Mesh(quadGeometry, new ShaderMaterial({ uniforms: { uMap: { value: null } }, vertexShader: QUAD_VERTEX, fragmentShader: QUAD_FRAGMENT, side: DoubleSide, ...OVER }));
+        const quad = new Mesh(quadGeometry, new ShaderMaterial({ uniforms: { uMap: { value: before?.texture ?? null } }, vertexShader: QUAD_VERTEX, fragmentShader: QUAD_FRAGMENT, side: DoubleSide, ...OVER }));
         quad.renderOrder = order + 2;
         quad.matrixAutoUpdate = false;
         quad.frustumCulled = false;
@@ -214,7 +234,7 @@ export const createRenderer: RendererFactory = (host, o) => {
         const extent = globeExtent(planet);
         const lastMoon = planet.moons.at(-1);
         const moonReach = lastMoon === undefined ? 0 : lastMoon.orbit * planet.place.radius + planet.place.radius * SCENE.moonRadiusShare + 4;
-        return { planet, belt, quad, extent, reach: Math.max(extent, planet.belt.outer * planet.place.radius + 8, moonReach), texture: null, look: '' };
+        return { planet, belt, quad, extent, reach: Math.max(extent, planet.belt.outer * planet.place.radius + 8, moonReach), depicts: next.get(planet.id)!, texture: before?.texture ?? null, look: before?.look ?? '' };
       });
       const n = m.planets.length;
       placed = { x: new Float32Array(n), y: new Float32Array(n), px: new Float32Array(n), seen: new Uint8Array(n) };
