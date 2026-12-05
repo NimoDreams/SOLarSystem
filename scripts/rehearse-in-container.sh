@@ -298,6 +298,14 @@ CTL_CALL="amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:/etc/solars
 
 step "the update script through the server's whole life (real scripts, as root)"
 
+begin_step "0 (the release build holds nothing of the web app)"
+# The server installs only the shared and recorder workspaces: the packages only the web workspace brings
+# must not reach the release. (vite itself does: vitest, a root devDependency, needs it.)
+for pkg in react react-dom @vitejs/plugin-react; do
+  expect "the release has node_modules/$pkg: the server build must install only shared and recorder" [ ! -e "$BUILD/r/node_modules/$pkg" ]
+done
+pass "no node_modules/react, react-dom or @vitejs/plugin-react in the release"
+
 begin_step "1 (the server today: the recorder-v3 script updates to recorder-v3)"
 repo_file recorder-v3 infra/lib/update-recorder.sh > "$UPDATE_BIN"
 chmod 755 "$UPDATE_BIN"

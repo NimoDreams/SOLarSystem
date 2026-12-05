@@ -1265,3 +1265,70 @@ To delete them, only when you are sure (both are permanent and cannot be undone)
    - AWS access key: in the AWS console, IAM, your user, Security credentials: deactivate and delete that access key, create a new one, and run `aws configure` again.
 2. **Stop work and tell the agents** what was pushed and where (file and commit), without repeating the secret itself. They stop all work until you decide how to clean the history.
 3. For a personal detail (a name, email, path, account id, instance id, bucket name), there is nothing to rotate: go straight to step 2.
+
+## 15. Token details, stock tokens and the web app (releases recorder-v5 and site-v1)
+
+Subsections 15.4 onward (the web app) will be added when `site-v1` is released. This part covers `recorder-v5`, the server half.
+
+### 15.1 What changes and what does not
+
+`recorder-v5` makes the recorder fetch three more things from CoinGecko: the Solana tokens of listed stocks (two jobs) and per-token details such as holder counts. The publisher then writes them into the public files, and a new file, `moons.json`, appears beside the others. Nothing visible changes on the placeholder page.
+
+- **No `cdk deploy`.** No part of the stack changes. Do not run `cdk deploy` for this release.
+- **One update run on the server**, as in section 8. It is one run, not two: the two-run exception in section 9.3 was for the move from `recorder-v3` to `recorder-v4` only.
+- **Recording pauses for up to 5 minutes** while the update stops the recorder and publisher and starts the new ones. The public files stay as last written during that time, and the alarms can raise a short false alarm that clears by itself.
+- The database gains new tables by itself the first time `recorder-v5` starts. `recorder-v4` can still read it, so rolling back (15.3) is safe.
+
+### 15.2 On the server
+
+Open a session (section 6, Check 2) with the `<instance-id>` from your notes. Then:
+
+```
+sudo solarsystem-update recorder-v5
+```
+
+Expect what section 8 describes: build output, then
+
+```
+previous release: <old-release-name>
+roll back with: sudo solarsystem-update --rollback <old-release-name>
+stopping the recorder (can take up to 5 minutes while it finishes its current step)...
+log shipping: /solarsystem/recorder
+active release: /opt/solarsystem/releases/recorder-v5-<sha>
+previous release: <old-release-name>
+roll back with: sudo solarsystem-update --rollback <old-release-name>
+```
+
+**Copy the `roll back with` line into your notes.** If the command ends with `solarsystem-update:` and a message, see the table in section 8; nothing was switched unless you saw `active release`.
+
+Then, after a minute:
+
+```
+sudo solarsystem-status
+```
+
+Expect the first line `Publisher: active`. Further down are nine lines starting `Last success`, one for each of these jobs: `newLaunches`, `mostActive`, `stockMarkets`, `activeSweep`, `fullSweep`, `companyList`, `stockTokensPlanets`, `stockTokensStars`, `tokenDetails`. Within 15 minutes of the update, the three new ones (`stockTokensPlanets`, `stockTokensStars`, `tokenDetails`) must show a time (like `2026-12-05T09:14:03.000Z`) instead of `never`; check again after a few minutes if one still says `never`. A job that failed shows `(1 failure, next retry <time>)` after its time: one failure that goes away at the next check is fine. If you update late in a busy UTC day, the three new jobs may wait for the next UTC day's call budget before their first run; that is normal, and `never` then clears after 00:00 UTC. If a new job still says `never` after 15 minutes on an ordinary day, or `Publisher:` is not `active`, run `sudo journalctl -u solarsystem-recorder -n 50 --no-pager`, and tell the agents what it says, replacing any ids, names or addresses with placeholders.
+
+### 15.3 From the Mac, after five minutes
+
+`$SITE` is set as in section 9.6 (the command that fills it prints nothing; in a new terminal window, run it again). First, the published `meta.json` names the new file:
+
+```
+curl -s --compressed "$SITE/data/v1/meta.json" | grep -o '"moons":"[0-9a-f]*"'
+```
+
+Expect one line, like `"moons":"0123456789abcdef"` (any 16 hex characters). Then the file itself:
+
+```
+curl -sI "$SITE/data/v1/moons.json" | head -n 1
+```
+
+Expect `HTTP/2 200`. If the first command prints nothing, or the second says `404`, wait two more minutes (the edge remembers an old answer for up to 30 seconds) and try again; then check `Publisher: active` (15.2) and see "Publisher not active" in section 12.
+
+**Rolling back.** If `recorder-v5` misbehaves, **on the server** use the line you copied in 15.2:
+
+```
+sudo solarsystem-update --rollback <old-release-name>
+```
+
+This is the section 8 rollback. The recorder and publisher run `recorder-v4` again, against the same database. The public files then lose the new fields (`moons.json` stops being updated, and issuers carry no token details). Once the web app is uploaded, it shows "not available" in their place. Tell the agents what went wrong. To go forward again later, run `sudo solarsystem-update recorder-v5` (or the newer tag the agents give you), once.
