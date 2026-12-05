@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { captureSample } from './capture-sample.mjs';
@@ -113,5 +114,52 @@ describe('captureSample', () => {
     expect(text).toContain('planets/nvidia.json');
     expect(text).toMatch(/total/i);
     expect(text).not.toContain('CONTENT_MARKER');
+  });
+
+  for (const [label, tables] of [
+    ['a version that is a path', { version: '../../x', chunks: 1 }],
+    ['a huge chunk count', { version: 7, chunks: 1e9 }],
+    ['a chunk count that is a string', { version: 7, chunks: '2' }],
+  ]) {
+    it(`fails on meta.tables with ${label}, writing nothing`, async () => {
+      const meta = build();
+      meta.files.tables = tables;
+      writeFileSync(path.join(pub, 'data/v1/meta.json'), JSON.stringify(meta));
+      await expect(captureSample({ publishedDir: pub, outDir: out, log: quiet })).rejects.toThrow(/files\.tables/);
+      expect(existsSync(out)).toBe(false);
+    });
+  }
+
+  it('allows tables: null (no chunks)', async () => {
+    const meta = build();
+    meta.files.tables = null;
+    writeFileSync(path.join(pub, 'data/v1/meta.json'), JSON.stringify(meta));
+    const r = await captureSample({ publishedDir: pub, outDir: out, log: quiet });
+    expect(r.files).toHaveLength(5);
+  });
+
+  it('says so when meta names no moons file, not "hash mismatch"', async () => {
+    const meta = build();
+    delete meta.files.moons;
+    writeFileSync(path.join(pub, 'data/v1/meta.json'), JSON.stringify(meta));
+    await expect(captureSample({ publishedDir: pub, outDir: out, log: quiet })).rejects.toThrow(
+      'meta.json names no moons file: capture from a recorder-v5 or later publisher',
+    );
+  });
+
+  it('refuses an empty output folder and the repository root', async () => {
+    build();
+    await expect(captureSample({ publishedDir: pub, outDir: '', log: quiet })).rejects.toThrow(/empty/);
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    await expect(captureSample({ publishedDir: pub, outDir: root, log: quiet })).rejects.toThrow(/repository root/);
+  });
+
+  it('keeps the previous sample when a later capture fails', async () => {
+    build();
+    await captureSample({ publishedDir: pub, outDir: out, log: quiet });
+    rmSync(path.join(pub, 'data/v1/planets/nvidia.json'));
+    await expect(captureSample({ publishedDir: pub, outDir: out, log: quiet })).rejects.toThrow();
+    expect(existsSync(path.join(out, 'data/v1/planets/nvidia.json.gz'))).toBe(true);
+    expect(readdirSync(out).filter((n) => n.endsWith('.tmp'))).toEqual([]);
   });
 });

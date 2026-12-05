@@ -4,15 +4,16 @@
 // meta.json names are copied, each gzipped, to <outDir>/data/v1/<same path>.gz. A file is checked against
 // its content hash in meta.json before anything is written, so a half-written snapshot is never captured.
 // Contents are never printed.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { findSensitive } from './check-sensitive.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, '..');
 const DATA = 'data/v1';
 /** Market figures (volumes, liquidity) can be 12 digits long; this is the only rule the scan lets through. */
 const IGNORED_KIND = 'aws-account-id';
@@ -24,6 +25,19 @@ async function loadKeys() {
   const dist = path.resolve(here, '../shared/dist/index.js');
   if (!existsSync(dist)) throw new Error('shared/dist/index.js is missing: run npm run build first');
   return (await import(pathToFileURL(dist).href)).keys;
+}
+
+/** The path joined under base, or an error when it would leave base. */
+function inside(base, rel) {
+  const target = path.resolve(base, rel);
+  if (target !== base && !target.startsWith(base + path.sep)) throw new Error(`refusing a path outside ${path.basename(base)}: ${rel}`);
+  return target;
+}
+
+function checkTables(t) {
+  if (t === null) return;
+  const ok = t && typeof t === 'object' && Number.isSafeInteger(t.version) && t.version >= 0 && Number.isInteger(t.chunks) && t.chunks >= 1 && t.chunks <= 1000;
+  if (!ok) throw new Error('meta.json files.tables is not { version: a non-negative integer, chunks: an integer from 1 to 1000 }');
 }
 
 function readmeText(generatedAt) {
@@ -41,11 +55,14 @@ function readmeText(generatedAt) {
 
 /** @returns {Promise<{files: {name: string, raw: number, gz: number}[], rawTotal: number, gzTotal: number, ignored: number}>} */
 export async function captureSample({ publishedDir, outDir, log = console.log }) {
+  if (typeof outDir !== 'string' || outDir.trim() === '') throw new Error('refusing an empty output folder');
+  const outRoot = path.resolve(outDir);
+  if (outRoot === repoRoot) throw new Error('refusing to write into the repository root');
   const keys = await loadKeys();
   const base = path.resolve(publishedDir, DATA);
   const read = async (rel) => {
     try {
-      return await readFile(path.join(base, rel));
+      return await readFile(inside(base, rel));
     } catch {
       throw new Error(`missing file: ${rel}`);
     }
@@ -54,13 +71,19 @@ export async function captureSample({ publishedDir, outDir, log = console.log })
   const metaBytes = await read(keys.meta);
   const meta = JSON.parse(metaBytes.toString('utf8'));
   const f = meta.files;
+  checkTables(f.tables ?? null);
+  const hashOf = (name, h) => {
+    if (typeof h === 'string' && /^[0-9a-f]{16}$/.test(h)) return h;
+    if (name === keys.moons) throw new Error('meta.json names no moons file: capture from a recorder-v5 or later publisher');
+    throw new Error(`meta.json names no content hash for ${name}`);
+  };
   // name -> expected hash (null where meta has none)
   const wanted = [
     [keys.meta, null],
-    [keys.system, f.system],
-    [keys.arrivals, f.arrivals],
-    [keys.moons, f.moons],
-    ...Object.entries(f.planets).map(([id, h]) => [keys.planet(id), h]),
+    [keys.system, hashOf(keys.system, f.system)],
+    [keys.arrivals, hashOf(keys.arrivals, f.arrivals)],
+    [keys.moons, hashOf(keys.moons, f.moons)],
+    ...Object.entries(f.planets ?? {}).map(([id, h]) => [keys.planet(id), hashOf(keys.planet(id), h)]),
   ];
   if (f.tables) for (let i = 0; i < f.tables.chunks; i++) wanted.push([keys.table(f.tables.version, i), null]);
 
@@ -79,16 +102,24 @@ export async function captureSample({ publishedDir, outDir, log = console.log })
     loaded.push({ name, bytes, gz: gzipSync(bytes, { level: 9 }) });
   }
 
-  // Everything checked: only now touch the output.
-  const dataOut = path.resolve(outDir, DATA);
-  await rm(path.resolve(outDir, 'data'), { recursive: true, force: true });
-  for (const { name, bytes, gz } of loaded) {
-    if (!gunzipSync(gz).equals(bytes)) throw new Error(`gzip round trip failed: ${name}`);
-    const target = path.join(dataOut, `${name}.gz`);
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, gz);
+  // Everything checked: write into a temporary sibling folder, then swap it in, so a failure
+  // part way leaves the previous sample as it was.
+  const dataOut = path.join(outRoot, 'data');
+  const tmpOut = path.join(outRoot, `.data-${randomBytes(6).toString('hex')}.tmp`);
+  try {
+    for (const { name, bytes, gz } of loaded) {
+      if (!gunzipSync(gz).equals(bytes)) throw new Error(`gzip round trip failed: ${name}`);
+      const target = inside(tmpOut, path.join('v1', `${name}.gz`));
+      inside(dataOut, path.join('v1', `${name}.gz`));
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, gz);
+    }
+    await writeFile(path.join(outRoot, 'README.md'), readmeText(meta.generatedAt));
+    await rm(dataOut, { recursive: true, force: true });
+    await rename(tmpOut, dataOut);
+  } finally {
+    await rm(tmpOut, { recursive: true, force: true });
   }
-  await writeFile(path.resolve(outDir, 'README.md'), readmeText(meta.generatedAt));
 
   const files = loaded.map((l) => ({ name: l.name, raw: l.bytes.length, gz: l.gz.length }));
   const rawTotal = files.reduce((n, x) => n + x.raw, 0);
