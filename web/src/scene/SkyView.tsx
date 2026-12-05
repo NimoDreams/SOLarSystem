@@ -11,7 +11,7 @@ import { pick } from './pick.js';
 import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
-import type { Hit, RendererFactory, Selection, SkyModel, SkyRenderer, Viewport } from './types.js';
+import type { BeltPieces, Hit, RendererFactory, Selection, SkyModel, SkyRenderer, Viewport } from './types.js';
 import '../cards/cards.css';
 import './scene.css';
 
@@ -20,6 +20,8 @@ const MAX_DPR = 2;
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 /** What the controller is told while the sky has no size: it keeps the size it had. */
 const NO_SIZE: Viewport = { w: 0, h: 0, scale: 0 };
+/** A belt with nothing in it, for looking past a belt whose pieces cannot be picked yet. */
+const NO_PIECES: BeltPieces = { mints: [], t: new Float32Array(0), phase: new Float32Array(0), size: new Float32Array(0), alpha: new Float32Array(0), kind: new Uint8Array(0), glow: new Uint8Array(0) };
 const KEYS: ReadonlySet<string> = new Set<ControllerKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
 const pixelRatio = (): number => {
@@ -82,7 +84,9 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
     push(): void;
   }>({ renderer: null, vp: null, model, time: 0, shown: null, push: () => {} });
   // The URL selection the sky last applied or wrote, and whether its company was missing from the model then.
-  const applied = useRef<{ key: string; pending: boolean; model: SkyModel | null }>({ key: '', pending: false, model: null });
+  // `stale` is the selection the URL held before a clear the sky wrote itself: a render that still shows it is not
+  // a selection from elsewhere, and must not turn the camera.
+  const applied = useRef<{ key: string; pending: boolean; model: SkyModel | null; stale: string | null }>({ key: '', pending: false, model: null, stale: null });
   // The selected planet's memecoin names from its planet file, once loaded: belt pieces are picked and named only then.
   const rows = useRef<{ id: string; names: Map<string, string | null> } | null>(null);
   const latestView = useRef(view);
@@ -217,11 +221,12 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
     const v = latestView.current;
     const had = before.planet ?? before.star;
     if (had === null || v.company !== had) return;
+    const stale = keyOf(v.company, v.coin);
     if ((after.planet ?? after.star) === null) {
-      applied.current = { key: keyOf(null, null), pending: false, model };
+      applied.current = { key: keyOf(null, null), pending: false, model, stale };
       set({ company: null, coin: null }, { push: false });
     } else if (before.coin !== null && after.coin === null && v.coin === before.coin) {
-      applied.current = { key: keyOf(v.company, null), pending: false, model };
+      applied.current = { key: keyOf(v.company, null), pending: false, model, stale };
       set({ coin: null }, { push: false });
     }
   }, [model, controller, set]);
@@ -233,10 +238,14 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
     if (model.planets.length === 0 && model.stars.length === 0) return;
     const key = keyOf(view.company, view.coin);
     const last = applied.current;
-    if (last.key === key && !(last.pending && last.model !== model)) return;
+    if (last.key === key) {
+      // The URL now holds what the sky wrote: the selection it replaced is history like any other.
+      last.stale = null;
+      if (!(last.pending && last.model !== model)) return;
+    } else if (key === last.stale) return;
     controller.select({ company: view.company, coin: view.coin }, { turn: true });
     const s = controller.state().selection;
-    applied.current = { key, pending: view.company !== null && (s.planet ?? s.star) !== view.company, model };
+    applied.current = { key, pending: view.company !== null && (s.planet ?? s.star) !== view.company, model, stale: null };
     live.current.push();
   }, [view.company, view.coin, model, controller]);
 
@@ -264,14 +273,18 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
     return { x: e.clientX - (box?.left ?? 0), y: e.clientY - (box?.top ?? 0) };
   };
 
-  /** What is under a point, as far as the sky can act on it: a belt piece counts only once its planet's names are in. */
-  const hitAt = (x: number, y: number): { hit: Hit | null; usable: boolean } => {
+  /**
+   * What is under a point, as far as the sky can act on it. A belt piece counts only once its planet's names are in;
+   * until then the point is looked at as if the planet had no belt, so what lies under the piece is found instead.
+   */
+  const hitAt = (x: number, y: number): Hit | null => {
     const state = live.current;
-    if (state.vp === null) return { hit: null, usable: false };
+    if (state.vp === null) return null;
     const s = controller.state();
     const hit = pick(state.model, s.camera, state.vp, x, y, s.selection.planet, state.time);
-    if (hit?.kind === 'body' && rows.current?.id !== hit.companyId) return { hit: null, usable: false };
-    return { hit, usable: true };
+    if (hit?.kind !== 'body' || rows.current?.id === hit.companyId) return hit;
+    const beltless = { ...state.model, planets: state.model.planets.map((p) => (p.id === hit.companyId ? { ...p, pieces: NO_PIECES } : p)) };
+    return pick(beltless, s.camera, state.vp, x, y, s.selection.planet, state.time);
   };
 
   const tipFor = (hit: Hit, x: number, y: number): Tip | null => {
@@ -284,7 +297,7 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
       if (c === undefined) return null;
       return {
         ...base,
-        title: sceneLabel(c.symbol) || sceneLabel(c.name),
+        title: planetLabel(c.symbol, c.name),
         issuers: orderIssuers(c.issuers, others).map((i) => ({
           id: i.id,
           name: sceneLabel(issuerName(i)),
@@ -310,7 +323,7 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
     } else if (hit?.kind === 'moon' || hit?.kind === 'body') what = { company: hit.companyId, coin: hit.mint };
     else if (hit?.kind === 'star') what = { company: hit.id, coin: null };
     controller.select(what, { turn });
-    applied.current = { key: keyOf(what.company, what.coin), pending: false, model: live.current.model };
+    applied.current = { key: keyOf(what.company, what.coin), pending: false, model: live.current.model, stale: null };
     live.current.push();
     set(what);
   };
@@ -319,7 +332,13 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
   const pressing = useRef<number | null>(null);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>): void => {
-    if (e.button !== 0 || pressing.current !== null) return;
+    if (e.button !== 0) return;
+    if (pressing.current !== null) {
+      if (!e.isPrimary) return;
+      // A new first finger or mouse press while one is still followed: the old one's release was lost (it ended away
+      // from the sky, uncaptured). Its press ends here, and this one starts afresh.
+      controller.dragEnd();
+    }
     pressing.current = e.pointerId;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -342,7 +361,7 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
       return;
     }
     if (e.pointerType === 'touch') return;
-    const { hit } = hitAt(x, y);
+    const hit = hitAt(x, y);
     controller.hover(hit);
     setTip(hit === null ? null : tipFor(hit, x, y));
   };
@@ -354,9 +373,7 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
     controller.dragEnd();
     if (!click || wasDrag) return;
     const { x, y } = local(e);
-    const { hit, usable } = hitAt(x, y);
-    // A piece of a planet whose names are still loading: the click does nothing yet.
-    if (usable) choose(hit);
+    choose(hitAt(x, y));
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
@@ -370,10 +387,19 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
     // The page's own Esc (the panel's) leaves this one alone; an open popover still closes first.
     e.preventDefault();
     if (closeOpenDisclosure()) return;
-    choose(null);
+    // One level at a time: an open coin closes and its planet stays in view; then the company goes.
+    const v = latestView.current;
+    if (v.coin === null) {
+      choose(null);
+      return;
+    }
+    controller.select({ company: v.company, coin: null }, { turn: false });
+    applied.current = { key: keyOf(v.company, null), pending: false, model: live.current.model, stale: null };
+    live.current.push();
+    set({ coin: null });
   };
 
-  const label = `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}. The tables hold the same data.`;
+  const label = `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}. The arrow keys turn it. The tables hold the same data.`;
   return (
     <div className="sky-view">
       <div

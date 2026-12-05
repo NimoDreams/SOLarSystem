@@ -7,7 +7,8 @@ import { readMeta, readMoons, readPlanet, readSystem } from '../../src/data/vali
 import { pick } from '../../src/scene/pick.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
 import { focusTarget } from '../../src/scene/sky/camera.js';
-import { coinName } from '../../src/scene/sky/labels.js';
+import { money } from '../../src/format.js';
+import { coinName, planetLabel } from '../../src/scene/sky/labels.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import { planetOnScreen, project } from '../../src/scene/sky/project.js';
 import { SkyView } from '../../src/scene/SkyView.js';
@@ -297,10 +298,10 @@ describe('SkyView', () => {
     expect(planets).toBe(99);
     expect(stars).toBeGreaterThan(1000);
     const sky = screen.getByRole('img');
-    expect(sky.getAttribute('aria-label')).toBe(`The sky: 99 planets, ${stars.toLocaleString('en-US')} stars. The tables hold the same data.`);
+    expect(sky.getAttribute('aria-label')).toBe(`The sky: 99 planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. The tables hold the same data.`);
     // One of each is not "1 planets".
     store.update({ companies: [SAMPLE.companies!.find((c) => c.kind === 'planet')!, SAMPLE.companies!.find((c) => c.kind === 'star')!] });
-    expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The tables hold the same data.');
+    expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The arrow keys turn it. The tables hold the same data.');
   });
 
   it('puts no text from the data into the page: the host has no children of its own', () => {
@@ -444,7 +445,7 @@ describe('SkyView: turning, picking and the URL', () => {
     expect(calls.selections.at(-1)).toMatchObject({ star: st.id });
   });
 
-  it('arrow keys turn the focused sky; Esc steps back, clears company and coin in one entry, and is not the page\'s', () => {
+  it('arrow keys turn the focused sky; Esc steps back one level per press, one entry each, and is not the page\'s', () => {
     const { calls, sky, model } = setup();
     const hot = model.planets.find((p) => p.moons.length > 0)!;
     window.history.replaceState(null, '', `/?company=${hot.id}&coin=${hot.moons[0]!.mint}`);
@@ -459,13 +460,33 @@ describe('SkyView: turning, picking and the URL', () => {
     const seen: boolean[] = [];
     const onKey = (e: globalThis.KeyboardEvent): void => void seen.push(e.defaultPrevented);
     document.addEventListener('keydown', onKey);
+    // First the coin: the planet stays selected and in view, and the camera stays where the visitor turned it.
+    const turned = camera(calls);
+    fireEvent.keyDown(sky, { key: 'Escape' });
+    expect(pushes).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(hot.id)}`);
+    settle();
+    expect(camera(calls)).toEqual(turned);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: null });
+    // Then the planet, back to the landing zoom.
     fireEvent.keyDown(sky, { key: 'Escape' });
     document.removeEventListener('keydown', onKey);
-    expect(seen).toEqual([true]);
-    expect(pushes).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([true, true]);
+    expect(pushes).toHaveBeenCalledTimes(2);
     expect(window.location.search).toBe('');
     settle();
     expect(camera(calls).zoom).toBeCloseTo(1, 3);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: null, coin: null, star: null });
+  });
+
+  it('Esc with only a star selected clears it in one entry', () => {
+    const { sky, model, calls } = setup();
+    const star = clickableStar(model, camera(calls));
+    click(sky, star.x, star.y);
+    const pushes = vi.spyOn(window.history, 'pushState');
+    fireEvent.keyDown(sky, { key: 'Escape' });
+    expect(pushes).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('');
   });
 
   it('right and middle buttons do nothing, a second pointer is ignored, and a drag is not a click', () => {
@@ -488,6 +509,24 @@ describe('SkyView: turning, picking and the URL', () => {
     expect(camera(calls).az).toBeGreaterThan(-1);
   });
 
+  it('a press whose release was lost does not block the next one', () => {
+    const { calls, sky, model } = setup();
+    const hot = hottest(model);
+    const at = planetOnScreen(hot.place.dir, camera(calls), VP)!;
+    // Pressed, then released away from the sky with no capture: no pointerup ever reaches it.
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: 300, clientY: 300 });
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 8, pointerType: 'touch', isPrimary: true, clientX: at.x, clientY: at.y });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 8, pointerType: 'touch', isPrimary: true, clientX: at.x, clientY: at.y });
+    expect(search().get('company')).toBe(hot.id);
+    // A cancelled press ends too.
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 9, pointerType: 'mouse', isPrimary: true, clientX: 300, clientY: 300 });
+    fireEvent.pointerCancel(sky, { pointerId: 9, pointerType: 'mouse' });
+    const star = clickableStar(model, camera(calls));
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 10, pointerType: 'touch', isPrimary: false, clientX: star.x, clientY: star.y });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 10, pointerType: 'touch', isPrimary: false, clientX: star.x, clientY: star.y });
+    expect(search().get('company')).toBe(star.id);
+  });
+
   it('shows one text tooltip for a hovered planet and star, and none while dragging', () => {
     const { calls, sky, model } = setup();
     const hot = hottest(model);
@@ -503,9 +542,12 @@ describe('SkyView: turning, picking and the URL', () => {
     const star = clickableStar(model, camera(calls));
     fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: star.x, clientY: star.y });
     const c = SAMPLE.companies!.find((x) => x.id === star.id)!;
-    const text = tips()[0]!.textContent!;
-    expect(text.startsWith(c.symbol ?? '')).toBe(true);
-    expect(text.endsWith(c.priceUsd === null ? 'no market data' : '')).toBe(true);
+    expect(c.priceUsd).not.toBeNull();
+    // Title, the issuers, then the price, each its own line.
+    const lines = [...tips()[0]!.children].map((e) => e.textContent);
+    expect(lines[0]).toBe(planetLabel(c.symbol, c.name));
+    expect(lines[0]).toBe(lines[0]!.toUpperCase());
+    expect(lines.at(-1)).toBe(money(c.priceUsd));
     expect(tips()[0]!.querySelectorAll('.sky-tip-issuer').length).toBe(c.issuers.length);
 
     fireEvent.pointerLeave(sky, { pointerId: 1, pointerType: 'mouse' });
@@ -530,7 +572,7 @@ describe('SkyView: turning, picking and the URL', () => {
       fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
       const tip = document.querySelector('.sky-tip');
       if (tip === null) continue;
-      expect(tip.textContent!.endsWith('no market data')).toBe(true);
+      expect(tip.lastElementChild!.textContent).toBe('no market data');
       return;
     }
     throw new Error('no unpriced star could be hovered');
@@ -558,11 +600,14 @@ describe('SkyView: turning, picking and the URL', () => {
       if (hit?.kind === 'body' && hit.mint === hot.pieces.mints[i]) found = { x, y, mint: hit.mint };
     }
     expect(found).not.toBeNull();
+    // Until then the point is read as if the planet had no belt: whatever lies under the piece, if anything.
+    const beltless = { ...model, planets: model.planets.map((p) => (p.id === hot.id ? { ...p, pieces: { ...p.pieces, mints: [] } } : p)) };
+    const under = pick(beltless, camera(calls), VP, found!.x, found!.y, hot.id, time(calls));
+    expect(under?.kind).not.toBe('body');
     fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: found!.x, clientY: found!.y });
-    expect(document.querySelector('.sky-tip')).toBeNull();
-    click(sky, found!.x, found!.y);
+    runFrame(0);
+    expect(calls.selections.at(-1)!.hover).toEqual(under);
     expect(search().get('coin')).toBeNull();
-    expect(search().get('company')).toBe(hot.id);
 
     await act(async () => {
       answer(null);
@@ -619,6 +664,39 @@ describe('SkyView: turning, picking and the URL', () => {
       settle();
       expect(camera(calls).zoom).toBeCloseTo(1, 3);
       expect(calls.selections.at(-1)).toMatchObject({ planet: null, coin: null, star: null });
+    });
+
+    it('a refresh that drops the coin or the company never turns the camera back to the planet', () => {
+      const { calls, store, sky, model } = setup();
+      const hot = model.planets.find((p) => p.pieces.mints.length > 1 && p.moons.length > 0)!;
+      const mint = hot.pieces.mints[0]!;
+      act(() => {
+        window.history.pushState(null, '', `/?company=${hot.id}&coin=${mint}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      settle();
+      fireEvent.keyDown(sky, { key: 'ArrowRight' });
+      fireEvent.keyDown(sky, { key: 'ArrowRight' });
+      settle();
+      const turned = camera(calls);
+      expect(turned.az).not.toBeCloseTo(focusTarget(hot.place.dir, hot.place.radius, VP).az, 1);
+      const without = (drop: string) =>
+        SAMPLE.companies!.map((c) => (c.id === hot.id ? { ...c, planet: { ...c.planet!, bodies: c.planet!.bodies.filter((b) => b[0] !== drop) } } : c));
+      store.update({ companies: without(mint) });
+      settle();
+      expect(search().get('coin')).toBeNull();
+      expect(camera(calls)).toEqual(turned);
+      // A second refresh with the planet still selected moves nothing either.
+      store.update({ companies: without(hot.pieces.mints[1]!) });
+      settle();
+      expect(camera(calls)).toEqual(turned);
+      // The company gone: back to the landing zoom facing the same way, never a turn toward where it was.
+      store.update({ companies: SAMPLE.companies!.filter((c) => c.id !== hot.id) });
+      settle();
+      expect(window.location.search).toBe('');
+      expect(camera(calls).az).toBeCloseTo(turned.az, 9);
+      expect(camera(calls).tilt).toBeCloseTo(turned.tilt, 9);
+      expect(camera(calls).zoom).toBeCloseTo(1, 3);
     });
 
     it('waits for the data before applying a shared link, then turns to it', () => {

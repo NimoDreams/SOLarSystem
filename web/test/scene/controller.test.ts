@@ -46,28 +46,54 @@ describe('createController', () => {
     expect(c.state().camera.az).not.toBe(0);
   });
 
-  it('keeps the grabbed direction under the pointer while dragging', () => {
+  it('a sideways drag at the centre keeps the grabbed direction under the pointer', () => {
     const c = ready();
     c.select({ company: 'hot', coin: null }, { turn: true });
     for (let i = 0; i < 60; i++) c.tick(0.05);
     const start = c.state().camera;
-    const grab = unproject(700, 380, start, vp);
-    c.dragStart(700, 380);
-    for (const [x, y] of [
-      [760, 400],
-      [1100, 520],
-      [400, 300],
-    ] as const) {
-      c.dragMove(x, y);
-      const under = unproject(x, y, c.state().camera, vp);
-      expect(under.az).toBeCloseTo(grab.az, 3);
-      expect(under.el).toBeCloseTo(grab.el, 3);
+    const grab = unproject(800, 450, start, vp);
+    c.dragStart(800, 450);
+    for (const x of [810, 860, 700]) {
+      c.dragMove(x, 450);
+      const under = unproject(x, 450, c.state().camera, vp);
+      expect(Math.abs(under.az - grab.az)).toBeLessThan(0.02);
       expect(c.state().camera.zoom).toBe(start.zoom);
     }
   });
 
+  it('a sideways drag anywhere leaves the tilt exactly as it was; an up or down drag leaves the azimuth', () => {
+    const c = ready();
+    c.key('ArrowUp');
+    for (let i = 0; i < 60; i++) c.tick(0.05);
+    const start = c.state().camera;
+    c.dragStart(1200, 40);
+    for (let x = 1190; x > 100; x -= 90) c.dragMove(x, 40);
+    expect(c.state().camera.tilt).toBe(start.tilt);
+    // 1090 px to the left at the landing zoom's degrees per pixel at the centre: the sky turns right.
+    expect(c.state().camera.az - start.az).toBeCloseTo((1090 * 180) / Math.PI / 953, 6);
+    c.dragEnd();
+    const turned = c.state().camera;
+    c.dragStart(400, 850);
+    c.dragMove(400, 800);
+    c.dragMove(400, 700);
+    expect(c.state().camera.az).toBe(turned.az);
+    expect(c.state().camera.tilt).toBeCloseTo(turned.tilt - (150 * 180) / Math.PI / 953, 6);
+  });
+
+  it('turns more slowly per pixel when zoomed in', () => {
+    const c = ready(true);
+    c.select({ company: 'cool', coin: null }, { turn: true });
+    c.tick(0.016);
+    const start = c.state().camera;
+    expect(start.zoom).toBe(3.4);
+    c.dragStart(800, 450);
+    c.dragMove(900, 450);
+    expect(c.state().camera.az - start.az).toBeCloseTo((-100 * 180) / Math.PI / (953 * 3.4), 6);
+  });
+
   it('stops the tilt at 30 degrees either way', () => {
     const c = ready();
+    // Dragged down by 799 px: about 48 degrees of tilt asked for.
     c.dragStart(800, 100);
     c.dragMove(800, 899);
     expect(c.state().camera.tilt).toBe(30);
@@ -140,6 +166,18 @@ describe('createController', () => {
     c.key('Escape');
     expect(c.state().selection.planet).toBeNull();
     expect(c.state().target).toEqual({ az: there.az, tilt: there.tilt, zoom: 1 });
+  });
+
+  it('Esc steps back one level: an open coin first, keeping the planet and the camera; then the planet', () => {
+    const c = ready();
+    c.select({ company: 'hot', coin: 'moonA' }, { turn: true });
+    const focused = c.state().target;
+    c.key('Escape');
+    expect(c.state().selection).toMatchObject({ planet: 'hot', coin: null });
+    expect(c.state().target).toEqual(focused);
+    c.key('Escape');
+    expect(c.state().selection).toMatchObject({ planet: null, coin: null });
+    expect(c.state().target.zoom).toBe(1);
   });
 
   it('select with turn: false leaves the target camera alone', () => {

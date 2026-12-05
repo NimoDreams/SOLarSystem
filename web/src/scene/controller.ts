@@ -3,8 +3,7 @@
 // the keys, the model and the clock, and reads its state each frame.
 import { SCENE } from './legend.js';
 import { clampCamera, focusTarget, LANDING, stepCamera, turnDelta } from './sky/camera.js';
-import { unproject } from './sky/project.js';
-import type { Camera, Dir, Hit, Selection, SkyModel, SkyPlanet, Viewport } from './types.js';
+import type { Camera, Hit, Selection, SkyModel, SkyPlanet, Viewport } from './types.js';
 
 export interface ControllerState {
   camera: Camera;
@@ -20,8 +19,7 @@ const NOTHING: Selection = { planet: null, coin: null, star: null, hover: null }
 const RELEASE_CARRY = 4;
 /** Closer than this to the target in every field, the camera is there. */
 const ARRIVED = 1e-4;
-/** The drag solves for the camera that keeps the grabbed direction under the pointer in a few refinements. */
-const DRAG_STEPS = 4;
+const DEG = 180 / Math.PI;
 /** The size focus targets are worked out for before the sky has a size of its own. */
 const REFERENCE: Viewport = { w: 1600, h: 900, scale: 1 };
 
@@ -37,8 +35,8 @@ export function createController(o: { reducedMotion: boolean }) {
   let target: Camera = { ...LANDING };
   let selection: Selection = NOTHING;
   let dragging = false;
-  /** The press being followed: where it went down and the direction it grabbed. */
-  let press: { x: number; y: number; grab: Dir } | null = null;
+  /** The press being followed: where it went down, and where the pointer was at the last move that turned the sky. */
+  let press: { x: number; y: number; lastX: number; lastY: number } | null = null;
   /** The last move of the drag, carried on after release; zeroed when a frame passes with no move. */
   let carry = { az: 0, tilt: 0 };
   let moved = false;
@@ -122,11 +120,15 @@ export function createController(o: { reducedMotion: boolean }) {
 
     dragStart(x: number, y: number): void {
       dragging = false;
-      press = vp !== null && finite(x, y) ? { x, y, grab: unproject(x, y, camera, vp) } : null;
+      press = vp !== null && finite(x, y) ? { x, y, lastX: x, lastY: y } : null;
       carry = { az: 0, tilt: 0 };
-      if (press !== null && !finite(press.grab.az, press.grab.el)) press = null;
     },
 
+    /**
+     * A sideways move turns the azimuth only, an up or down move the tilt only, each by the angle a pixel spans at the
+     * centre of the screen at this zoom: there the grabbed direction stays under the pointer, and a sideways drag
+     * anywhere never tilts the sky. The tilt limit stops it vertically.
+     */
     dragMove(x: number, y: number): void {
       if (press === null || vp === null || !finite(x, y)) return;
       if (!dragging) {
@@ -134,14 +136,11 @@ export function createController(o: { reducedMotion: boolean }) {
         dragging = true;
         focusOn = null;
       }
-      // The camera under which the grabbed direction is under the pointer: each step moves the camera by what the
-      // pointer's direction misses by. The tilt limit can stop it short vertically.
-      let c = camera;
-      for (let k = 0; k < DRAG_STEPS; k++) {
-        const d = unproject(x, y, c, vp);
-        if (!finite(d.az, d.el)) break;
-        c = clampCamera({ az: c.az + turnDelta(d.az, press.grab.az), tilt: c.tilt + (press.grab.el - d.el), zoom: c.zoom });
-      }
+      const perPx = DEG / (SCENE.focalRef * vp.scale * camera.zoom);
+      const c = clampCamera({ az: camera.az - (x - press.lastX) * perPx, tilt: camera.tilt + (y - press.lastY) * perPx, zoom: camera.zoom });
+      press.lastX = x;
+      press.lastY = y;
+      if (!finite(perPx)) return;
       carry = { az: turnDelta(camera.az, c.az), tilt: c.tilt - camera.tilt };
       moved = true;
       camera = c;
@@ -157,7 +156,9 @@ export function createController(o: { reducedMotion: boolean }) {
 
     key(k: ControllerKey): void {
       if (k === 'Escape') {
-        stepBack();
+        // One level at a time: an open coin closes first, keeping its planet and the camera; then the company goes.
+        if (selection.coin !== null) selection = { ...selection, coin: null };
+        else stepBack();
         return;
       }
       const z = Math.max(1, target.zoom);
