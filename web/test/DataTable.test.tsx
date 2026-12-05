@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataTable, visibleRange } from '../src/table/DataTable.js';
 import type { Column } from '../src/table/columns.js';
+import { readChunk } from '../src/data/validate.js';
+import { chunk, row } from './data-fixtures.js';
 
 afterEach(cleanup);
 
@@ -55,6 +57,14 @@ describe('visibleRange', () => {
 });
 
 describe('DataTable', () => {
+  it('renders a decoded name that looks like markup as text, creating no element', () => {
+    const name = readChunk(chunk([row({ name: '&lt;img src=x onerror=alert(1)&gt;' })]))!.rows[0]!.name!;
+    expect(name).toBe('<img src=x onerror=alert(1)>');
+    const { container } = table({ rows: [{ id: 'a', name, size: 1 }] });
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText(name)).toBeTruthy();
+  });
+
   it('renders at most a window of rows out of 20,000', () => {
     const { container } = table({ rows: items(20000) });
     const rendered = bodyRows();

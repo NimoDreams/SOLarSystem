@@ -7,7 +7,13 @@ export const obj = (x: unknown): Obj | null => (typeof x === 'object' && x !== n
 export const list = (x: unknown): unknown[] | null => (Array.isArray(x) ? x : null);
 export const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null);
 export const bool = (x: unknown): boolean | null => (typeof x === 'boolean' ? x : null);
-export const text = (x: unknown): string | null => cleanText(x);
+const ENTITIES: Readonly<Record<string, string>> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&apos;': "'" };
+/**
+ * Clean text, with the HTML entities the API escapes names with decoded in one pass ("&amp;lt;" becomes "&lt;",
+ * never "<"). The result is still untrusted and rendered only as React text. Not for company ids (see `companyId`).
+ */
+export const text = (x: unknown): string | null =>
+  cleanText(x)?.replace(/&(?:amp|lt|gt|quot|#39|apos);/g, (e) => ENTITIES[e] ?? e) ?? null;
 /** A file of version 1, as an object. */
 export const file = (x: unknown): Obj | null => {
   const o = obj(x);

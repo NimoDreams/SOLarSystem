@@ -94,6 +94,27 @@ describe('validation of published files', () => {
     expect(e?.events[0]?.symbol).toBeNull();
   });
 
+  it('decodes the HTML entities the API sends in names and symbols, once', () => {
+    const r = row({ name: 'S&amp;P 500', symbol: '&lt;img src=x&gt;', originDex: 'pump&amp;fun' });
+    const out = readChunk(json(chunk([r])))!.rows[0]!;
+    expect(out.name).toBe('S&P 500');
+    expect(out.symbol).toBe('<img src=x>');
+    // One pass: an escaped entity becomes the entity's text, never the character.
+    const once = readChunk(json(chunk([row({ name: '&amp;lt;b&amp;gt; &quot;x&quot; &#39;y&apos; &amp;amp;' })])))!.rows[0]!;
+    expect(once.name).toBe('&lt;b&gt; "x" \'y\' &amp;');
+    // Unknown or numeric entities other than &#39; are left as they are.
+    expect(readChunk(json(chunk([row({ name: '&nbsp;&#60;&copy;' })])))!.rows[0]!.name).toBe('&nbsp;&#60;&copy;');
+    const s = readSystem(json(system([company({ name: 'AT&amp;T', symbol: 'T&amp;' })])));
+    expect(s?.companies[0]?.name).toBe('AT&T');
+    expect(s?.companies[0]?.symbol).toBe('T&');
+    expect(readArrivals(json(arrivals([arrival({ name: 'Tom &amp; Jerry' })])))?.events[0]?.name).toBe('Tom & Jerry');
+  });
+
+  it('keeps a company id byte for byte: entities in it are not decoded', () => {
+    const s = readSystem(json(system([company({ id: 'at&amp;t' })])));
+    expect(s?.companies[0]?.id).toBe('at&amp;t');
+  });
+
   it('reads the recorder-v4 shapes: issuers with mints, rows without details, meta without a moons hash', () => {
     const v4Company = {
       ...company(),
