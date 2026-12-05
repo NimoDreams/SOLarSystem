@@ -1,6 +1,6 @@
 # SOLarSystem: design
 
-Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Plan 1 (the recorder and its AWS home), plan 2 (the publisher and the public address), plan 3 (stock tokens, token details, and the web app's tables, panels, cards and "How it works" page) and plan 3b (the moon rule with a volume bar, what cannot be a memecoin, and the wider collection) are built; the rest, starting with the sky, is not. Where they differ from the approved text, the text below describes what was built, and the four lists that follow say what changed and why.
+Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Plan 1 (the recorder and its AWS home), plan 2 (the publisher and the public address), plan 3 (stock tokens, token details, and the web app's tables, panels, cards and "How it works" page) plan 3b (the moon rule with a volume bar, what cannot be a memecoin, and the wider collection) and plan 4 (the sky scene) are built; the rest, starting with replay and constellations, is not. Where they differ from the approved text, the text below describes what was built, and the five lists that follow say what changed and why.
 Repository: NimoDreams/SOLarSystem (public). Entry for the CoinGecko "Long Tail" hackathon, deadline 15 Dec 2026 23:59 UTC.
 
 Items marked **(call)** were decided by the design author, not by the owner. They can be changed without reopening the rest.
@@ -131,6 +131,65 @@ What building taught:
 - **Popovers render in a top-level layer** (6). On the live site a tier badge's reason opened in the side panel made the panel scroll sideways and sat out of view: the popover is fixed-position, and the card's slide-in transform made the card its containing block. It now renders into the page's top level, only while open, placed and clamped to stay fully in view; the cards slide in by their margin instead of a transform.
 - **No schema-version bump** (8.2). One column (`pools.source`) and one table (`wide_tokens`) are additive; the published file shapes do not change, and `meta.rules` gains two keys (`moonVolumeUsd`, `moonSilentDays`).
 
+## Changes since approval (plan 4, 5 Dec 2026)
+
+These record how plan 4 built the sky scene, released as `site-v3`: the web app only, with no recorder release and no stack change, reading `recorder-v5` and `recorder-v6` data. The plan made sixteen calls, approved by the owner with the plan; the first list says what became of each. Then come the owner's two decisions during the build, the rulings made while building that changed the plan, what building taught, and what was left out. Every number that shapes the scene is in `SCENE` in `web/src/scene/legend.ts`.
+
+The plan's calls, as built:
+
+- **1. The band keeps the approved spacing rule: replaced.** It was built as approved (one band, arcs by `radius × 3.4 + 34`), plus a label rule that stands: a planet's label is hidden when it would overlap the label of a bigger planet, and shows on hover and selection. At the owner's first look the single band, with about 100 planets, was too crowded. It became three loose rows (below).
+- **2. No recorder release: stands.** The scene reads `system.json`, `moons.json`, `arrivals.json` and the planet files as they are. So two things the visual direction asks for are not drawn: dust fading over its last days (a body in `system.json` carries no last-active time), and a smaller per-minute file for visitors (data use stays as in plan 3).
+- **3. Under 900 px wide, the tables only: stands** (6, "Small screens").
+- **4. Constellations, replay and search are not in this plan: stands.** Their "How it works" entries stay hidden; the compass strip's box has no scrubber yet, and the top right is empty.
+- **5. One belt point is one memecoin, nothing else: stands.** No decorative particles; a thin belt looks thin.
+- **6. A launch is fresh for 24 hours: stands.** Gold, in the outer 14% of the belt, the same window as the panel's "launched in 24h".
+- **7. The scales the documents left open: stand, one changed.** Asteroid brightness runs from 30% with no trading to 100% at $100,000 of 24h volume, by logarithm. A moon's radius runs from 3 px at $1,000 of 24h volume or less to a quarter of its planet's radius at $1,000,000, by logarithm. A star's core (0.75 to 2 px) and glow (3 to 12 px) grow with market cap from $10 million to $1 trillion, by logarithm. A piece that is not fresh moves inward by the logarithm of its age and reaches the inner edge at 180 days. Changed in review: an asteroid or fresh piece is 1.2 px at $500 of liquidity or less (the plan said 0.6 px), up to 2.5 px at $25,000; dust stays 0.9 px. At 0.6 px a weak asteroid was smaller and fainter than dust, against section 5's "asteroids are visibly larger than dust".
+- **8. Ranks and sizes are applied every 5 minutes: stands, with one addition.** Never while the pointer is down or a planet is selected; planets glide for 3 seconds, the shorter way round, and move at once with reduced motion. Added in review: when the set of planets changes (one appears or leaves), the new layout is applied without waiting for the beat, still only with the pointer up and nothing selected, so a new planet never sits on a neighbour for five minutes.
+- **9. Unlisted stand-ins are drawn as planets at the quiet end, in grey: stands.** One in the sample.
+- **10. Planet body colours from a hand-made file: stands.** `web/src/content/planet-colours.json` colours 51 of the 99 planets of the 5 Dec sample; the other 48 are grey, among them the stand-in and companies whose brand colour is gold (gold is for events only). As built, each colour keeps its brand hue at saturation 30% to 50% and lightness 42% to 58%, a testable form of the visual direction's "roughly 35-45% / 45-55%"; an approved example outside that band is muted into it at the same hue. The owner approved the colours from one image sheet on 5 Dec 2026; more corrections may come later.
+- **11. Moons keep their orbit by seniority: stands.** Ruled in review: a planet's moons are its tier-0 bodies in `system.json`, the minute's truth; the `moons.json` row supplies only the name and the moon-since time. A moon without a row is drawn with no name, last in orbit order; a row without a body is not drawn.
+- **12. At most 12 launch flights at once: stands.** In a burst the rest land with the gold ring alone.
+- **13. Links from before this release still work: stands.** `/?tab=moons` and the like open the sky with that tab chosen in the drawer; `view=tables` opens the drawer.
+- **14. The sky is not keyboard-reachable object by object: stands.** The arrow keys turn and tilt it, and Esc steps back one level at a time (an open token card first, then the planet), as the page's own Esc does. The sky keeps the image role; its label says how many planets and stars it shows, that the arrow keys turn it and that the tables hold the same data. The tables remain the complete keyboard route to every body. Plan 6 owns the scene's accessibility.
+- **15. The sample snapshot is replaced: stands.** A 30-minute local run of the `recorder-v6` code, 2,587 API calls (the plan estimated about 2,750): 1,117 companies, 99 planets (one of them the stand-in) and 1,018 stars; 25 moons, 2,281 asteroids, 5,060 dust and 1,453 faded. A fresh capture has no heat history, so every ratio is 1 and ranks follow activity alone; the page says "Sample data".
+- **16. Left for plan 6: stands.** Source and age on table cells, on the panel's moon list and on feed rows; "how this works" links on launch and new-planet reasons.
+
+The owner's decisions (5 Dec 2026):
+
+- **Three loose rows instead of one band (the owner's first look).** In the owner's words the band was so crowded that "it makes the application useless". The owner asked for smaller planets and at least one more row above and one below the band, not the whole sphere, and for planets that do not look aligned in rows. As built: planets are ordered by heat rank as before (stand-ins last, by id), and the planet at order k goes to row k mod 3: middle (+3°), upper (+13°), lower (−7°), so the three hottest sit together in front. Within its row each planet claims an arc of `radius × 3.4 + 34`, scaled so that the row's arcs fill 360°; the first of a row sits at the row's start, the next to its right, the next to its left, alternating outward. The upper row starts a third of its average arc to the right, the lower row a third to the left. Every planet is then nudged by fixed amounts from its id: up to 22% of its arc sideways (not the hottest, which stays at azimuth 0°) and up to 3.3° up or down. The radius runs from 6 px to 30 px (was 7 to 46). The rows sit 2° higher than first proposed, so that lower-row labels clear the factories, which stay at −15°. On the sample, over the whole circle, no two globes overlap at the landing view. The owner's note for the long term: planet sizes may need to follow the size of the screen.
+- **Task 7 cut.** The plan's animations for a promotion, a demotion (visual direction 5.5) and a star becoming a planet (5.6) are not built. They redraw without animation at the next update, and the arrivals feed lists them as before. A candidate for plan 5.
+
+Rulings made while building that changed the plan:
+
+- **The arrival rule** (replaces the plan's "a launch no older than 180 seconds"). A launch's time is the pool's creation time on chain; CoinGecko's indexing lag plus up to a minute for the launch job and a minute for publishing could exceed 180 seconds, so no flight might ever have shown on the live site. As built, the page shows an arrival when it was not in the previous arrivals list and that list was seen no more than 180 seconds earlier on the data's own clock; after a longer gap (a hidden page, a stalled feed) the list counts as a first list and nothing is replayed. A launch must also be less than 24 hours old (the fresh window). So a launch indexed late still flies, with its true age in the feed.
+- **Dragging** (departs from the visual direction's "movement follows the pointer exactly"). Sideways movement changes only the direction and vertical movement only the tilt, each at the rate that is exact at the screen centre, so a sideways drag cannot slide the tilt to its limit. Near the screen edges the grabbed point slips a little under the pointer.
+- **Two notices, not one.** "WebGL is unavailable" stays for a browser without WebGL. When the sky's script could not be fetched or its WebGL context was lost, the page says "The sky could not be shown this time. Reloading the page will try again; the tables hold the same data." The plan asked for the existing notice, which would have been untrue in those two cases.
+- **A choice in the arrivals feed closes the drawer**, as a table row does, so the selection never opens under the drawer.
+- **Issuer rings**: a ring's radius is its inner edge for any number of rings, matching "the band from r + 5"; renderers stroke at radius plus half the width.
+- **Light over a transparent canvas.** Belts, glows and stars are drawn premultiplied (blend ONE, ONE_MINUS_SRC_ALPHA), not with the plan's additive factors, which assumed an opaque canvas and showed nothing over the separate paper canvas.
+- **The double frame's insets scale with the window; its line widths do not**, so hairlines stay hairlines.
+- **Scene labels wait for the page's fonts** (with a timeout) before their first draw, and redraw when the fonts arrive; canvas text would otherwise fall back to a system face.
+
+What building taught:
+
+- **The thresholds for a big planet moved down.** With radii up to 30 px, the large label (16 px) and the wider belt (2.7 r) apply above 22 px, not 28 px and 30 px as in the visual direction. The focused zoom `min(3.4, 150 / radius)` is now always 3.4.
+- **The code split.** The page is three scripts: the entry (the page around the sky and the tables, about 334 kB, 105 kB gzipped), the sky's own chunk (about 34 kB) and the renderer with three.js (about 558 kB, 142 kB gzipped). The last two are fetched only when the sky is shown, after the page around it is drawn. three.js and `@types/three` are pinned at 0.187.0, published on 30 Oct 2026; `@types/three` brings a few type-only and development packages that are never bundled.
+- **Frame rate.** 60 frames a second at 1600 × 900 with 20,000 belt pieces (a development-build stress switch that repeats the sample's bodies), on a development laptop, in a desktop browser window and in headless Chrome; also with a 12-flight burst. The first frame came about 2 seconds after loading under `vite preview` with the sample in headless Chrome (2.3 seconds with 20,000 pieces), inside the 3-second target.
+- **When many ranks move at once, planets pass through each other** during the 3-second glide, because under three rows one planet moving up a rank moves every planet after it to another slot, row and side. It is left as it is for the owner to judge.
+- **With two to four planets**, the outer rows' planets sit far round the circle, so "hotter planets sit nearer the front" does not hold for so few. Not a case the live data has.
+- **At 1280 × 720 the arrivals feed covers the left end of the rows.** As specified; the sky can be turned.
+
+What was left out, and why:
+
+- Dust fading over its last days, and a smaller per-minute file for visitors: both need a recorder release (call 2).
+- Constellations: plan 5, and each shape needs the owner's approval first.
+- Replay and its scrubber: plan 5.
+- Search: plan 6. A text filter above each table still stands in for it.
+- Small screens: plan 6. Under 900 px the page is the tables only, with no sky strip.
+- The sky reachable by keyboard object by object: plan 6 (call 14).
+- Source and age on table cells, on the panel's moon list and on feed rows: plan 6 (call 16).
+- The promotion, demotion and star-to-planet animations: cut by the owner (above).
+
 ## 1. Intent
 
 On Solana, people launch memecoins quoted in tokenized stocks (a coin called WARREN paired against BRK.Bx, for example). SOLarSystem shows that whole corner in one place, as a space scene backed by sortable tables.
@@ -231,40 +290,49 @@ These definitions are the product. Thresholds live in one config file.
 - **Direction = heat**, how unusual its activity is right now **(call on the formula)**. Activity `A = 24h memecoin volume + $1,000 × launches in 24h`. Norm `M` = the trailing seven-day daily average of A (the launch part is known from pool creation times from day one; the volume part uses the days recorded). `ratio = min(20, (A + 10,000) / (M + 10,000))`. `heat = log10(1 + A) × ratio`. Rank 1 faces the viewer on arrival. The $10,000 term stops a tiny planet from ranking first on a few hundred dollars.
 - **Surging** (the gold halo): ratio ≥ 3 and A ≥ $25,000 **(call)**.
 - The recorder publishes weight, heat, ratio and rank each minute. The browser applies rank changes on the slow beat in the visual direction (section 2.4).
+- As built (plan 4): planets sit in three loose rows, not one band (owner's first look, 5 Dec 2026). By heat rank, the planet at order k goes to row k mod 3, middle (+3°), upper (+13°) or lower (−7°); within a row planets alternate right and left of the row's start, each claiming an arc of `radius × 3.4 + 34` scaled to fill the row's 360°, and each is nudged by fixed amounts from its id (up to 22% of its arc, up to 3.3° in elevation). The hottest planet sits at azimuth 0°. The radius maps weight linearly onto 6 px to 30 px. A stand-in (not counted as a planet in the counts) is drawn as one, in grey, after the last heat rank. New ranks and sizes are applied every 5 minutes (`SCENE.rerankEverySec`), at once when the set of planets changes, never while the pointer is down or a planet is selected, and the planets glide for 3 seconds.
 - Its issuers show as rings in the issuer colours, one per issuer. Live data has a company with four issuers (section 4), so a planet can have more than two rings. Every issuer gets a ring; the rings thin so that any number of them fills the same band (`docs/visual-direction.md` 5.2).
 - The stock's own Solana price, liquidity and volume are shown in the panel and tables but no longer drive size. Use Solana on-chain figures for these, not the cross-chain RWA figure.
 
 **Star.** A company with no memecoin recorded. Tinted by issuer. Dimmer when CoinGecko has no market data for it. A star becomes a planet when its first memecoin is recorded; that is an event in the arrivals feed.
+- As built (plan 4): a star with market data has a warm white core (0.75 px to 2 px) and a glow in its first issuer's colour (3 px to 12 px), both growing with market cap from $10 million to $1 trillion, by logarithm; without market data it is a small grey point. Its place comes from its id alone. A star becoming a planet is not animated: the new planet appears in the rows at once (the layout applies without waiting for the beat).
 
 **Asteroid belt.** All of a planet's asteroids and dust.
 - Radial position is age: new launches enter at the outer edge and drift inward as they age.
 - Brightness is activity (24h volume, log scale).
 - Asteroids are visibly larger than dust.
 - From the system view a belt must read as one continuous structure.
+- As built (plan 4): one point per memecoin that is not a moon or faded. A launch less than 24 hours old is gold, in the outer 14% of the belt; an older one moves inward by the logarithm of its age, reaching the inner edge at 180 days, and about 70% of older pieces gather on four ringlets. An asteroid's size is the liquidity of its deepest pool, 1.2 px at $500 or less to 2.5 px at $25,000 or more; its brightness is its 24h volume, 30% with none to 100% at $100,000. Dust is 0.9 px at one faint brightness. Dust does not fade over its last days before the cut-off: `system.json` carries no last-active time (plan 4, call 2).
 
 **Moon.** Leaves the belt and orbits alone. Volume drives its brightness or size. Promotion and demotion are animated when they happen while the user is watching or replaying.
+- As built (plan 4): a planet's moons are its tier-0 bodies in `system.json`; `moons.json` supplies the name and moon-since time. Volume drives size: a radius of 3 px at $1,000 of 24h volume or less, up to a quarter of the planet's radius at $1,000,000, by logarithm. Orbits go by seniority, the longest-held moon innermost. Promotion and demotion are not animated (Task 7 was cut by the owner): the body is redrawn in its new form at the next update.
 
 **Asteroid Factory.** A launchpad, drawn as a structure that fires each new memecoin toward its planet. Five factories: `pump-fun`, `stonkfun`, `letsbonk-fun`, `raydium-launchlab`, `meteora-dbc`. A memecoin from any other origin has no factory and no flight: it appears at the outer edge of its belt with the same gold arrival ring **(call)**. Factories fire on first launch only; a later migration to another DEX shows on the token card.
+- As built (plan 4): the five factories sit 72° apart from azimuth +6°, at −15°. The page shows an arrival when it was not in the previous arrivals list and that list was seen no more than 180 seconds earlier on the data's clock (after a longer gap nothing is replayed); a launch must also be less than 24 hours old. A launch whose origin is one of the five factories flies (2.5 seconds, easing out, with a dashed gold trace), up to 12 flights per update; the rest, and every launch from another launchpad, land with the gold ring alone. With reduced motion every launch shows its ring without the flight. Each landing also sends a gold ring from its planet's dot on the compass strip.
 
 **Constellation.** A hand-authored shape made of stars, defined in `web/src/content/constellations.json`: id, name, a short story, the member companies, and the shape as ordered 2D points with line segments. Stars outside any constellation form the background field.
 - Launch set: three, evoking the CoinGecko, Superteam and Solana logos. Real logo artwork is not used.
 - Members are the largest stars by market cap **(call)**. If a member becomes a planet, the constellation keeps the point and draws it as a marker.
 - Hovering or selecting a constellation traces its lines through the stars with a brief glow and shows its name and story.
 - Adding a constellation is an edit to that file only.
+- As built (plan 4): not built. Constellations come in a later plan; their "How it works" entries are hidden until then.
 
 ## 6. What is on screen
 
 Layout and styling come from `docs/visual-direction.md`. Behaviour:
 
 **System view (landing).** The sky facing the hottest planet: planets with their moons and belts in a band the user can turn through, stars and constellations above and around, factories below, the arrivals feed, the compass strip, the replay scrubber, search, a Sky/Tables switch, a freshness indicator and the CoinGecko attribution. Nothing has to be clicked to understand it.
+- As built (plan 4): on a window at least 900 px wide with WebGL, the sky is the page: planets in three loose rows with their belts and moons, stars, the factories below, and over the sky the wordmark and freshness label, the arrivals feed, the Sky/Tables switch, the compass strip, "How it works" and the attribution. No constellations, replay scrubber or search yet. Drag turns the sky (sideways) and tilts it (vertically, within ±30°); the arrow keys do the same; clicking the compass strip turns the sky to that direction. The page around the sky is drawn first; the sky joins it when its script has arrived.
 
 **Planet view.** Selecting a planet moves the camera to it and opens a panel: the stock's Solana price, liquidity and 24h volume; cross-chain market cap labelled as such; issuers and Solana tokens with mints; count of paired memecoins by tier; their combined 24h volume; launches in the last 24 hours; its moons by name; a "see all in table" link. More detail appears as the user zooms in. There is no free flight.
+- As built (plan 4): the camera turns so the planet sits 13% of the screen width left of centre and zooms 3.4 times; every other planet lies under a paper-coloured veil at 72%; moons are named and the belt's pieces can be hovered and clicked, opening the token card. Esc steps back one level (an open card first, then the planet); clicking empty sky steps back to the landing zoom, keeping the direction.
 
 **Token card.** Opens from a moon, an asteroid, a piece of dust, an arrivals entry or a table row. Price, liquidity, 24h volume, age, origin launchpad, current DEXes, the stock token it is quoted in. Moons and asteroids also show holders, mint authority, freeze authority and locked liquidity percentage, with the time those were last refreshed. Links to CoinGecko/GeckoTerminal, the DEX and a Solana explorer. No trade button.
 
 **Star card.** Company, issuers, Solana tokens, market data where it exists.
 
 **New arrivals feed.** The latest launches across all planets, newest first, with time, name, planet and factory. Clicking one moves the camera to its planet and opens the token card. Also lists "star became a planet" and "became a moon" events.
+- As built (plan 4): choosing a row while the tables' drawer is open also closes the drawer, as a table row does.
 
 **Tables.** A drawer with four tabs, as in the visual direction (section 7.7). Every column sorts.
 - Planets: name, ticker, type, issuers, heat rank, Solana price, Solana 24h volume, market cap (all chains), paired memecoins, moons, launches in 24h.
@@ -272,6 +340,7 @@ Layout and styling come from `docs/visual-direction.md`. Behaviour:
 - Asteroids: every memecoin that is not a moon, **including dust and faded**, so the full record is here **(call)**. Columns: name, planet, tier, liquidity, 24h volume, age, origin, last active. Filters: planet, tier (default hides faded), origin, age range, minimum liquidity.
 - Stars: name, ticker, type, issuers, Solana price, market cap (all chains).
 - Clicking a row goes to that body in the sky. Tab, sort and filters are part of the URL.
+- As built (plan 4): "Tables" raises the drawer over the lower two-thirds of the sky; a row closes it, turns the sky to that body and selects it. The drawer is in the URL as `view=tables` (the sky is the default and is not written); a link from before the sky opens the sky with its tab remembered.
 
 **Search.** Company name, ticker, memecoin name or mint. Selecting a result goes to the body.
 
@@ -288,6 +357,7 @@ Layout and styling come from `docs/visual-direction.md`. Behaviour:
 **Reconstructed history (fallback, section 11).** For a hand-picked memecoin, its past can be rebuilt from candles so replay can follow it from launch to moon before the recorder existed. Anything rebuilt is labelled "reconstructed" on screen.
 
 **Small screens.** Below about 900 px wide the app opens on the tables, with the sky as a draggable strip above, as the visual direction suggests **(call)**.
+- As built (plan 4): under 900 px wide the page is the tables page of plan 3, unchanged, with no sky and no strip; the sky's scripts are not fetched. The same page, with a notice saying why, is shown when the browser has no WebGL, and after the sky failed (its script did not load, or the browser took its WebGL context away) until a reload. Small-screen mode is left for plan 6.
 
 **Where the visual direction is silent (calls).** It was written before some of this document, so these are placed in its style:
 - Search sits top right.
@@ -315,6 +385,7 @@ Owner requirement: the decisions and constraints behind the app are shown to use
 - What the app does not do: no trading, no wallet, no advice, no affiliation.
 - Live figures that affect what the user sees: recorder start date, time of the last update, and counts by tier.
 - As built (plan 3): the page opens over the app from "How it works" on every view, and at a section from any explanation (`/?how=rule-<id>`). It has a section per rule (statement, reason and the value the recorder runs with, from `meta.json`), what each body is, how heat is worked out, the sources with their endpoints and how often each is read (from `SCHEDULE` in `shared`), token details, known limits, what the app does not do, and the live figures. Only what plan 3 shows is described: belts, factories, constellations and what sizes, positions and colours mean come with the scene in plan 4.
+- As built (plan 4): the page gains "Reading the sky", twelve entries printed from `LEGEND` in `web/src/scene/legend.ts`: planet size, where a planet sits, the gold halo, rings, body colour, where a memecoin sits in the belt, brightness and size in the belt, gold points, moons, stars, factories and launches, and what is not drawn. Every number in them comes from `SCENE` or from the rules, never typed into the text; the body-colour entry says the colour is chosen by hand and means nothing about the data. Entries for constellations and replay stay hidden until those are built.
 
 Scope of transparency: anything that shapes what a user sees or how they should read it. Internal operating metrics (API call counts, quota, the budget cap, infrastructure details) are not shown in the app. CoinGecko is credited as the data source.
 
@@ -323,6 +394,7 @@ Scope of transparency: anything that shapes what a user sees or how they should 
 - Every event carries its reason and the values at the time: "Demoted to asteroid: liquidity under $25,000 on two checks at least 24 hours apart ($23,400, then $21,900)." As built (plan 3b) the bar is $15,000, and there are two more reasons: "Demoted: no trading for 7 days." and, once, "Demoted when the rule changed: 24 hour volume $0 is under $5,000." This is stored in the `events` table when the event happens, not worked out later.
 - A demotion that is pending says so: "Liquidity has been under $25,000 since 3 Dec 09:00 UTC; will be demoted if a fresh reading at least 24 hours after that is still under." As built (plan 3b) the bar is $15,000, and a moon that has not traded for a day says "No trading since <date>; it loses the title after 7 days without trading."
 - Every number shows its source and its age on hover or tap.
+- As built (plan 4): still not on table cells, on the panel's moon list or on feed rows; left for plan 6. The scene's own marks explain themselves on "How it works" (above).
 - A value CoinGecko did not supply is shown as "not available", never as zero or a guess.
 - Reconstructed history, the sample snapshot, "launches only" replay periods and all-chains figures are each labelled where they appear.
 - Each explanation links to its section of the "How it works" page.
@@ -442,6 +514,17 @@ As built (plan 3, release `site-v1`; `web/`): the tables, panels, cards and the 
 - Everything from the published files is rendered as text: no HTML sink anywhere in `web/`, and the build passes the live Content-Security-Policy unchanged (no inline script, style element or style attribute).
 - `npm run dev:web` serves the sample snapshot in `web/sample/` at `/data/v1/`, labelled "Sample data from <date>"; it never reaches a build.
 
+As built (plan 4, release `site-v3`; `web/src/scene/`, `web/src/shell/`): the sky is the page on wide screens, and the plan 3 page above is what narrow screens and browsers without WebGL get.
+- **three.js 0.187.0**, pinned exactly, imported by name from `three` (never from its examples or add-ons), with `@types/three` 0.187.0 for development. Nothing else was added at run time. No lighting, shadows or post-processing: belts, stars, glows and launch flights are instanced points in WebGL; each engraved globe is drawn once to a texture and reused (redrawn finer when focused); the paper is drawn once to a 2D canvas behind, and thin lines, labels and rings are drawn on a 2D canvas in front.
+- **Three scripts.** The entry (the page around the sky and the tables, about 334 kB, 105 kB gzipped) draws at once; the sky's own chunk (about 34 kB) and the renderer with three.js (about 558 kB, 142 kB gzipped) are fetched only when the sky is shown. A browser that cannot draw WebGL, or a window under 900 px, never downloads them. The build passes the live Content-Security-Policy unchanged: no worker, no inline script or style, no `eval`.
+- **When the sky is shown** (`pageMode` in `web/src/state/scene.ts`): the build has the sky switched on (`FEATURES.sky`, which replaced plan 3's `SCENE_BUILT`), the window is at least 900 px wide, the browser can create a WebGL context, and the sky has not failed since the page loaded. Otherwise the plan 3 page is shown, with a notice when there is a reason to give: no WebGL, or the sky's script did not load or its WebGL context was lost, where reloading tries again.
+- **The URL** gains `view`: `view=tables` raises the tables' drawer; the sky is the default and is not written. Selecting a body writes `company` and `coin` as before, one history entry per click, so Back steps back through selections.
+- **Deterministic.** The scene model is built from the published files and the data's own clock; every place, tilt and nudge comes from a hash of an id, never from a random number, so the same data gives the same picture.
+- **All scene sizes** are for the 1600 × 900 reference frame and scale by `min(width / 1600, height / 900)`. Every number that shapes the scene is in `SCENE`, and "How it works" prints them from there.
+- **Untrusted text in the scene** is drawn with canvas `fillText`, cleaned of control, bidi and zero-width characters and cut to 24 characters with an ellipsis.
+- **Reduced motion:** camera moves and panels cut, belt drift, twinkle and pulses stop, planets move to new ranks at once, and a launch shows its ring without the flight.
+- **Measured:** 60 frames a second at 1600 × 900 with 20,000 belt pieces (a stress switch of the development build, absent from the release), on a development laptop, in a desktop browser window and in headless Chrome. The first frame came about 2 seconds after loading under `vite preview` with the sample (2.3 seconds with 20,000 pieces). Both meet the target above.
+
 ### 8.4 Infrastructure
 
 AWS CDK, one stack, parameterised by region and an optional domain.
@@ -558,6 +641,7 @@ File and field names, the SQLite schema beyond the minimum, component structure,
 - The first deploy, following `docs/runbook.md`. None of the infrastructure has been run yet; the runbook lists which steps are unverified until then.
 
 - Review the builder's planet body colours and constellation shapes when they exist.
+  As built (plan 4): the planet body colours were approved by the owner on 5 Dec 2026, with more corrections possible later. Constellation shapes do not exist yet.
 - The historical memecoins to reconstruct, only if the 9 Dec fallback triggers.
 - A domain, whenever convenient.
 - Approve the CoinGecko and Superteam constellation shapes when candidates are shown. The approved Solana shape's coordinates are in `docs/visual-direction.md`, section 5.7.

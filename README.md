@@ -1,6 +1,6 @@
 # SOLarSystem
 
-SOLarSystem records live Solana token market data from the CoinGecko API into a local database and publishes it as public data files that a web app reads. The web app shows the tables, panels, cards and the "How it works" page; the visual "solar system" of tokens, a drawn sky, is the next part to be built and does not exist yet. This repository is a TypeScript monorepo with a recorder (and its publisher), shared types and rules, the web app and infrastructure code.
+SOLarSystem records live Solana token market data from the CoinGecko API into a local database and publishes it as public data files that a web app reads. The web app draws them as a sky, an engraved star atlas you stand inside: every tokenized stock with memecoins paired against it is a planet, with its memecoins as a glowing belt and those with deep liquidity and real trading as moons; every other tokenized stock on Solana is a star; and a new launch flies in gold from its launchpad to its planet. The same data is in sortable tables, in a drawer over the sky, with panels, cards and a "How it works" page that explains every rule and every mark in the sky. This repository is a TypeScript monorepo with a recorder (and its publisher), shared types and rules, the web app and infrastructure code.
 
 Data by CoinGecko API.
 
@@ -41,7 +41,7 @@ It writes `./published/data/v1/` (git ignores it) and waits if the recorder has 
 
 ## Run the web app locally
 
-The web app (`web/`) runs against a sample of the published data, so it needs no API key and no recorder:
+The web app (`web/`) is Vite and React for the page and three.js for the sky; nothing else runs in the browser. It runs against a sample of the published data, so it needs no API key and no recorder:
 
 ```
 nvm use
@@ -49,7 +49,7 @@ npm ci
 npm run dev:web
 ```
 
-Vite prints a local address (`Local: http://localhost:<port>/`); open it in a browser. The sample is a real, dated snapshot of the published files, kept gzipped in `web/sample/` (see its README). It is not live: the label beside the name says "Sample data from <date>" instead of "LIVE". Stop the server with Ctrl-C.
+Vite prints a local address (`Local: http://localhost:<port>/`); open it in a browser. On a window at least 900 px wide with WebGL, the page is the sky: drag or use the arrow keys to turn it, click a planet to open its panel, and click "Tables" for the tables. On a narrower window, or without WebGL, the page shows the tables only. The sample is a real, dated snapshot of the published files, kept gzipped in `web/sample/` (see its README). It is not live: the label beside the name says "Sample data from <date>" instead of "LIVE". Stop the server with Ctrl-C.
 
 ## Tests
 
@@ -66,6 +66,6 @@ Run `npm run build` before `npm test`: some web tests read the built site in `we
 
 The recorder runs on a small AWS server described in `infra/`. Every step, from the first deploy to updates, backups and tear-down, is in the [runbook](docs/runbook.md).
 
-A public CloudFront address serves the live data files the publisher writes (under `/data/v1/`, starting with `meta.json`) and the web app, built from `web/` and uploaded by hand (runbook section 15). The web app replaced the one-page placeholder of earlier releases.
+A public CloudFront address serves the live data files the publisher writes (under `/data/v1/`, starting with `meta.json`) and the web app, built from `web/` and uploaded by hand (runbook sections 15 to 17; the sky arrived with `site-v3`, section 17). The web app replaced the one-page placeholder of earlier releases.
 
 SOLarSystem is a hackathon entry. It is not affiliated with or endorsed by CoinGecko, Superteam, Solana, or any issuer or launchpad. Nothing in it is financial advice.
