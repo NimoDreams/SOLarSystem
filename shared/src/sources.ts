@@ -74,4 +74,12 @@ export const SOURCES: readonly Source[] = [
       'Holder count, the share held by the largest holders, and whether mint and freeze authority are still set. Locked liquidity comes from /onchain/networks/solana/pools/multi/{addresses}. Moons refresh first, then asteroids in turn.',
     every: ['tokenDetailsRunSec', 'moonDetailsSec', 'asteroidDetailsSec'],
   },
+  {
+    id: 'wide-active',
+    job: 'wideActive',
+    endpoint: '/onchain/networks/solana/tokens/{mint}/pools',
+    supplies:
+      `The traded pools of the stock tokens the main listing does not return, paired either way round, read volume-first until the pools stop trading: their liquidity, volume over ${ROLLING_WINDOW}, price and creation time.`,
+    every: ['wideActiveSec'],
+  },
 ];

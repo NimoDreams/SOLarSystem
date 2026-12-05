@@ -1119,3 +1119,133 @@ describe('a moon that stops being read is still judged for silence', () => {
     expect(events(db).some((e) => e.kind === 'demoted')).toBe(false);
   });
 });
+
+describe('the wider collection: each listing zeroes only its own pools', () => {
+  const wide = (db: Db, rows: PoolRow[], now: number, start = now) =>
+    ingestPools(db, rows, { now, sweep: 'wide', sweepStartedAt: start, source: 'wide' });
+  const source = (db: Db, address: string) =>
+    (db.prepare('select source from pools where address = ?').get(address) as { source: string | null }).source;
+  const vol = (db: Db, address: string) =>
+    (db.prepare('select volume_24h_usd v from pools where address = ?').get(address) as { v: number }).v;
+
+  it('a pool first stored by the wider pass is marked wide; one the main listing stored first keeps its mark', () => {
+    const db = openDb(':memory:');
+    wide(db, [pool({ address: 'PW' })], T);
+    ingestPools(db, [pool({ address: 'PM', baseMint: 'M2' })], { now: T, sweep: 'partial' });
+    expect(source(db, 'PW')).toBe('wide');
+    expect(source(db, 'PM')).toBeNull();
+    ingestPools(db, [pool({ address: 'PW' })], { now: T + 10, sweep: 'active', sweepStartedAt: T + 10 });
+    wide(db, [pool({ address: 'PM', baseMint: 'M2' })], T + 20);
+    expect(source(db, 'PW')).toBe('wide');
+    expect(source(db, 'PM')).toBeNull();
+  });
+
+  it('requires sweepStartedAt for a wider ingest', () => {
+    const db = openDb(':memory:');
+    expect(() => ingestPools(db, [pool()], { now: T, sweep: 'wide', source: 'wide' })).toThrow(/sweepStartedAt/);
+  });
+
+  it('a complete main sweep never zeroes a wide pool', () => {
+    const db = openDb(':memory:');
+    wide(db, [pool({ address: 'PW', volume24hUsd: 400 })], T - 1000);
+    ingestPools(db, [pool({ address: 'PM', baseMint: 'M2', volume24hUsd: 400 })], { now: T - 1000, sweep: 'partial' });
+    finishSweep(db, { now: T + 10, sweep: 'active', seen: new Set(), sweepStartedAt: T + 5, complete: true, zeroOlderThan: T });
+    expect(vol(db, 'PM')).toBe(0);
+    expect(vol(db, 'PW')).toBe(400);
+  });
+
+  it('a wider pass zeroes a missed wide pool of a token read to its end, not refreshed since that token\'s previous end; never a main pool', () => {
+    const db = openDb(':memory:');
+    wide(db, [pool({ address: 'PW', volume24hUsd: 400 })], T - 1000);
+    wide(db, [pool({ address: 'PK', baseMint: 'M3', volume24hUsd: 400 })], T + 1);
+    ingestPools(db, [pool({ address: 'PM', baseMint: 'M2', volume24hUsd: 400 })], { now: T - 1000, sweep: 'partial' });
+    // Q1 read to its end, with no previous end recorded: nothing is zeroed yet
+    finishSweep(db, { now: T + 10, sweep: 'wide', seen: new Set(), sweepStartedAt: T, complete: true, wide: { cutoffByMint: new Map(), targets: new Set(['Q1']), gone: new Set() } });
+    expect([vol(db, 'PW'), vol(db, 'PK'), vol(db, 'PM')]).toEqual([400, 400, 400]);
+    // Q1's previous end began at T: PW was not refreshed since, PK was, PM is the main listing's
+    finishSweep(db, { now: T + 20, sweep: 'wide', seen: new Set(), sweepStartedAt: T + 15, complete: true, wide: { cutoffByMint: new Map([['Q1', T]]), targets: new Set(['Q1']), gone: new Set() } });
+    expect([vol(db, 'PW'), vol(db, 'PK'), vol(db, 'PM')]).toEqual([0, 400, 400]);
+  });
+
+  it('a wide pool of a target that was not read to its end (capped or failed) is not zeroed', () => {
+    const db = openDb(':memory:');
+    wide(db, [pool({ address: 'PW', volume24hUsd: 400 })], T - 1000);
+    finishSweep(db, { now: T + 20, sweep: 'wide', seen: new Set(), sweepStartedAt: T + 15, complete: false, wide: { cutoffByMint: new Map([['Q9', T]]), targets: new Set(['Q1', 'Q9']), untargetedOlderThan: T, gone: new Set() } });
+    expect(vol(db, 'PW')).toBe(400);
+  });
+
+  it('a wide pool of a token that is no longer a target is zeroed when not refreshed since the previous pass began', () => {
+    const db = openDb(':memory:');
+    wide(db, [pool({ address: 'PW', volume24hUsd: 400 })], T - 1000);
+    wide(db, [pool({ address: 'PK', baseMint: 'M3', volume24hUsd: 400 })], T + 1);
+    const w = (untargetedOlderThan?: number) => ({ cutoffByMint: new Map<string, number>(), targets: new Set(['Q7']), gone: new Set<string>(), ...(untargetedOlderThan !== undefined ? { untargetedOlderThan } : {}) });
+    finishSweep(db, { now: T + 20, sweep: 'wide', seen: new Set(), sweepStartedAt: T + 15, complete: true, wide: w() });
+    expect([vol(db, 'PW'), vol(db, 'PK')]).toEqual([400, 400]);
+    finishSweep(db, { now: T + 30, sweep: 'wide', seen: new Set(), sweepStartedAt: T + 25, complete: true, wide: w(T) });
+    expect([vol(db, 'PW'), vol(db, 'PK')]).toEqual([0, 400]);
+  });
+
+  it('a wide pool the direct refresh asked for and did not get back is zeroed; a main pool never is', () => {
+    const db = openDb(':memory:');
+    wide(db, [pool({ address: 'PW', volume24hUsd: 400 })], T);
+    ingestPools(db, [pool({ address: 'PM', baseMint: 'M2', volume24hUsd: 400 })], { now: T, sweep: 'partial' });
+    finishSweep(db, { now: T + 20, sweep: 'wide', seen: new Set(), sweepStartedAt: T + 15, complete: false, wide: { cutoffByMint: new Map(), targets: new Set(['Q1']), gone: new Set(['PW', 'PM']) } });
+    expect([vol(db, 'PW'), vol(db, 'PM')]).toEqual([0, 400]);
+  });
+
+  it('a memecoin with a main pool and a wide pool against the same company sums both volumes and takes the deeper liquidity', () => {
+    const db = openDb(':memory:');
+    const tok = db.prepare('insert into company_tokens (mint, company_id, symbol, issuer_name) values (?, ?, ?, ?)');
+    tok.run('NVDAx', 'nvidia', 'NVDAx', 'xStocks');
+    tok.run('NVDAbp', 'nvidia', 'nvda', 'Backpack Securities');
+    ingestPools(db, [pool({ address: 'PM', quoteMint: 'NVDAx', liquidityUsd: 3000, volume24hUsd: 50 })], { now: T, sweep: 'partial' });
+    wide(db, [pool({ address: 'PW', quoteMint: 'NVDAbp', liquidityUsd: 9000, volume24hUsd: 70 })], T + 10);
+    expect(db.prepare('select company_id, liquidity_usd, volume_24h_usd from memecoins').all()).toEqual([
+      { company_id: 'nvidia', liquidity_usd: 9000, volume_24h_usd: 120 },
+    ]);
+  });
+
+  it('a wider reading can confirm a pending demotion; a partial call cannot', () => {
+    const moon = (db: Db) => ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: T, sweep: 'partial' });
+    const a = openDb(':memory:');
+    moon(a);
+    wide(a, [pool({ liquidityUsd: 12000 })], T + 100);
+    expect(memecoin(a, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1, last_check_sweep: T + 100 });
+    wide(a, [pool({ liquidityUsd: 12000 })], T + 100 + 1200);
+    expect(memecoin(a, 'M1').tier).toBe('asteroid');
+    expect(events(a).filter((e) => e.kind === 'demoted')).toHaveLength(1);
+
+    const b = openDb(':memory:');
+    moon(b);
+    wide(b, [pool({ liquidityUsd: 12000 })], T + 100);
+    ingestPools(b, [pool({ liquidityUsd: 12000 })], { now: T + 100 + 1200, sweep: 'partial' });
+    expect(memecoin(b, 'M1')).toMatchObject({ tier: 'moon', low_liquidity_streak: 1 });
+  });
+
+  it('a moon found only by the wider collection loses the title 7 days after its pool drops out of the listing', () => {
+    const SILENT = RULES.moonSilentDays.value;
+    const db = openDb(':memory:');
+    const PASS = 7200;
+    const S1 = T;
+    wide(db, [pool({ address: 'PW', liquidityUsd: 52000, volume24hUsd: 6000 })], S1 + 5, S1);
+    finishSweep(db, { now: S1 + 10, sweep: 'wide', seen: new Set(['PW']), sweepStartedAt: S1, complete: true });
+    expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', last_active_at: S1 + 5 });
+    // the pool stops trading and falls out of the listing: two complete passes miss it
+    // Q1 is read to its end in every pass; the cut-off is the start of its previous end
+    const ended = (prev: number) => ({ cutoffByMint: new Map([['Q1', prev]]), targets: new Set(['Q1']), gone: new Set<string>() });
+    const S2 = S1 + PASS;
+    finishSweep(db, { now: S2 + 10, sweep: 'wide', seen: new Set(), sweepStartedAt: S2, complete: true, wide: ended(S1) });
+    expect(vol(db, 'PW')).toBe(6000);
+    const S3 = S2 + PASS;
+    finishSweep(db, { now: S3 + 10, sweep: 'wide', seen: new Set(), sweepStartedAt: S3, complete: true, wide: ended(S2) });
+    expect(vol(db, 'PW')).toBe(0);
+    expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', last_active_at: S1 + 5 });
+    // a quiet week later, the next pass demotes it for silence
+    const later = S1 + 5 + (SILENT + 1) * DAY;
+    finishSweep(db, { now: later, sweep: 'wide', seen: new Set(), sweepStartedAt: later - 10, complete: true, wide: ended(S3) });
+    expect(memecoin(db, 'M1').tier).not.toBe('moon');
+    const e = events(db).filter((x) => x.kind === 'demoted');
+    expect(e).toHaveLength(1);
+    expect(e[0]).toMatchObject({ rule_id: 'moonSilentDays', at: later });
+  });
+});

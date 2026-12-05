@@ -1,6 +1,6 @@
 // Captures real CoinGecko responses as test fixtures, only the ones named on the command line.
-// Usage: tsx scripts/capture-fixtures.ts <name>...   (names: megafilter, rwas, tokens-multi, token-info, pools-multi)
-// Each name costs a few read-only GET calls: megafilter 2, rwas 3, tokens-multi 1, token-info 1, pools-multi 1.
+// Usage: tsx scripts/capture-fixtures.ts <name>...   (names: megafilter, rwas, tokens-multi, token-info, pools-multi, token-pools)
+// Each name costs a few read-only GET calls: megafilter 2, rwas 3, tokens-multi 1, token-info 1, pools-multi 1, token-pools 1 or 2.
 // The key comes only from loadApiKey(); this script prints file names and sizes, nothing else.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -10,7 +10,7 @@ import { createCgClient, type CgClient } from '../src/cg.js';
 import { loadApiKey } from '../src/env.js';
 import { createGovernor } from '../src/governor.js';
 
-const FIXTURES = ['megafilter', 'rwas', 'tokens-multi', 'token-info', 'pools-multi'] as const;
+const FIXTURES = ['megafilter', 'rwas', 'tokens-multi', 'token-info', 'pools-multi', 'token-pools'] as const;
 type Fixture = (typeof FIXTURES)[number];
 const wanted = process.argv.slice(2);
 if (wanted.length === 0 || !wanted.every((w): w is Fixture => (FIXTURES as readonly string[]).includes(w))) {
@@ -109,10 +109,53 @@ async function capturePoolsMulti(): Promise<void> {
   save('pools-multi.json', await cg.get(`/onchain/networks/solana/pools/multi/${addresses.join(',')}`));
 }
 
+/**
+ * Backpack Securities' Take-Two and SanDisk tokens, from the published sample (web/sample/data/v1/system.json.gz):
+ * stock tokens the main listing does not return, pooled with the stock as the first token.
+ */
+const BACKPACK_TTWO = 'TTWofwAge91oFhZs7kpQdyrVRkmevgM88xijGvQFbKo';
+const BACKPACK_SNDK = 'SNDKbwMUQvZhnLnxLduradgLHG5KrPuKwpnrkkGRhfH';
+const TOKEN_POOLS_ROWS = 20;
+
+interface TokenPoolsBody {
+  data?: Array<{ relationships?: { base_token?: { data?: { id?: string } } } }>;
+  included?: unknown[];
+}
+/** Keeps the first rows and drops every image or other address from the included tokens. */
+function trimTokenPools(json: unknown): TokenPoolsBody {
+  const body = json as TokenPoolsBody;
+  const data = Array.isArray(body.data) ? body.data.slice(0, TOKEN_POOLS_ROWS) : [];
+  const included = Array.isArray(body.included) ? body.included.map(stripUrls) : [];
+  return { ...body, data, included };
+}
+function stripUrls(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(stripUrls);
+  if (v === null || typeof v !== 'object') return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(v)) if (!k.endsWith('_url')) out[k] = stripUrls(val);
+  return out;
+}
+const tokenPoolsPage = async (mint: string): Promise<TokenPoolsBody> =>
+  trimTokenPools(
+    await cg.get(`/onchain/networks/solana/tokens/${mint}/pools`, { include: 'base_token,quote_token,dex', sort: 'h24_volume_usd_desc', page: 1 }),
+  );
+const hasStockFirst = (body: TokenPoolsBody, mint: string): boolean =>
+  (body.data ?? []).some((d) => d.relationships?.base_token?.data?.id === `solana_${mint}`);
+
+/** Page 1 of Take-Two's pools; SanDisk's instead (one more call) when no Take-Two pool has the stock first. */
+async function captureTokenPools(): Promise<void> {
+  const ttwo = await tokenPoolsPage(BACKPACK_TTWO);
+  if (hasStockFirst(ttwo, BACKPACK_TTWO)) return save('token-pools.json', ttwo);
+  const sndk = await tokenPoolsPage(BACKPACK_SNDK);
+  if (!hasStockFirst(sndk, BACKPACK_SNDK)) throw new Error('neither page has a pool with the stock first');
+  save('token-pools.json', sndk);
+}
+
 for (const name of wanted as Fixture[]) {
   if (name === 'megafilter') await captureMegafilter();
   else if (name === 'rwas') await captureRwas();
   else if (name === 'tokens-multi') await captureTokensMulti();
   else if (name === 'token-info') await captureTokenInfo();
+  else if (name === 'token-pools') await captureTokenPools();
   else await capturePoolsMulti();
 }

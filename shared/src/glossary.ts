@@ -115,6 +115,12 @@ export const LIMITS: ReadonlyArray<{ id: string; text: (rules: Rules) => string;
     text: () =>
       'A token that is itself a listed tokenized asset, or one of the currencies stocks are quoted in, is not counted as a memecoin, even when it is pooled against a company\'s token.',
   },
+  {
+    id: 'wide-collection',
+    shownIn: 'tables',
+    text: () =>
+      "For stocks whose tokens CoinGecko's main pool listing does not cover, only memecoins that trade are collected: their dust is incomplete, and a new memecoin appears only once it trades.",
+  },
   { id: 'pool-listing', shownIn: 'tables', text: () => "CoinGecko's pool listing may omit pools, so a memecoin can have more liquidity or volume than shown." },
   {
     id: 'zero-values',

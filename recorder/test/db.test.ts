@@ -99,11 +99,50 @@ describe('the 24h change columns', () => {
 
   it('puts the change columns in a new database, after every existing column', () => {
     const db = openDb(':memory:');
-    expect(columns(db, 'pools').at(-1)).toBe('price_change_24h_pct');
+    expect(columns(db, 'pools').at(-2)).toBe('price_change_24h_pct');
     expect(columns(db, 'memecoins').at(-1)).toBe('price_change_24h_pct');
   });
 
   it('leaves schema_version at 2', () => {
     expect(version(openDb(':memory:'))).toBe('2');
+  });
+});
+
+describe('the pool source column', () => {
+  const columns = (db: Database.Database, table: string) =>
+    (db.prepare('SELECT name FROM pragma_table_info(?)').all(table) as Array<{ name: string }>).map((c) => c.name);
+
+  it('adds pools.source to a database made before it, keeping its rows', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'db-'));
+    const file = join(dir, 'r.db');
+    try {
+      const raw = new Database(file);
+      // the recorder-v5 pools table, as it was before the source column
+      raw.exec(`
+        CREATE TABLE pools (
+          address TEXT PRIMARY KEY, base_mint TEXT NOT NULL, quote_mint TEXT NOT NULL, dex TEXT,
+          created_at INTEGER, first_seen_at INTEGER NOT NULL,
+          liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL, updated_at INTEGER NOT NULL,
+          liquidity_read_at INTEGER, price_change_24h_pct REAL
+        );
+      `);
+      raw.prepare("INSERT INTO pools (address, base_mint, quote_mint, first_seen_at, updated_at, volume_24h_usd) VALUES ('P','M','Q',1,2,40)").run();
+      raw.close();
+      const db = openDb(file);
+      expect(columns(db, 'pools').at(-1)).toBe('source');
+      expect(db.prepare('SELECT address, volume_24h_usd v, source FROM pools').all()).toEqual([{ address: 'P', v: 40, source: null }]);
+      expect(version(db)).toBe('2');
+      db.close();
+      // opening it again changes nothing
+      const again = openDb(file);
+      expect(columns(again, 'pools').filter((c) => c === 'source')).toHaveLength(1);
+      again.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('puts the source column last in a new database', () => {
+    expect(columns(openDb(':memory:'), 'pools').at(-1)).toBe('source');
   });
 });

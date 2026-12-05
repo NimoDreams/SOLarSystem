@@ -1,6 +1,6 @@
 import type { Db } from './db.js';
 
-export type JobName = 'newLaunches' | 'mostActive' | 'activeSweep' | 'fullSweep' | 'stockMarkets' | 'companyList' | 'stockTokensPlanets' | 'stockTokensStars' | 'tokenDetails';
+export type JobName = 'newLaunches' | 'mostActive' | 'activeSweep' | 'fullSweep' | 'stockMarkets' | 'companyList' | 'stockTokensPlanets' | 'stockTokensStars' | 'tokenDetails' | 'wideActive';
 
 export interface Governor {
   record(n?: number): void;
@@ -14,6 +14,7 @@ const THRESHOLDS: Record<JobName, number> = {
   tokenDetails: 0.65,
   stockTokensPlanets: 0.7,
   companyList: 0.75,
+  wideActive: 0.8,
   fullSweep: 0.85,
   stockMarkets: 0.9,
   activeSweep: 0.95,
