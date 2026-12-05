@@ -1343,7 +1343,7 @@ This is the section 8 rollback. The recorder and publisher run `recorder-v4` aga
 
 ### 15.4 Build the site on the Mac
 
-The web app is a set of plain files (two pages, a stylesheet for the "not found" page and a folder of scripts, styles and fonts). You build them on the Mac from the release tag and upload them in 15.5. Nothing on the server changes, and no `cdk deploy` is needed. The server stays on `recorder-v5` (or whatever 15.2 left it on); a site-only release never needs a server update.
+The web app is a set of plain files (two pages, a stylesheet for the "not found" page and a folder of scripts, styles and fonts). You build them on the Mac from the release tag and upload them in 15.5. Nothing on the server changes, and no `cdk deploy` is needed. The server stays on `recorder-v5` (or whatever 15.2 left it on). A site release needs no server update, as long as the site release can read the server release that is running (the table in 15.7).
 
 **On the Mac**, in the repository folder (if you are in `infra/`, type `cd ..`):
 
@@ -1370,7 +1370,7 @@ Then check what was built:
 ls web/dist web/dist/assets
 ```
 
-Expect, under `web/dist`, exactly four names: `404.css`, `404.html`, `assets` and `index.html`. Under `web/dist/assets`, 14 files whose names end in a short code of letters and digits before the extension (like `index-AbC123xY.js`): one ending in `.js`, one ending in `.css` and twelve fonts ending in `.woff2`. About 540 KB in all. If `web/dist` is missing or holds anything else, do not upload: tell the agents what `ls` printed.
+Expect, under `web/dist`, exactly four names: `404.css`, `404.html`, `assets` and `index.html`. Under `web/dist/assets`, 14 files whose names end in a short code of letters and digits before the extension (like `index-AbC123xY.js`): one ending in `.js`, one ending in `.css` and twelve fonts ending in `.woff2`. About 540 KB in all for `site-v1`; the size differs a little between releases. If `web/dist` is missing or holds anything else, do not upload: tell the agents what `ls` printed.
 
 Stay on this tag until 15.5 is done.
 
@@ -1507,12 +1507,19 @@ If not:
 
 ### 15.7 Going back
 
-The site and the server are released separately. Going back on one never needs the other.
+The site and the server are released separately, and a site release can be rolled back on its own. But not every site release reads every server release correctly:
 
-- **To an earlier site release** (when the agents give you a later one, say `site-v2`, and it misbehaves): check out the earlier site tag (`git checkout site-v1`), build as in 15.4 and upload as in 15.5. The upload puts the earlier pages back; the earlier asset files are still in the bucket (15.5 never deletes them), and upload 1 puts back any that are missing.
+| Site release | Server releases it reads correctly |
+|---|---|
+| `site-v1` | `recorder-v5` only. On `recorder-v6` it misstates the moon rule and words the new demotions as low-liquidity ones (16.6). |
+| `site-v2` | `recorder-v5` and `recorder-v6` |
+
+So before going back to a site release, check in the table that it reads the server release that is running (`readlink /opt/solarsystem/current` on the server shows it). If it does not, roll the server back first. From `recorder-v6` on, going back to `site-v1` therefore means rolling the server back to `recorder-v5` first (16.6).
+
+- **To an earlier site release:** check out the earlier site tag (for example `git checkout site-v1`), build as in 15.4 and upload as in 15.5. The upload puts the earlier pages back; the earlier asset files are still in the bucket (15.5 never deletes them), and upload 1 puts back any that are missing.
 - **To the placeholder page:** check out `recorder-v4` (the placeholder lives there, in `infra/site`; `git checkout recorder-v4`) and do section 9.4. Its dry run then also lists `delete` lines for `404.css` and for every file under `/site/assets/` (the web app's files), because `infra/site` has none of them; all of them must be under `/site/`. That is expected. Afterwards go back to the main branch: `git checkout main`.
 
-The server needs nothing in either case.
+Going back on the site never changes the server, and going back on the server never changes the site.
 
 ## 16. Moon rule and wider collection (releases recorder-v6 and site-v2)
 
@@ -1537,7 +1544,7 @@ Do 15.4 and then 15.5 exactly, with `site-v2` in place of `site-v1` everywhere (
 
 What differs from the first upload described there:
 
-- `ls web/dist web/dist/assets`: the same four names, and again 14 files under `assets` (one `.js`, one `.css`, twelve fonts), about 570 KB in all. The `.js` and `.css` names differ from `site-v1`'s.
+- `ls web/dist web/dist/assets`: the same four names, and again 14 files under `assets` (one `.js`, one `.css`, twelve fonts), about 570 KB in all for `site-v2`. The `.js` and `.css` names differ from `site-v1`'s.
 - **Upload 1 (the assets):** lines starting `(dryrun) upload: web/dist/assets/`, among them the new `.js` and the new `.css`. The fonts may be listed too (their names are unchanged; `aws s3 sync` sends them again because the build is newer). No `delete` line.
 - **Upload 2 (the pages):** no `delete` lines at all (the placeholder's two files went with `site-v1`). Uploads for the pages, usually all three (`index.html`, `404.html`, `404.css`). If `index.html` is not among them, use the check under "If the dry run lists fewer uploads than you expect" in 15.5 before going on. If there is any `delete` line, do not run the upload: stop and ask the agents.
 
@@ -1556,7 +1563,7 @@ The address is in the address bar; keep it out of screenshots you share. Expect 
 1. Click "How it works" at the bottom right. It has **twelve** rules: there is no "The moon volume bar" and no "The silence limit". "Where the data comes from" has no row for `/onchain/networks/solana/tokens/{mint}/pools` yet.
 2. Open the Moons tab, click a row, then the `moon` badge on its card. A sentence opens beside the badge, fully on screen, stating the old rule: `Moon since <date>: it had at least $50,000 of liquidity. Now: liquidity <amount>, 24 hour volume <amount>.`
 
-If the page is blank, still shows the old look, or something else is wrong: as under "If not" in 15.6, and do not go on to 16.4 until it is right.
+Both sites look alike, so tell the new one from the old by the moon badge's sentence: the new site's begins `Moon since`, the old site's begins `Moon: liquidity`. Or compare script names: `grep -o 'assets/[^"]*\.js' web/dist/index.html` (with `site-v2` still built) and 15.6 check 2 (`curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'`) must print the same path. If the old site is still served after a minute and a reload, do 16.2 again. If the page is blank or something else is wrong: as under "If not" in 15.6. Do not go on to 16.4 until it is right.
 
 ### 16.4 Update the server
 
@@ -1580,7 +1587,7 @@ roll back with: sudo solarsystem-update --rollback <old-release-name>
 
 `<old-release-name>` starts with `recorder-v5-`. **Copy the `roll back with` line into your notes.** If the command ends with `solarsystem-update:` and a message, see the table in section 8; nothing was switched unless you saw `active release`.
 
-**The status.** Wait 20 minutes after the update has finished, then:
+**The status.** About 20 minutes after the update has finished, run:
 
 ```
 sudo solarsystem-status
@@ -1592,7 +1599,7 @@ Expect the first line `Publisher: active`. Further down are now **ten** lines st
 Last success wideActive:      2026-12-05T09:14:03.000Z
 ```
 
-It must show a time (any time after the update) instead of `never`: the first pass starts within about 10 to 20 minutes of the update, because the jobs that are due when the recorder starts run first, in order, and a full sweep alone can take about six minutes. Right below the ten comes:
+It shows a time (the start of the first pass, any time after the update) once the first pass has **ended**. The first pass starts within about 10 to 20 minutes of the update, because the jobs that are due when the recorder starts run first, in order, and a full sweep alone can take about six minutes; the pass itself takes a few minutes more. If it still says `never` at 20 minutes, run `sudo solarsystem-status` again at 30 minutes. Right below the ten comes:
 
 ```
 Incomplete sweeps in a row:   activeSweep 0, fullSweep 0, wideActive 0
@@ -1600,11 +1607,11 @@ Incomplete sweeps in a row:   activeSweep 0, fullSweep 0, wideActive 0
 
 The `wideActive` number may already be `1` or more. That is normal: a busy stock token can have more traded pools than one pass reads, and then that pass counts as incomplete (section 12). It needs no action.
 
-If `Last success wideActive` still says `never`:
+If `Last success wideActive` still says `never` at 30 minutes:
 
 - with `(1 failure, next retry <time>)` after it: a token could not be read in the first pass, so the job is retried after 5 minutes. Check again after that time. One failure that goes away at the next check is fine.
 - If you updated late in a busy UTC day, the new job may wait for the next UTC day's call budget (the log says `job wideActive skipped: daily budget`); `never` then clears after 00:00 UTC.
-- Otherwise, after 30 minutes, run the log command below and tell the agents what it says, replacing any ids, names or addresses with placeholders.
+- Otherwise, run the log command below and tell the agents what it says, replacing any ids, names or addresses with placeholders.
 
 **The log.** Then:
 
@@ -1666,4 +1673,4 @@ Tell the agents what went wrong. To go forward again later, run `sudo solarsyste
 
 **The site.** Only if `site-v2` itself misbehaves: first make sure the server is back on `recorder-v5` (above), then upload `site-v1` again as 15.7 describes (check out `site-v1`, build as in 15.4, upload as in 15.5).
 
-**If `site-v1` is ever up while the server runs `recorder-v6`,** the page states the moon rule without its volume half ("at least $25,000 of liquidity" alone), and words the demotions from the rule change and after 7 days without trading as low-liquidity demotions in the "New arrivals" column. That is the old site's wording, not a fault in the data. The fix is to upload `site-v2` again (16.2).
+**If `site-v1` is ever up while the server runs `recorder-v6`,** its moon badges and "How it works" state the moon rule as liquidity of at least $25,000 with no volume requirement, and it words the demotions from the rule change and after 7 days without trading as low-liquidity demotions in the "New arrivals" column. That is the old site's wording, not a fault in the data. The fix is to upload `site-v2` again (16.2).
