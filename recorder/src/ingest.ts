@@ -1,4 +1,4 @@
-import { RULES, decideTier, type Tier } from '@solarsystem/shared';
+import { RULES, decideTier, isBaseCurrency, type Tier } from '@solarsystem/shared';
 import type { Db } from './db.js';
 import type { PoolRow } from './megafilter.js';
 import { relinkPending } from './relink.js';
@@ -99,6 +99,7 @@ function prepareAll(db: Db) {
     ),
     zeroVolume: db.prepare('UPDATE pools SET volume_24h_usd = 0, updated_at = ? WHERE address = ?'),
     idleDust: db.prepare("SELECT mint, company_id FROM memecoins WHERE tier = 'dust' AND last_active_at < ?"),
+    idleMoons: db.prepare("SELECT mint, company_id FROM memecoins WHERE tier = 'moon' AND last_active_at < ?"),
   };
 }
 type Stmts = ReturnType<typeof prepareAll>;
@@ -108,6 +109,14 @@ function stmts(db: Db): Stmts {
   let s = cache.get(db);
   if (!s) cache.set(db, (s = prepareAll(db)));
   return s;
+}
+
+/**
+ * Whether a token may be stored as a memecoin: not a currency stocks are quoted in, and not a listed stock token.
+ * A stock token stored as a memecoin before the company list knew it stays in the database; the publisher leaves it out.
+ */
+export function canBeMemecoin(db: Db, mint: string): boolean {
+  return !isBaseCurrency(mint) && !stmts(db).companyOf.get(mint);
 }
 
 function companyIdFor(s: Stmts, row: PoolRow): string {
@@ -266,6 +275,8 @@ export function ingestPools(
     const groups = new Map<string, Group>();
     for (const r of relinkPending(db)) groups.set(groupKey(r.companyId, r.mint), { ...r, hints: [], counted: false });
     for (const row of rows) {
+      // a pool whose token cannot be a memecoin leaves no trace: no pool, no stand-in company, no memecoin
+      if (!canBeMemecoin(db, row.baseMint)) continue;
       const companyId = companyIdFor(s, row);
       // only a row that carries a liquidity value is a reading of it
       const readAt = row.liquidityUsd !== null ? o.now : null;
@@ -329,6 +340,9 @@ export function finishSweep(
     }
     const cutoff = o.now - RULES.fadeAfterDays.value * DAY;
     for (const d of s.idleDust.all(cutoff) as Array<{ mint: string; company_id: string }>) add(d.mint, d.company_id);
+    // a moon whose pools are no longer read is never refreshed by a row, so silence must be judged here
+    const silentSince = o.now - RULES.moonSilentDays.value * DAY;
+    for (const m of s.idleMoons.all(silentSince) as Array<{ mint: string; company_id: string }>) add(m.mint, m.company_id);
 
     for (const t of touched.values()) out.events += recompute(s, t.mint, t.companyId, o.now, t.counted ? sweepId : null, []).events;
     return out;

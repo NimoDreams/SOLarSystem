@@ -2,7 +2,7 @@ import { AbortedError } from './aborted.js';
 import type { CgClient } from './cg.js';
 import type { Db } from './db.js';
 import type { JobName } from './governor.js';
-import { finishSweep, ingestPools } from './ingest.js';
+import { canBeMemecoin, finishSweep, ingestPools } from './ingest.js';
 import { getMeta, setMeta } from './meta.js';
 import { fetchPage, fetchPageDetailed, type Sort } from './megafilter.js';
 import { refreshCompanies, refreshMarkets } from './rwa.js';
@@ -66,11 +66,16 @@ export function buildJobs(
   const lastLoggedInterval = new Map<string, number>();
   const knownPool = db.prepare('SELECT 1 FROM pools WHERE address = ?');
 
-  /** Pages 1..lastPage; with onlyWhileAllNew, continues only past a page made entirely of unknown pools. */
+  /**
+   * Pages 1..lastPage; with onlyWhileAllNew, continues only past a page whose rows are all unknown pools. A row
+   * that cannot be a memecoin is never stored, so it is neither new nor known: it is left out of the judgement,
+   * and a page made only of such rows is not "all new".
+   */
   async function partial(now: number, sort: Sort, lastPage: number, onlyWhileAllNew: boolean): Promise<void> {
     for (let page = 1; page <= lastPage; page++) {
       const rows = await fetchPage(cg, sort, page);
-      const allNew = rows.length > 0 && rows.every((r) => !knownPool.get(r.address));
+      const kept = rows.filter((r) => canBeMemecoin(db, r.baseMint));
+      const allNew = kept.length > 0 && kept.every((r) => !knownPool.get(r.address));
       ingestPools(db, rows, { now, sweep: 'partial' });
       if (rows.length === 0 || (onlyWhileAllNew && !allNew)) return;
     }

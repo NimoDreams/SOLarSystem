@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ARRIVALS_LIMIT, RULES } from '@solarsystem/shared';
+import { ARRIVALS_LIMIT, BASE_CURRENCIES, RULES } from '@solarsystem/shared';
 import { openDb, openDbReadOnly, type Db } from '../src/db.js';
 import { ingestPools } from '../src/ingest.js';
 import { setMeta } from '../src/meta.js';
@@ -347,11 +347,15 @@ describe('a recorder-v4 database', () => {
     raw.prepare("INSERT INTO company_tokens (mint, company_id, token_id, symbol, issuer_id, issuer_name) VALUES ('Q1', 'tesla', 't', 'TSLAx', 'xs', 'xStocks')").run();
     raw.prepare("INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, updated_at) VALUES ('P1', 'M1', 'Q1', 'orca', ?, ?, 5000, ?)").run(T - 100, T - 100, T);
     raw.prepare("INSERT INTO memecoins (mint, company_id, name, symbol, tier, tier_since) VALUES ('M1', 'tesla', 'Meme', 'MEME', 'dust', ?)").run(T);
+    // a stock token stored as a memecoin by that release is left out
+    raw.prepare("INSERT INTO company_tokens (mint, company_id, token_id, symbol) VALUES ('Q3', 'nvidia', 't3', 'NVDAx')").run();
+    raw.prepare("INSERT INTO memecoins (mint, company_id, name, symbol, tier, tier_since) VALUES ('Q3', 'tesla', 'Nvidia', 'NVDAx', 'moon', ?)").run(T);
     raw.close();
     const ro = track(openDbReadOnly(file));
     const names = (): string[] => (ro.prepare('SELECT name FROM sqlite_master ORDER BY name').all() as Array<{ name: string }>).map((r) => r.name);
     const before = names();
     const s = takeSnapshot(ro, T);
+    expect(s.memecoins).toHaveLength(1);
     expect(s.memecoins[0]).toMatchObject({ mint: 'M1', change24hPct: null, quoteMint: 'Q1', dexes: ['orca'], details: null, topPool: 'P1' });
     expect(s.tokens[0]).toMatchObject({ mint: 'Q1', symbol: 'TSLAx', priceUsd: null, fetchedAt: null });
     expect(s.companies[0]).toMatchObject({ assetType: 'Stock' });
@@ -372,5 +376,75 @@ describe('a recorder-v4 database', () => {
     expect(s.memecoins[0]?.details).toMatchObject({ holders: 7, lockedLiquidityPct: null, lockedFetchedAt: null });
     // no stock_tokens table: a stand-in planet simply has no tokens
     expect(s.tokens).toEqual([]);
+  });
+});
+
+/** A memecoin as an earlier release stored it, whatever its mint: one pool, the row, its launch and (optionally) its star event. */
+function storedCoin(db: Db, mint: string, quote: string, companyId: string, o: { tier?: string; star?: boolean; at?: number } = {}): void {
+  const at = o.at ?? T - 100;
+  db.prepare("INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, updated_at) VALUES (?, ?, ?, 'orca', ?, ?, 90000, 9000, ?)")
+    .run(`P-${mint}-${companyId}`, mint, quote, at, at, at);
+  db.prepare("INSERT INTO memecoins (mint, company_id, name, symbol, tier, tier_since, liquidity_usd, volume_24h_usd) VALUES (?, ?, 'n', 's', ?, ?, 90000, 9000)")
+    .run(mint, companyId, o.tier ?? 'moon', at);
+  db.prepare("INSERT INTO events (at, kind, mint, company_id) VALUES (?, 'launch', ?, ?)").run(at, mint, companyId);
+  if (o.star) db.prepare("INSERT INTO events (at, kind, mint, company_id) VALUES (?, 'star_to_planet', ?, ?)").run(at, mint, companyId);
+}
+
+describe('tokens that cannot be memecoins, stored by an earlier release', () => {
+  const USDC = BASE_CURRENCIES.find((c) => c.symbol === 'USDC')!.mint;
+  const setup = (db: Db) => {
+    db.prepare("INSERT INTO companies (id, symbol, name, unlisted, has_solana) VALUES ('tesla', 'TSLA', 'Tesla', 0, 1), ('nvidia', 'NVDA', 'Nvidia', 0, 1)").run();
+    db.prepare("INSERT INTO company_tokens (mint, company_id, token_id, symbol) VALUES ('Q1', 'tesla', 't1', 'TSLAx'), ('Q2', 'nvidia', 't2', 'NVDAx')").run();
+    // a real memecoin against Tesla, and two impostors: Nvidia's own stock token and USDC
+    storedCoin(db, 'M1', 'Q1', 'tesla', { star: true, at: T - 50 });
+    storedCoin(db, 'Q2', 'Q1', 'tesla', { at: T - 60 });
+    storedCoin(db, USDC, 'Q1', 'tesla', { at: T - 70 });
+    // Nvidia's only "memecoin" is USDC, and its star event names it
+    storedCoin(db, USDC, 'Q2', 'nvidia', { star: true, at: T - 80 });
+  };
+
+  it('the snapshot leaves out stored memecoins that are stock tokens or currencies, and their events', () => {
+    const rw = track(openDb(file));
+    setup(rw);
+    const s = takeSnapshot(track(openDbReadOnly(file)), T);
+    expect(s.memecoins.map((m) => [m.companyId, m.mint])).toEqual([['tesla', 'M1']]);
+    expect(s.latestEvents.map((e) => [e.kind, e.mint])).toEqual([['star_to_planet', 'M1'], ['launch', 'M1']]);
+    expect(s.launches24h.get('tesla')).toBe(1);
+    expect(s.launches24h.has('nvidia')).toBe(false);
+    expect(s.becamePlanetAt.has('nvidia')).toBe(false);
+    expect(s.becamePlanetAt.get('tesla')).toBe(T - 50);
+    // the impostors' pools are not counted either
+    expect(s.poolCount).toBe(1);
+    // the rows themselves stay in the database
+    expect((rw.prepare('SELECT COUNT(*) n FROM memecoins').get() as { n: number }).n).toBe(4);
+  });
+
+  it('a company whose only memecoins were such tokens is published as a star', () => {
+    const rw = track(openDb(file));
+    setup(rw);
+    const s = takeSnapshot(track(openDbReadOnly(file)), T);
+    const sys = buildSystem(s, new Map());
+    expect(sys.companies.map((c) => [c.id, c.kind])).toEqual([['nvidia', 'star'], ['tesla', 'planet']]);
+  });
+
+  it('a planet whose star event names such a token became a planet with its earliest real launch', () => {
+    const rw = track(openDb(file));
+    rw.prepare("INSERT INTO companies (id, symbol, name, unlisted, has_solana) VALUES ('tesla', 'TSLA', 'Tesla', 0, 1)").run();
+    rw.prepare("INSERT INTO company_tokens (mint, company_id, token_id, symbol) VALUES ('Q1', 'tesla', 't1', 'TSLAx')").run();
+    storedCoin(rw, USDC, 'Q1', 'tesla', { star: true, at: T - 900 });
+    storedCoin(rw, 'M2', 'Q1', 'tesla', { at: T - 300 });
+    storedCoin(rw, 'M1', 'Q1', 'tesla', { at: T - 500 });
+    const s = takeSnapshot(track(openDbReadOnly(file)), T);
+    expect(s.becamePlanetAt.get('tesla')).toBe(T - 500);
+    expect(s.latestEvents.map((e) => [e.kind, e.mint])).toEqual([['launch', 'M2'], ['launch', 'M1']]);
+  });
+
+  it('a database with no company_tokens rows still drops the currencies', () => {
+    const rw = track(openDb(file));
+    storedCoin(rw, 'M1', 'Q1', 'unlisted:Q1');
+    storedCoin(rw, USDC, 'Q1', 'unlisted:Q1');
+    const s = takeSnapshot(track(openDbReadOnly(file)), T);
+    expect(s.memecoins.map((m) => m.mint)).toEqual(['M1']);
+    expect(s.latestEvents.map((e) => e.mint)).toEqual(['M1']);
   });
 });

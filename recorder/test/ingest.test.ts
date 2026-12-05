@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { RULES } from '@solarsystem/shared';
+import { BASE_CURRENCIES, RULES } from '@solarsystem/shared';
 import { openDb, type Db } from '../src/db.js';
-import { finishSweep, ingestPools, relinkUnlisted } from '../src/ingest.js';
+import { canBeMemecoin, finishSweep, ingestPools, relinkUnlisted } from '../src/ingest.js';
 import { relinkPending } from '../src/relink.js';
 import type { PoolRow } from '../src/megafilter.js';
 
@@ -1032,4 +1032,90 @@ describe('the product wait before a moon is demoted', () => {
     active(db, 24999, T, 6000);
     expect(memecoin(db, 'M1').tier).toBe('asteroid');
   }));
+});
+
+describe('what cannot be a memecoin', () => {
+  const USDC = BASE_CURRENCIES.find((c) => c.symbol === 'USDC')!.mint;
+  const stockToken = (db: Db, mint: string, companyId = 'tesla') =>
+    db.prepare("insert into company_tokens (mint, company_id, token_id, symbol) values (?, ?, 'tid', 'X')").run(mint, companyId);
+
+  it('canBeMemecoin is false for a base currency and for a listed stock token, true otherwise', () => {
+    const db = openDb(':memory:');
+    stockToken(db, 'STOCK1');
+    expect(canBeMemecoin(db, USDC)).toBe(false);
+    expect(canBeMemecoin(db, 'STOCK1')).toBe(false);
+    expect(canBeMemecoin(db, 'M1')).toBe(true);
+  });
+
+  it('a pool whose base token is a listed stock token is not stored and makes no memecoin', () => {
+    const db = openDb(':memory:');
+    stockToken(db, 'STOCK1', 'nvidia');
+    const r = ingestPools(db, [pool({ address: 'PS', baseMint: 'STOCK1', liquidityUsd: 90000, volume24hUsd: 9000 })], { now: T, sweep: 'partial' });
+    expect(r).toEqual({ newPools: 0, newMemecoins: 0, events: 0 });
+    for (const t of ['pools', 'memecoins', 'events', 'observations', 'companies'] as const) expect(count(db, t)).toBe(0);
+  });
+
+  it('a pool whose base token is USDC is not stored; its neighbours on the page are', () => {
+    const db = openDb(':memory:');
+    const r = ingestPools(
+      db,
+      [
+        pool({ address: 'PA', baseMint: 'M1' }),
+        pool({ address: 'PU', baseMint: USDC, quoteMint: 'Q2' }),
+        pool({ address: 'PB', baseMint: 'M2' }),
+      ],
+      { now: T, sweep: 'active', sweepStartedAt: T },
+    );
+    expect(r.newPools).toBe(2);
+    expect(r.newMemecoins).toBe(2);
+    expect((db.prepare('select address from pools order by address').all() as Array<{ address: string }>).map((p) => p.address)).toEqual(['PA', 'PB']);
+    expect(memecoin(db, USDC)).toBeUndefined();
+    // the skipped row's quote token gets no stand-in company either
+    expect(db.prepare("select 1 from companies where id = 'unlisted:Q2'").get()).toBeUndefined();
+  });
+});
+
+describe('a moon that stops being read is still judged for silence', () => {
+  const SILENT = RULES.moonSilentDays.value;
+  const moonAt = (db: Db, at: number) => {
+    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: 6000 })], { now: at, sweep: 'partial' });
+    // the pool stops being read: its volume is gone, so only the stored last-active time can speak for it
+    db.prepare("update pools set volume_24h_usd = 0 where address = 'P1'").run();
+    expect(memecoin(db, 'M1').tier).toBe('moon');
+  };
+
+  it('a moon last active 8 days ago that no pool row refreshed is demoted by the next finishSweep, for silence', () => {
+    for (const sweep of ['active', 'full'] as const) {
+      const db = openDb(':memory:');
+      moonAt(db, T - (SILENT + 1) * DAY);
+      const r = finishSweep(db, { now: T, sweep, seen: new Set(['P1']), sweepStartedAt: T - 10, complete: false });
+      expect(r.events).toBe(1);
+      expect(memecoin(db, 'M1')).toMatchObject({ tier: 'dust', tier_since: T });
+      const e = events(db).at(-1)!;
+      expect(e).toMatchObject({ kind: 'demoted', rule_id: 'moonSilentDays', at: T });
+      expect(JSON.parse(e.detail_json)).toEqual({ daysSinceActive: SILENT + 1, threshold: SILENT });
+    }
+  });
+
+  it('a moon last active 6 days ago is untouched', () => {
+    const db = openDb(':memory:');
+    moonAt(db, T - (SILENT - 1) * DAY);
+    const before = memecoin(db, 'M1');
+    const obs = count(db, 'observations');
+    const r = finishSweep(db, { now: T, sweep: 'full', seen: new Set(), sweepStartedAt: T - 10, complete: true });
+    expect(r.events).toBe(0);
+    expect(memecoin(db, 'M1')).toEqual(before);
+    expect(count(db, 'observations')).toBe(obs);
+  });
+
+  it('a moon that trades is never demoted for silence', () => {
+    const db = openDb(':memory:');
+    moonAt(db, T - (SILENT + 1) * DAY);
+    // a fresh row with volume at the active bar arrives in this sweep
+    ingestPools(db, [pool({ liquidityUsd: 52000, volume24hUsd: RULES.activeVolumeUsd.value })], { now: T, sweep: 'full', sweepStartedAt: T - 10 });
+    const r = finishSweep(db, { now: T + 1, sweep: 'full', seen: new Set(['P1']), sweepStartedAt: T - 10, complete: true });
+    expect(r.events).toBe(0);
+    expect(memecoin(db, 'M1')).toMatchObject({ tier: 'moon', last_active_at: T });
+    expect(events(db).some((e) => e.kind === 'demoted')).toBe(false);
+  });
 });

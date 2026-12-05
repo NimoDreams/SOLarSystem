@@ -146,6 +146,28 @@ describe('buildJobs', () => {
     expect(pageCalls(f2, 'pool_created_at_desc')).toEqual([1]);
   });
 
+  it('newLaunches stops after a page made only of pools that cannot be memecoins: a skipped row is neither new nor known', async () => {
+    const ins = db.prepare("insert into company_tokens (mint, company_id, token_id, symbol) values (?, 'nvidia', 't', 'X')");
+    for (let i = 0; i < 20; i++) ins.run(`M-s${i}`);
+    const f = fake((_s, page) => (page === 1 ? rows('s', 20) : rows('n', 20)));
+    const jobs = buildJobs(f.cg, db, o);
+    await job(jobs, 'newLaunches').run(T);
+    expect(pageCalls(f, 'pool_created_at_desc')).toEqual([1]);
+    // and again: the skipped rows are never stored, yet they never count as new
+    f.calls.length = 0;
+    await job(jobs, 'newLaunches').run(T + 60);
+    expect(pageCalls(f, 'pool_created_at_desc')).toEqual([1]);
+    expect((db.prepare('select count(*) n from pools').get() as { n: number }).n).toBe(0);
+  });
+
+  it('newLaunches judges "all new" on the rows that can be memecoins', async () => {
+    const ins = db.prepare("insert into company_tokens (mint, company_id, token_id, symbol) values (?, 'nvidia', 't', 'X')");
+    for (let i = 0; i < 5; i++) ins.run(`M-s${i}`);
+    const f = fake((_s, page) => (page === 1 ? [...rows('s', 5), ...rows('u', 15)] : rows('n', 20)));
+    await job(buildJobs(f.cg, db, o), 'newLaunches').run(T);
+    expect(pageCalls(f, 'pool_created_at_desc')).toEqual([1, 2]);
+  });
+
   it('mostActive reads volume-sorted pages 1 to 3 as partial ingests', async () => {
     const f = fake((_s, page) => rows(`v${page}-`, 5));
     await job(buildJobs(f.cg, db, o), 'mostActive').run(T);
