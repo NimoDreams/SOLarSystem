@@ -1,6 +1,7 @@
 import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
+import { SidePanel } from './cards/SidePanel.js';
 import { browserFetcher } from './data/fetch.js';
 import { createStore, StoreProvider } from './data/store.js';
 import './theme/fonts.css';
@@ -32,13 +33,16 @@ function render(page: ReactNode): void {
   );
 }
 
-// The sky is not the page yet (plan 4, task 5 makes it so): only a dev build shows it, alone, at `/?scene=1`.
+// The sky is not the page yet (plan 4, task 5 makes it so): only a dev build shows it, with the selection's panel, at `/?scene=1`.
 // The condition starts with the build flag so that a production build drops the branch, and the scene with it.
 if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('scene') === '1') {
   void import('./scene/SkyView.js').then(({ SkyView }) =>
     render(
       <div className="sky-page">
         <SkyView />
+        <div className="sky-page-panel">
+          <SidePanel />
+        </div>
         <span className="sky-page-attribution">Data by CoinGecko API</span>
       </div>,
     ),

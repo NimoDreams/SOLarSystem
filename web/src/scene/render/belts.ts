@@ -23,6 +23,7 @@ uniform vec4 uShape; // inner, outer (planet radii), squash, tilt (radians)
 uniform vec2 uDrift; // rad/s at the inner edge, and the power it falls off with
 uniform float uTime;
 uniform float uNear; // 1 draws the half in front of the planet, 0 the half behind it
+uniform float uFade; // 1, or less under the veil another planet's selection lays on this one
 uniform vec3 uDust;
 uniform vec3 uAsteroid;
 uniform vec3 uFresh;
@@ -63,6 +64,7 @@ void main() {
   gl_PointSize = max(size, 1.0);
   vColour = colour * (aAlpha * min(1.0, size * size));
 #endif
+  vColour *= uFade;
 }
 `;
 
@@ -88,6 +90,8 @@ export interface Belt {
   /** Where the planet is: its centre and the size of one planet radius in css px, and css px per reference px. */
   place(x: number, y: number, unit: number, px: number): void;
   show(visible: boolean): void;
+  /** How much of its light shows: 1, or less under a veil. */
+  fade(k: number): void;
   dispose(): void;
 }
 
@@ -137,6 +141,7 @@ export function createBelts(sprite: Texture): Belts {
         uUnit: { value: 1 },
         uPx: { value: 1 },
         uShape: { value: new Vector4(p.belt.inner, p.belt.outer, p.belt.squash, p.belt.tilt) },
+        uFade: { value: 1 },
       };
       const anyGlow = p.pieces.glow.some((g) => g === 1);
       const points = (near: boolean, glow: boolean, at: number): Points => {
@@ -161,6 +166,9 @@ export function createBelts(sprite: Texture): Belts {
           centre.set(x, y);
           planet['uUnit']!.value = unit;
           planet['uPx']!.value = px;
+        },
+        fade(k) {
+          planet['uFade']!.value = k;
         },
         show(visible) {
           objects[0].visible = visible;

@@ -1,11 +1,17 @@
 import { buildRules, keys } from '@solarsystem/shared';
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coinKey, coinViews, companyViews } from '../../src/data/merge.js';
-import type { Data } from '../../src/data/store.js';
-import { readMeta, readMoons, readSystem } from '../../src/data/validate.js';
+import type { Data, LoadedPlanet } from '../../src/data/store.js';
+import { readMeta, readMoons, readPlanet, readSystem } from '../../src/data/validate.js';
+import { pick } from '../../src/scene/pick.js';
+import { piecePosition } from '../../src/scene/sky/belt.js';
+import { focusTarget } from '../../src/scene/sky/camera.js';
+import { coinName } from '../../src/scene/sky/labels.js';
+import { moonPosition } from '../../src/scene/sky/moons.js';
+import { planetOnScreen, project } from '../../src/scene/sky/project.js';
 import { SkyView } from '../../src/scene/SkyView.js';
-import type { Camera, RendererFactory, Selection, SkyModel, SkyRenderer, Viewport } from '../../src/scene/types.js';
+import type { Camera, RendererFactory, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from '../../src/scene/types.js';
 import { fakeStore, renderWith } from '../cards-helpers.js';
 import { sampleFiles } from '../data-fixtures.js';
 
@@ -25,6 +31,13 @@ function sampleData(): Partial<Data> {
 }
 
 const SAMPLE = sampleData();
+
+/** The sample's planet file of a company, as the store's loader gives it. */
+function samplePlanet(id: string): LoadedPlanet | null {
+  const raw = sampleFiles().get(keys.planet(id));
+  const file = raw === undefined ? null : readPlanet(JSON.parse(raw.toString('utf8')));
+  return file === null ? null : { file, publishedAt: null };
+}
 
 /** A renderer that draws nothing and records what it was given. */
 function fakeRenderer() {
@@ -294,5 +307,334 @@ describe('SkyView', () => {
     const { factory } = fakeRenderer();
     renderWith(fakeStore(SAMPLE), <SkyView createRenderer={factory} />);
     expect(screen.getByRole('img').childElementCount).toBe(0);
+  });
+});
+
+describe('SkyView: turning, picking and the URL', () => {
+  const VP: Viewport = { w: 1600, h: 900, scale: 1 };
+
+  function setup(loadPlanet?: (id: string) => Promise<LoadedPlanet | null>) {
+    const { calls, factory } = fakeRenderer();
+    const store = fakeStore(SAMPLE, loadPlanet);
+    renderWith(store, <SkyView createRenderer={factory} />);
+    sizeHost(1600, 900);
+    runFrame();
+    const sky = screen.getByRole('img');
+    const model = calls.models[0]!;
+    return { calls, store, sky, model };
+  }
+  const camera = (calls: ReturnType<typeof fakeRenderer>['calls']): Camera => calls.cameras.at(-1)!;
+  const time = (calls: ReturnType<typeof fakeRenderer>['calls']): number => calls.frames.at(-1)!;
+  /** Long enough for any camera move to arrive: frames of 0.1 s, the longest step the loop takes. */
+  const settle = (n = 80): void => {
+    for (let i = 0; i < n; i++) runFrame(100);
+  };
+  const click = (el: Element, x: number, y: number, o: Record<string, unknown> = {}): void => {
+    fireEvent.pointerDown(el, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, ...o });
+    fireEvent.pointerUp(el, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, ...o });
+  };
+  const hottest = (m: SkyModel): SkyPlanet => m.planets.find((p) => p.heatRank === 1)!;
+  const search = (): URLSearchParams => new URLSearchParams(window.location.search);
+  /** A screen point where nothing can be picked. */
+  function emptySpot(m: SkyModel, cam: Camera): { x: number; y: number } {
+    for (let y = 60; y < 860; y += 20) for (let x = 60; x < 1540; x += 20) if (pick(m, cam, VP, x, y, null, 0) === null) return { x, y };
+    throw new Error('no empty spot');
+  }
+  /** A star at the landing view that a click at its centre picks. */
+  function clickableStar(m: SkyModel, cam: Camera): { id: string; x: number; y: number } {
+    for (const st of m.stars) {
+      const at = project(st.dir, cam, VP);
+      if (at === null || at.x < 40 || at.x > 1560 || at.y < 40 || at.y > 860) continue;
+      if (pick(m, cam, VP, at.x, at.y, null, 0)?.kind === 'star') {
+        const hit = pick(m, cam, VP, at.x, at.y, null, 0) as { id: string };
+        return { id: hit.id, x: at.x, y: at.y };
+      }
+    }
+    throw new Error('no clickable star');
+  }
+
+  it('a planet click sets company and clears coin in one history entry, and turns to it', () => {
+    const { calls, sky, model } = setup();
+    const hot = hottest(model);
+    // Another planet's moon is open, from a neighbour of the hottest planet so that it stays in view.
+    const other = model.planets
+      .filter((p) => p.id !== hot.id && p.moons.length > 0)
+      .sort((a, b) => Math.abs(a.place.dir.az - hot.place.dir.az) - Math.abs(b.place.dir.az - hot.place.dir.az))[0]!;
+    act(() => {
+      window.history.pushState(null, '', `/?company=${other.id}&coin=${other.moons[0]!.mint}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    settle();
+    const at = planetOnScreen(hot.place.dir, camera(calls), VP)!;
+    expect(at.x).toBeGreaterThan(0);
+    expect(at.x).toBeLessThan(1600);
+    expect(pick(model, camera(calls), VP, at.x, at.y, other.id, time(calls))).toEqual({ kind: 'planet', id: hot.id });
+    const pushes = vi.spyOn(window.history, 'pushState');
+    click(sky, at.x, at.y);
+    expect(pushes).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(hot.id)}`);
+    settle();
+    const want = focusTarget(hot.place.dir, hot.place.radius, VP);
+    expect(camera(calls).az).toBeCloseTo(want.az, 3);
+    expect(camera(calls).zoom).toBeCloseTo(want.zoom, 3);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: null, star: null });
+  });
+
+  it('a moon click sets coin; a click on empty sky steps back and clears both in one entry', () => {
+    const { calls, sky, model } = setup();
+    const hot = model.planets.find((p) => p.moons.length > 0 && p.heatRank !== null)!;
+    act(() => {
+      window.history.pushState(null, '', `/?company=${hot.id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    settle();
+    // The moon is found where the last frame drew it, though it moves.
+    const t = time(calls);
+    expect(t).toBeGreaterThan(1);
+    const centre = planetOnScreen(hot.place.dir, camera(calls), VP)!;
+    const m = moonPosition(hot.belt, hot.moons[0]!, t);
+    const unit = hot.place.radius * centre.px;
+    click(sky, centre.x + m.x * unit, centre.y + m.y * unit);
+    expect(search().get('company')).toBe(hot.id);
+    expect(search().get('coin')).toBe(hot.moons[0]!.mint);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: hot.moons[0]!.mint });
+    const zoomed = camera(calls).zoom;
+    expect(zoomed).toBeGreaterThan(1);
+
+    const pushes = vi.spyOn(window.history, 'pushState');
+    const spot = emptySpot(model, camera(calls));
+    // Not this planet's moon or piece either.
+    expect(pick(model, camera(calls), VP, spot.x, spot.y, hot.id, time(calls))).toBeNull();
+    click(sky, spot.x, spot.y);
+    expect(pushes).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('');
+    settle();
+    expect(camera(calls).zoom).toBeCloseTo(1, 3);
+  });
+
+  it('a star click selects it without moving the camera, and the URL echo does not turn it', () => {
+    const { calls, sky, model } = setup();
+    const star = clickableStar(model, camera(calls));
+    const before = camera(calls);
+    click(sky, star.x, star.y);
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(star.id)}`);
+    settle(30);
+    expect(camera(calls)).toEqual(before);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: null, coin: null, star: star.id });
+  });
+
+  it('turns to a company set from outside (a history move, as Back and Forward make), a star included', () => {
+    const { calls, model } = setup();
+    const p = model.planets.find((x) => x.place.dir.az > 60)!;
+    act(() => {
+      window.history.pushState(null, '', `/?company=${p.id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    settle();
+    const want = focusTarget(p.place.dir, p.place.radius, VP);
+    expect(camera(calls).az).toBeCloseTo(want.az, 2);
+    const st = model.stars.find((x) => Math.abs(x.dir.az) > 90)!;
+    act(() => {
+      window.history.pushState(null, '', `/?company=${st.id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    settle();
+    expect(camera(calls).az).toBeCloseTo(st.dir.az, 2);
+    expect(camera(calls).zoom).toBeCloseTo(1, 3);
+    expect(calls.selections.at(-1)).toMatchObject({ star: st.id });
+  });
+
+  it('arrow keys turn the focused sky; Esc steps back, clears company and coin in one entry, and is not the page\'s', () => {
+    const { calls, sky, model } = setup();
+    const hot = model.planets.find((p) => p.moons.length > 0)!;
+    window.history.replaceState(null, '', `/?company=${hot.id}&coin=${hot.moons[0]!.mint}`);
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+    settle();
+    const from = camera(calls);
+    fireEvent.keyDown(sky, { key: 'ArrowRight' });
+    settle();
+    expect(camera(calls).az - from.az).toBeCloseTo(6 / from.zoom, 2);
+
+    const pushes = vi.spyOn(window.history, 'pushState');
+    const seen: boolean[] = [];
+    const onKey = (e: globalThis.KeyboardEvent): void => void seen.push(e.defaultPrevented);
+    document.addEventListener('keydown', onKey);
+    fireEvent.keyDown(sky, { key: 'Escape' });
+    document.removeEventListener('keydown', onKey);
+    expect(seen).toEqual([true]);
+    expect(pushes).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('');
+    settle();
+    expect(camera(calls).zoom).toBeCloseTo(1, 3);
+  });
+
+  it('right and middle buttons do nothing, a second pointer is ignored, and a drag is not a click', () => {
+    const { calls, sky, model } = setup();
+    const hot = hottest(model);
+    const at = planetOnScreen(hot.place.dir, camera(calls), VP)!;
+    click(sky, at.x, at.y, { button: 2 });
+    click(sky, at.x, at.y, { button: 1 });
+    expect(window.location.search).toBe('');
+    // A drag of 5 px from the planet turns the sky and selects nothing.
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 2, pointerType: 'touch', clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(sky, { pointerId: 2, pointerType: 'touch', clientX: 400, clientY: 10 });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 2, pointerType: 'touch', clientX: 400, clientY: 10 });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x + 5, clientY: at.y });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x + 5, clientY: at.y });
+    expect(window.location.search).toBe('');
+    runFrame();
+    expect(camera(calls).az).toBeLessThan(0);
+    expect(camera(calls).az).toBeGreaterThan(-1);
+  });
+
+  it('shows one text tooltip for a hovered planet and star, and none while dragging', () => {
+    const { calls, sky, model } = setup();
+    const hot = hottest(model);
+    const at = planetOnScreen(hot.place.dir, camera(calls), VP)!;
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    const tips = (): Element[] => [...document.querySelectorAll('.sky-tip')];
+    expect(tips()).toHaveLength(1);
+    expect(tips()[0]!.textContent).toBe(`${hot.ticker!.toUpperCase()}${hot.bodies.toLocaleString('en-US')} bodies`);
+    expect(tips()[0]!.childElementCount).toBe(2);
+    runFrame();
+    expect(calls.selections.at(-1)!.hover).toEqual({ kind: 'planet', id: hot.id });
+
+    const star = clickableStar(model, camera(calls));
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: star.x, clientY: star.y });
+    const c = SAMPLE.companies!.find((x) => x.id === star.id)!;
+    const text = tips()[0]!.textContent!;
+    expect(text.startsWith(c.symbol ?? '')).toBe(true);
+    expect(text.endsWith(c.priceUsd === null ? 'no market data' : '')).toBe(true);
+    expect(tips()[0]!.querySelectorAll('.sky-tip-issuer').length).toBe(c.issuers.length);
+
+    fireEvent.pointerLeave(sky, { pointerId: 1, pointerType: 'mouse' });
+    expect(tips()).toHaveLength(0);
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x + 40, clientY: at.y });
+    expect(tips()).toHaveLength(0);
+  });
+
+  it('a star with no price says "no market data"', () => {
+    const { sky, model } = setup();
+    for (const st of model.stars) {
+      const c = SAMPLE.companies!.find((x) => x.id === st.id)!;
+      if (c.priceUsd !== null) continue;
+      act(() => {
+        window.history.pushState(null, '', `/?company=${st.id}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      settle();
+      const at = project(st.dir, { az: st.dir.az, tilt: Math.max(-30, Math.min(30, st.dir.el)), zoom: 1 }, VP)!;
+      fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+      const tip = document.querySelector('.sky-tip');
+      if (tip === null) continue;
+      expect(tip.textContent!.endsWith('no market data')).toBe(true);
+      return;
+    }
+    throw new Error('no unpriced star could be hovered');
+  });
+
+  it("picks and names a selected planet's belt piece only once its planet file is in", async () => {
+    let answer: (v: LoadedPlanet | null) => void = () => {};
+    const { calls, store, sky, model } = setup((id) => new Promise((resolve) => (answer = (v) => resolve(v ?? samplePlanet(id)))));
+    const hot = hottest(model);
+    act(() => {
+      window.history.pushState(null, '', `/?company=${hot.id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    settle();
+    expect(store.loadPlanet).toHaveBeenCalledWith(hot.id);
+    // A near piece on screen, clear of moons, that the picking finds at its own place.
+    const centre = planetOnScreen(hot.place.dir, camera(calls), VP)!;
+    const unit = hot.place.radius * centre.px;
+    let found: { x: number; y: number; mint: string } | null = null;
+    for (let i = 0; i < hot.pieces.mints.length && found === null; i++) {
+      const o = piecePosition(hot.belt, hot.pieces, i, time(calls));
+      const x = centre.x + o.x * unit;
+      const y = centre.y + o.y * unit;
+      const hit = pick(model, camera(calls), VP, x, y, hot.id, time(calls));
+      if (hit?.kind === 'body' && hit.mint === hot.pieces.mints[i]) found = { x, y, mint: hit.mint };
+    }
+    expect(found).not.toBeNull();
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: found!.x, clientY: found!.y });
+    expect(document.querySelector('.sky-tip')).toBeNull();
+    click(sky, found!.x, found!.y);
+    expect(search().get('coin')).toBeNull();
+    expect(search().get('company')).toBe(hot.id);
+
+    await act(async () => {
+      answer(null);
+      await Promise.resolve();
+    });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: found!.x, clientY: found!.y });
+    const row = samplePlanet(hot.id)!.file.memecoins.find((r) => r.mint === found!.mint);
+    expect(document.querySelector('.sky-tip')!.textContent).toBe(coinName(row?.name ?? null, found!.mint));
+    click(sky, found!.x, found!.y);
+    expect(search().get('coin')).toBe(found!.mint);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: found!.mint });
+  });
+
+  describe('when the data changes under a selection', () => {
+    it('clears a coin that left the planet, replacing the entry, and keeps the planet', () => {
+      const { calls, store, model } = setup();
+      const hot = model.planets.find((p) => p.pieces.mints.length > 0 && p.moons.length > 0)!;
+      const mint = hot.pieces.mints[0]!;
+      act(() => {
+        window.history.pushState(null, '', `/?company=${hot.id}&coin=${mint}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      settle();
+      const pushes = vi.spyOn(window.history, 'pushState');
+      const replaces = vi.spyOn(window.history, 'replaceState');
+      store.update({
+        companies: SAMPLE.companies!.map((c) => (c.id === hot.id ? { ...c, planet: { ...c.planet!, bodies: c.planet!.bodies.filter((b) => b[0] !== mint) } } : c)),
+      });
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(hot.id)}`);
+      expect(pushes).not.toHaveBeenCalled();
+      expect(replaces).toHaveBeenCalledTimes(1);
+      runFrame();
+      expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: null });
+    });
+
+    it('keeps a coin that is still the planet\'s, and steps back when the company is gone', () => {
+      const { calls, store, model } = setup();
+      const hot = model.planets.find((p) => p.moons.length > 0)!;
+      const mint = hot.moons[0]!.mint;
+      act(() => {
+        window.history.pushState(null, '', `/?company=${hot.id}&coin=${mint}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      settle();
+      // The moon demoted to an asteroid while its card is open: still one of the planet's bodies.
+      store.update({
+        companies: SAMPLE.companies!.map((c) =>
+          c.id === hot.id ? { ...c, planet: { ...c.planet!, bodies: c.planet!.bodies.map((b) => (b[0] === mint ? ([b[0], 1, b[2], b[3], b[4]] as typeof b) : b)) } } : c,
+        ),
+      });
+      expect(search().get('coin')).toBe(mint);
+      store.update({ companies: SAMPLE.companies!.filter((c) => c.id !== hot.id) });
+      expect(window.location.search).toBe('');
+      settle();
+      expect(camera(calls).zoom).toBeCloseTo(1, 3);
+      expect(calls.selections.at(-1)).toMatchObject({ planet: null, coin: null, star: null });
+    });
+
+    it('waits for the data before applying a shared link, then turns to it', () => {
+      const { calls, factory } = fakeRenderer();
+      const p = SAMPLE.companies!.find((c) => c.kind === 'planet' && c.heatRank === 5)!;
+      window.history.replaceState(null, '', `/?company=${p.id}`);
+      const store = fakeStore({ ...SAMPLE, companies: [], moons: [] });
+      renderWith(store, <SkyView createRenderer={factory} />);
+      sizeHost(1600, 900);
+      settle(10);
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(p.id)}`);
+      store.update({ companies: SAMPLE.companies!, moons: SAMPLE.moons! });
+      settle();
+      const planet = calls.models.at(-1)!.planets.find((x) => x.id === p.id)!;
+      expect(camera(calls).az).toBeCloseTo(focusTarget(planet.place.dir, planet.place.radius, VP).az, 2);
+      expect(calls.selections.at(-1)).toMatchObject({ planet: p.id });
+    });
   });
 });

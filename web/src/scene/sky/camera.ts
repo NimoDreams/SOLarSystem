@@ -9,11 +9,20 @@ export function turnDelta(fromAz: number, toAz: number): number {
   return wrapAz(toAz - fromAz);
 }
 
+/** The landing view: facing azimuth 0, level, not zoomed. */
+export const LANDING: Readonly<Camera> = { az: 0, tilt: 0, zoom: 1 };
+
+const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
+
 const clampTilt = (t: number): number => Math.max(-SCENE.tiltLimitDeg, Math.min(SCENE.tiltLimitDeg, t));
 
-/** Tilt within the limit, azimuth wrapped, zoom at least 1. */
+/** Tilt within the limit, azimuth wrapped, zoom at least 1. A field that is not a finite number takes its landing value. */
 export function clampCamera(c: Camera): Camera {
-  return { az: wrapAz(c.az), tilt: clampTilt(c.tilt), zoom: Math.max(1, c.zoom) };
+  return {
+    az: wrapAz(finiteOr(c.az, LANDING.az)),
+    tilt: clampTilt(finiteOr(c.tilt, LANDING.tilt)),
+    zoom: Math.max(1, finiteOr(c.zoom, LANDING.zoom)),
+  };
 }
 
 /** One frame of easing toward the target; cuts straight there under reduced motion. */

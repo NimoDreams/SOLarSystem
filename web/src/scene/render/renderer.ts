@@ -4,11 +4,11 @@
 // thing looks like is in the file named after it. three.js is imported here and in belts.ts and stars.ts only.
 import { CanvasTexture, DoubleSide, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderer } from 'three';
 import { SCENE } from '../legend.js';
-import { planetScale, project } from '../sky/project.js';
+import { planetOnScreen } from '../sky/project.js';
 import type { Camera, RendererFactory, Selection, SkyModel, SkyPlanet, Viewport } from '../types.js';
 import { createBelts, type Belt } from './belts.js';
 import { drawGlobe, globeExtent } from './globe.js';
-import { createOverlay, type Placed } from './overlay.js';
+import { createOverlay, VEIL, type Placed } from './overlay.js';
 import { drawGraticule, drawPaper } from './paper.js';
 import { createStars, OVER, softSprite } from './stars.js';
 
@@ -33,9 +33,11 @@ void main() {
 // The image arrives with its colours already multiplied by their opacity.
 const QUAD_FRAGMENT = /* glsl */ `
 uniform sampler2D uMap;
+uniform float uFade;
 varying vec2 vUv;
 void main() {
-  gl_FragColor = texture2D(uMap, vUv);
+  // Premultiplied: scaling every channel over the paper is the paper-coloured veil.
+  gl_FragColor = texture2D(uMap, vUv) * uFade;
 }
 `;
 
@@ -186,10 +188,10 @@ export const createRenderer: RendererFactory = (host, o) => {
   function place(m: SkyModel, view: Viewport): void {
     for (let i = 0; i < drawn.length; i++) {
       const d = drawn[i]!;
-      const at = project(m.planets[i]!.place.dir, cam, view);
+      const at = planetOnScreen(m.planets[i]!.place.dir, cam, view);
       let seen = false;
       if (at !== null) {
-        const px = view.scale * planetScale(cam.zoom, at.z);
+        const px = at.px;
         const reach = d.reach * px;
         seen = at.x + reach > 0 && at.x - reach < view.w && at.y + reach + LABEL_ROOM * px > 0 && at.y - reach < view.h;
         placed.x[i] = at.x;
@@ -200,6 +202,10 @@ export const createRenderer: RendererFactory = (host, o) => {
       d.quad.visible = seen;
       d.belt?.show(seen);
       if (!seen) continue;
+      // With a planet selected, every other planet lies under a paper-coloured veil (visual direction 6.1).
+      const fade = selection.planet !== null && selection.planet !== d.planet.id ? 1 - VEIL : 1;
+      d.quad.material.uniforms['uFade']!.value = fade;
+      d.belt?.fade(fade);
       const px = placed.px[i]!;
       dress(d, view);
       const side = 2 * d.extent * px;
@@ -224,7 +230,7 @@ export const createRenderer: RendererFactory = (host, o) => {
         const order = FIRST_PLANET_ORDER + ORDER_STEP * i;
         const before = kept.get(planet.id);
         const belt = belts.make(planet, order);
-        const quad = new Mesh(quadGeometry, new ShaderMaterial({ uniforms: { uMap: { value: before?.texture ?? null } }, vertexShader: QUAD_VERTEX, fragmentShader: QUAD_FRAGMENT, side: DoubleSide, ...OVER }));
+        const quad = new Mesh(quadGeometry, new ShaderMaterial({ uniforms: { uMap: { value: before?.texture ?? null }, uFade: { value: 1 } }, vertexShader: QUAD_VERTEX, fragmentShader: QUAD_FRAGMENT, side: DoubleSide, ...OVER }));
         quad.renderOrder = order + 2;
         quad.matrixAutoUpdate = false;
         quad.frustumCulled = false;

@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import { pick } from '../../src/scene/pick.js';
+import { piecePosition } from '../../src/scene/sky/belt.js';
+import { moonPosition } from '../../src/scene/sky/moons.js';
+import { planetOnScreen, unproject, viewportOf } from '../../src/scene/sky/project.js';
+import type { Camera, SkyPlanet } from '../../src/scene/types.js';
+import { model, moon, pieces, planet, star } from './sky-fixtures.js';
+
+const vp = viewportOf(1600, 900)!;
+const cam: Camera = { az: 0, tilt: 0, zoom: 1 };
+
+/** Where a planet's moon or piece is on screen at `t`, as the renderer draws it. */
+function moonAt(p: SkyPlanet, i: number, t: number, c: Camera = cam) {
+  const at = planetOnScreen(p.place.dir, c, vp)!;
+  const o = moonPosition(p.belt, p.moons[i]!, t);
+  return { x: at.x + o.x * p.place.radius * at.px, y: at.y + o.y * p.place.radius * at.px };
+}
+function pieceAt(p: SkyPlanet, i: number, t: number, c: Camera = cam) {
+  const at = planetOnScreen(p.place.dir, c, vp)!;
+  const o = piecePosition(p.belt, p.pieces, i, t);
+  return { x: at.x + o.x * p.place.radius * at.px, y: at.y + o.y * p.place.radius * at.px };
+}
+
+// A big planet straight ahead with one moon and three belt pieces on the near half, right of the planet and clear of
+// its rings; the first two are under 5 px apart.
+const big = planet('big', { az: 0, el: 0 }, 40, {
+  moons: [moon('moon1', 2.95, Math.PI / 2)],
+  pieces: pieces([
+    { mint: 'piece1', t: 0.5, phase: 0.3 },
+    { mint: 'piece2', t: 0.52, phase: 0.33 },
+    { mint: 'piece3', t: 0.5, phase: 0.7 },
+  ]),
+});
+// A small planet whose rings sit on the big one's belt, and a star beside it.
+const small = planet('small', { az: 4, el: 0.5 }, 10);
+const sky = model([big, small], [star('star1', { az: -10, el: 8 })]);
+
+describe('pick', () => {
+  it('finds a moon of the selected planet first, then its belt piece, then a planet, then a star', () => {
+    const m = moonAt(big, 0, 0);
+    expect(pick(sky, cam, vp, m.x, m.y, 'big', 0)).toEqual({ kind: 'moon', companyId: 'big', mint: 'moon1' });
+    const p = pieceAt(big, 0, 0);
+    expect(pick(sky, cam, vp, p.x, p.y, 'big', 0)).toEqual({ kind: 'body', companyId: 'big', mint: 'piece1' });
+    const centre = planetOnScreen(big.place.dir, cam, vp)!;
+    expect(pick(sky, cam, vp, centre.x, centre.y, 'big', 0)).toEqual({ kind: 'planet', id: 'big' });
+    const s = planetOnScreen(sky.stars[0]!.dir, cam, vp)!;
+    expect(pick(sky, cam, vp, s.x + 6, s.y, null, 0)).toEqual({ kind: 'star', id: 'star1' });
+    expect(pick(sky, cam, vp, s.x + 12, s.y, null, 0)).toBeNull();
+  });
+
+  it('prefers a selected moon over a piece and a planet under the same point, and a piece over a planet', () => {
+    // A moon put exactly on piece1, and a bigger planet (drawn on top) centred there too.
+    const at = pieceAt(big, 0, 0);
+    const centre = planetOnScreen(big.place.dir, cam, vp)!;
+    const unit = big.place.radius * centre.px;
+    const dx = (at.x - centre.x) / unit;
+    const dy = (at.y - centre.y) / unit;
+    // On a flat belt of squash 0.4 a point (dx, dy) is at orbit rho and angle a with dx = rho cos a, dy = 0.4 rho sin a.
+    const angle = Math.atan2(dy / 0.4, dx);
+    const overlapping = planet('big', big.place.dir, 40, { pieces: big.pieces, moons: [moon('moon1', dx / Math.cos(angle), angle)] });
+    const m = moonAt(overlapping, 0, 0);
+    expect(Math.hypot(m.x - at.x, m.y - at.y)).toBeLessThan(0.01);
+    const cover = planet('cover', unproject(at.x, at.y, cam, vp), 60);
+    const s = model([overlapping, cover]);
+    expect(pick(s, cam, vp, at.x, at.y, 'big', 0)).toEqual({ kind: 'moon', companyId: 'big', mint: 'moon1' });
+    expect(pick(s, cam, vp, at.x, at.y, null, 0)).toEqual({ kind: 'planet', id: 'cover' });
+    const p3 = pieceAt(big, 2, 0);
+    expect(Math.hypot(p3.x - m.x, p3.y - m.y)).toBeGreaterThan(overlapping.moons[0]!.radius + 4);
+    expect(Math.hypot(p3.x - at.x, p3.y - at.y)).toBeLessThan(60);
+    expect(pick(s, cam, vp, p3.x, p3.y, 'big', 0)).toEqual({ kind: 'body', companyId: 'big', mint: 'piece3' });
+    expect(pick(s, cam, vp, p3.x, p3.y, null, 0)).toEqual({ kind: 'planet', id: 'cover' });
+  });
+
+  it('takes the nearest of two pieces within 5 px', () => {
+    const a = pieceAt(big, 0, 0);
+    const b = pieceAt(big, 1, 0);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(5);
+    expect(pick(sky, cam, vp, b.x + 0.2, b.y, 'big', 0)).toEqual({ kind: 'body', companyId: 'big', mint: 'piece2' });
+    expect(pick(sky, cam, vp, a.x - 0.2, a.y, 'big', 0)).toEqual({ kind: 'body', companyId: 'big', mint: 'piece1' });
+  });
+
+  it('never picks the belt or the moons of a planet that is not selected', () => {
+    const m = moonAt(big, 0, 0);
+    const p = pieceAt(big, 0, 0);
+    expect(pick(sky, cam, vp, m.x, m.y, null, 0)).toBeNull();
+    expect(pick(sky, cam, vp, p.x, p.y, null, 0)).toBeNull();
+    expect(pick(sky, cam, vp, p.x, p.y, 'small', 0)).toBeNull();
+  });
+
+  it('finds a moving moon and piece where the same scene time draws them', () => {
+    const t = 7.5;
+    const m0 = moonAt(big, 0, 0);
+    const m1 = moonAt(big, 0, t);
+    expect(Math.hypot(m1.x - m0.x, m1.y - m0.y)).toBeGreaterThan(20);
+    expect(pick(sky, cam, vp, m1.x, m1.y, 'big', t)).toEqual({ kind: 'moon', companyId: 'big', mint: 'moon1' });
+    expect(pick(sky, cam, vp, m0.x, m0.y, 'big', t)).not.toEqual({ kind: 'moon', companyId: 'big', mint: 'moon1' });
+    const p1 = pieceAt(big, 0, 40);
+    expect(pick(sky, cam, vp, p1.x, p1.y, 'big', 40)?.kind).toBe('body');
+  });
+
+  it('places with the zoom and the planet scale the renderer uses', () => {
+    const zoomed: Camera = { az: 2, tilt: 5, zoom: 3 };
+    const m = moonAt(big, 0, 3, zoomed);
+    expect(pick(sky, zoomed, vp, m.x, m.y, 'big', 3)).toEqual({ kind: 'moon', companyId: 'big', mint: 'moon1' });
+    const p = pieceAt(big, 1, 3, zoomed);
+    expect(pick(sky, zoomed, vp, p.x, p.y, 'big', 3)).toEqual({ kind: 'body', companyId: 'big', mint: 'piece2' });
+  });
+
+  it('picks a planet only inside its outermost ring', () => {
+    const at = planetOnScreen(small.place.dir, cam, vp)!;
+    const ring = (small.rings[0]!.radius + small.rings[0]!.width) * at.px;
+    expect(pick(sky, cam, vp, at.x, at.y - ring + 0.5, null, 0)).toEqual({ kind: 'planet', id: 'small' });
+    expect(pick(sky, cam, vp, at.x, at.y - ring - 1.5, null, 0)).toBeNull();
+  });
+
+  it('answers nothing for a point that is not a number', () => {
+    expect(pick(sky, cam, vp, Number.NaN, 400, 'big', 0)).toBeNull();
+    expect(pick(sky, cam, vp, 800, 450, 'big', Number.NaN)).toEqual({ kind: 'planet', id: 'big' });
+  });
+});

@@ -1,11 +1,13 @@
 // The over layer, drawn with the 2D canvas above the WebGL scene: moon orbits and moons (visual direction 5.3),
-// planet labels (5.2), factories (5.8), hover and selection rings, and the double frame (5.1). Every text from the
-// published files passes through `sceneLabel` and is drawn with `fillText`.
+// planet labels (5.2), factories (5.8), hover and selection rings, the focused planet's moon names and leader-line
+// notes (6.1), and the double frame (5.1). Every text from the published files passes through `sceneLabel` and is
+// drawn with `fillText`.
 import { count } from '../../format.js';
 import { SCENE } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
-import { piecePoint, pieceSpeed } from '../sky/belt.js';
-import { planetLabel, sceneLabel, visibleLabels } from '../sky/labels.js';
+import { piecePoint, piecePosition } from '../sky/belt.js';
+import { coinName, planetLabel, sceneLabel, visibleLabels } from '../sky/labels.js';
+import { moonPosition } from '../sky/moons.js';
 import { planetScale, project } from '../sky/project.js';
 import type { Camera, Selection, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
 import { globeExtent } from './globe.js';
@@ -34,6 +36,22 @@ const FRAME = [
 ] as const;
 /** The size labels are measured at; a width at any other size is in proportion. */
 const MEASURE_PX = 100;
+/** With a planet selected, every other planet is under a paper-coloured veil this strong (visual direction 6.1). */
+export const VEIL = 0.72;
+/** Leader-line notes, in reference px: how far out the elbow is, how far up or down, the tail, the gap to the text. */
+const NOTE_REACH = 22;
+const NOTE_RISE = 24;
+const NOTE_TAIL = 10;
+const NOTE_GAP = 4;
+/** Clear space between the focused planet's top and its lowest issuer note, and between notes, in reference px. */
+const NOTE_CLEAR = 18;
+const NOTE_LINE_STYLE = ink(0.6);
+const NOTE_LINE_WIDTH = 0.7;
+const OLDEST_STYLE = ink(0.78);
+/** The paper-coloured edge round focused-view text, so it reads over orbit lines. */
+const TEXT_HALO = 3;
+/** Where the issuer notes leave their rings: up and to the right. */
+const ISSUER_NOTE_ANGLE = (-60 * Math.PI) / 180;
 
 /** Where each planet of the model is on screen this frame, in the model's order. */
 export interface Placed {
@@ -147,7 +165,7 @@ export function createOverlay(): Overlay {
     ctx.stroke();
 
     for (const m of p.moons) {
-      const at = piecePointAt(p, m.orbit, m.phase + m.speed * s.timeSec);
+      const at = moonPosition(p.belt, m, s.timeSec);
       const mx = x + at.x * unit;
       const my = y + at.y * unit;
       const r = m.radius * px;
@@ -172,7 +190,61 @@ export function createOverlay(): Overlay {
       const hovered = s.selection.hover?.kind === 'moon' && s.selection.hover.mint === m.mint && s.selection.hover.companyId === p.id;
       if (s.selection.coin === m.mint) ring(ctx, mx, my, r + 3.5 * hair, PALETTE['--focus'], 1.2 * hair);
       else if (hovered) ring(ctx, mx, my, r + 3.5 * hair, PALETTE['--ink'], ORBIT_WIDTH * hair);
+      // Every moon is named in the focused view: its name, or its shortened address when the data has none.
+      if (s.fonts) {
+        ctx.font = italic(TYPE['--size-sub-label'] * s.vp.scale);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        haloText(ctx, coinName(m.name, m.mint), mx + r + 5 * hair, my, PALETTE['--ink'], s.vp.scale);
+      }
     }
+  }
+
+  /**
+   * The focused planet's leader-line notes (visual direction 6.1): "new arrivals" at the belt's outer edge in gold
+   * (the zone where launches land), "oldest" at its inner edge, and each issuer's name beside its ring in its colour.
+   */
+  function drawNotes(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number): void {
+    const k = s.vp.scale;
+    const unit = p.place.radius * px;
+    ctx.font = italic(TYPE['--size-sub-label'] * k);
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = NOTE_LINE_WIDTH;
+
+    if (p.pieces.mints.length > 0) {
+      // Both point at the belt's left end, the notes stacked to its left.
+      const outer = piecePoint(p.belt, 1, Math.PI);
+      const inner = piecePoint(p.belt, 0, Math.PI);
+      const ox = x + outer.x * unit;
+      const oy = y + outer.y * unit;
+      const ix = x + inner.x * unit;
+      const iy = y + inner.y * unit;
+      const elbow = Math.min(ox, ix) - NOTE_REACH * k;
+      note(ctx, k, { x: ox, y: oy }, { x: elbow, y: oy - NOTE_RISE * k }, -1, 'new arrivals', PALETTE['--gold'], PALETTE['--gold']);
+      note(ctx, k, { x: ix, y: iy }, { x: elbow, y: iy + NOTE_RISE * k }, -1, 'oldest', OLDEST_STYLE, NOTE_LINE_STYLE);
+    }
+
+    // Issuer notes above the planet, clear of the globe and the belt: the outermost ring's note nearest, so no
+    // leader crosses another.
+    const named = p.rings.filter((r) => sceneLabel(r.issuer) !== '');
+    if (named.length === 0) return;
+    const outerMid = (named.at(-1)!.radius + named.at(-1)!.width / 2) * px;
+    const top = y - Math.max(beltDrop(p) * unit, globeExtent(p) * px) - NOTE_CLEAR * k;
+    const textX = x + outerMid * Math.cos(ISSUER_NOTE_ANGLE) + NOTE_REACH * k;
+    const line = TYPE['--size-sub-label'] * k * 1.5;
+    named.forEach((r, i) => {
+      const mid = (r.radius + r.width / 2) * px;
+      const anchor = { x: x + mid * Math.cos(ISSUER_NOTE_ANGLE), y: y + mid * Math.sin(ISSUER_NOTE_ANGLE) };
+      const row = top - (named.length - 1 - i) * line;
+      ctx.strokeStyle = r.colour;
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y);
+      ctx.lineTo(anchor.x, row);
+      ctx.lineTo(textX - NOTE_GAP * k, row);
+      ctx.stroke();
+      ctx.textAlign = 'left';
+      haloText(ctx, sceneLabel(r.issuer), textX, row, r.colour, k);
+    });
   }
 
   /** A ring around the selected planet's hovered or chosen belt piece. */
@@ -185,8 +257,7 @@ export function createOverlay(): Overlay {
       if (mint === null) continue;
       const i = p.pieces.mints.indexOf(mint);
       if (i < 0) continue;
-      const t = p.pieces.t[i]!;
-      const at = piecePoint(p.belt, t, p.pieces.phase[i]! + pieceSpeed(p.belt, t) * s.timeSec);
+      const at = piecePosition(p.belt, p.pieces, i, s.timeSec);
       const unit = p.place.radius * px;
       ring(ctx, x + at.x * unit, y + at.y * unit, (p.pieces.size[i]! / 2) * px + 4 * hair, colour, width * hair);
     }
@@ -222,6 +293,7 @@ export function createOverlay(): Overlay {
       const text = textOf(ctx, s.model.planets[b.index]!);
       const cx = b.x + b.w / 2;
       let y = b.y;
+      ctx.globalAlpha = s.selection.planet !== null && s.selection.planet !== b.id ? 1 - VEIL : 1;
       if (text.ticker !== '') {
         const tracking = TRACKING * b.size;
         ctx.font = display(b.size);
@@ -236,6 +308,7 @@ export function createOverlay(): Overlay {
       ctx.fillStyle = SUB_STYLE;
       ctx.fillText(text.sub, cx, y);
     }
+    ctx.globalAlpha = 1;
   }
 
   /** A launchpad: a small line-drawn factory with a saw-tooth roof and one chimney, its name below in italic. */
@@ -333,7 +406,9 @@ export function createOverlay(): Overlay {
         ctx.arc(x, y, (globeExtent(p) - 2) * px, 0, TAU);
         ctx.fill();
         ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = s.selection.planet !== null && s.selection.planet !== p.id ? 1 - VEIL : 1;
         if (p.moons.length > 0) drawMoons(ctx, s, p, x, y, px, hair);
+        ctx.globalAlpha = 1;
         if (s.selection.planet === p.id) drawPieceRings(ctx, s, p, x, y, px, hair);
         if (s.selection.hover?.kind === 'planet' && s.selection.hover.id === p.id && s.selection.planet !== p.id) {
           ring(ctx, x, y, (globeExtent(p) + 1.5) * px, PALETTE['--ink'], ORBIT_WIDTH * hair);
@@ -345,6 +420,8 @@ export function createOverlay(): Overlay {
       if (s.fonts) {
         if (s.changed) layoutLabels(ctx, s);
         drawLabels(ctx, s);
+        const focused = s.selection.planet === null ? -1 : model.planets.findIndex((p) => p.id === s.selection.planet);
+        if (focused >= 0 && placed.seen[focused] === 1) drawNotes(ctx, s, model.planets[focused]!, placed.x[focused]!, placed.y[focused]!, placed.px[focused]!);
       }
 
       // The double ruled frame, fixed to the screen. Its insets scale with the window as every scene size does;
@@ -357,19 +434,8 @@ export function createOverlay(): Overlay {
       }
     },
   };
-
-  /** A point on a planet's belt plane at `rho` planet radii: `piecePoint` for an orbit rather than a belt position. */
-  function piecePointAt(p: SkyPlanet, rho: number, angle: number): { x: number; y: number } {
-    // t = 0 of a belt whose inner edge is the orbit: the same tilted, squashed ellipse the belt uses.
-    orbit.inner = rho;
-    orbit.outer = rho;
-    orbit.squash = p.belt.squash;
-    orbit.tilt = p.belt.tilt;
-    return piecePoint(orbit, 0, angle);
-  }
 }
 
-const orbit = { inner: 1, outer: 1, squash: 1, tilt: 0 };
 
 function ring(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, colour: string, width: number): void {
   ctx.strokeStyle = colour;
@@ -377,4 +443,41 @@ function ring(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, co
   ctx.beginPath();
   ctx.arc(x, y, r, 0, TAU);
   ctx.stroke();
+}
+
+/** Text with a paper-coloured edge, so it reads over the lines it crosses. */
+function haloText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, colour: string, scale: number): void {
+  if (text === '') return;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = PALETTE['--paper'];
+  ctx.lineWidth = TEXT_HALO * scale;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = colour;
+  ctx.fillText(text, x, y);
+}
+
+/**
+ * A leader-line note: from the anchor to the elbow, a short tail along the line, then the text. `side` is -1 when the
+ * note goes left of its elbow, 1 when it goes right.
+ */
+function note(
+  ctx: CanvasRenderingContext2D,
+  scale: number,
+  anchor: { x: number; y: number },
+  elbow: { x: number; y: number },
+  side: -1 | 1,
+  text: string,
+  colour: string,
+  lineColour: string,
+): void {
+  const tail = elbow.x + side * NOTE_TAIL * scale;
+  ctx.strokeStyle = lineColour;
+  ctx.lineWidth = NOTE_LINE_WIDTH;
+  ctx.beginPath();
+  ctx.moveTo(anchor.x, anchor.y);
+  ctx.lineTo(elbow.x, elbow.y);
+  ctx.lineTo(tail, elbow.y);
+  ctx.stroke();
+  ctx.textAlign = side < 0 ? 'right' : 'left';
+  haloText(ctx, text, tail + side * NOTE_GAP * scale, elbow.y, colour, scale);
 }

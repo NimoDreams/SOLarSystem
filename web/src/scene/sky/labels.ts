@@ -1,5 +1,6 @@
 // Text the scene draws from the published files, and which planet labels are shown when they would collide.
 import { cleanText } from '@solarsystem/shared';
+import { shortAddress } from '../../format.js';
 import { SCENE } from '../legend.js';
 
 const ELLIPSIS = '\u2026';
@@ -28,6 +29,14 @@ export function planetLabel(ticker: string | null, name: string | null, max: num
   // Cleaned first, at a few times the cap, so the capitals are made from a short, visible text.
   const capitals = (text: string | null): string => sceneLabel(cleanText(text, 4 * SCENE.labelMaxChars)?.toUpperCase() ?? null, max);
   return capitals(ticker) || capitals(name);
+}
+
+/**
+ * What the scene calls a memecoin: its name as a scene label, or its shortened address when the data has no name
+ * with anything visible in it. Never a made-up name.
+ */
+export function coinName(name: string | null, mint: string): string {
+  return sceneLabel(name) || sceneLabel(shortAddress(mint));
 }
 
 interface LabelBox {

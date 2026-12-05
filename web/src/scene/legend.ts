@@ -70,6 +70,14 @@ export const SCENE = {
   starCoreMax: 2,
   starGlowMin: 3,
   starGlowMax: 12,
+  // Turning and picking (visual direction 6, 6.2): degrees per arrow key at the landing zoom (divided by the zoom),
+  // and how near the pointer must be, in reference px. A press that moves less than clickPx (css px) is a click.
+  keyTurnDeg: 6,
+  keyTiltDeg: 3,
+  clickPx: 4,
+  pickMoonPx: 4,
+  pickPiecePx: 5,
+  pickStarPx: 9,
 } as const;
 
 /** The shape of SCENE with its values widened, so a legend text can be built from other values to test it. */
