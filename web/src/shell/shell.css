@@ -255,6 +255,30 @@
   stop-opacity: 0;
 }
 
+.compass-ping {
+  /* A launch's ring: grows out from its planet's dot and fades, over SCENE.traceFadeSec (the scene's landing ring). */
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+  animation: compass-ping 1.8s ease-out forwards;
+}
+
+@keyframes compass-ping {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  to {
+    transform: scale(3.5);
+    opacity: 0;
+  }
+}
+
 .compass-issuer-xstocks { fill: var(--issuer-xstocks); }
 .compass-issuer-ondo { fill: var(--issuer-ondo); }
 .compass-issuer-backpack { fill: var(--issuer-backpack); }
@@ -267,5 +291,11 @@
   .drawer,
   .drawer-open {
     transition: none;
+  }
+
+  /* Shown still, at its size, until it is taken away. */
+  .compass-ping {
+    animation: none;
+    opacity: 0.9;
   }
 }

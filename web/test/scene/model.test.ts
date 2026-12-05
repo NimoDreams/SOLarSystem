@@ -5,7 +5,9 @@ import { readMeta, readMoons, readSystem } from '../../src/data/validate.js';
 import { PALETTE } from '../../src/scene/palette.js';
 import { planetColours } from '../../src/scene/sky/colour.js';
 import { factoryDirs, starDir } from '../../src/scene/sky/layout.js';
-import { buildSky } from '../../src/scene/sky/model.js';
+import { beltShape } from '../../src/scene/sky/belt.js';
+import { buildSky, seatModel, seatPlanet } from '../../src/scene/sky/model.js';
+import { moonRadius } from '../../src/scene/sky/moons.js';
 import { issuerRings } from '../../src/scene/sky/rings.js';
 import { company, planetEntry, system } from '../data-fixtures.js';
 import { sampleFiles } from '../data-fixtures.js';
@@ -162,5 +164,53 @@ describe('buildSky', () => {
     expect(sky.planets).toEqual([]);
     expect(sky.stars).toEqual([]);
     expect(sky.factories).toHaveLength(5);
+  });
+});
+
+describe('seatPlanet and seatModel: the newest content at the places on screen', () => {
+  function sampleSky() {
+    const files = sampleFiles();
+    const json = (k: string): unknown => JSON.parse(files.get(k)!.toString('utf8'));
+    const meta = readMeta(json(keys.meta))!;
+    const sys = readSystem(json(keys.system))!;
+    const moonsFile = readMoons(json(keys.moons))!;
+    const companies = companyViews(sys, buildRules(meta.rules));
+    const inFile = new Set(moonsFile.moons.map(coinKey));
+    const moons = coinViews({ system: sys, chunks: [], moons: moonsFile, arrivals: null }).filter((c) => inFile.has(coinKey(c)));
+    return buildSky({ companies, moons, nowSec: meta.generatedAt });
+  }
+  const sky = sampleSky();
+  const big = [...sky.planets].reverse().find((p) => p.moons.length > 0 && p.rings.length > 1)!;
+  const small = sky.planets[0]!;
+
+  it('works out again, for the new size, all that the size shapes, exactly as buildSky does', () => {
+    const seated = seatPlanet(big, small.place);
+    expect(seated.place).toBe(small.place);
+    expect(seated.rings.map((r) => ({ radius: r.radius, width: r.width }))).toEqual(issuerRings(small.place.radius, big.rings.length));
+    expect(seated.rings.map((r) => [r.colour, r.issuer])).toEqual(big.rings.map((r) => [r.colour, r.issuer]));
+    expect(seated.belt).toEqual(beltShape(big.id, small.place.radius));
+    expect(seated.moons.map((m) => m.radius)).toEqual(big.moons.map((m) => moonRadius(m.share, small.place.radius)));
+    // Content is the planet's own.
+    expect(seated.pieces).toBe(big.pieces);
+    expect(seated.bodies).toBe(big.bodies);
+    // Back at its own place it is the planet buildSky made.
+    expect(seatPlanet(seated, big.place)).toEqual(big);
+    expect(seatPlanet(big, big.place)).toBe(big);
+    // A moon's size from its share is the size buildSky gave it.
+    for (const p of sky.planets) for (const m of p.moons) expect(moonRadius(m.share, p.place.radius)).toBeCloseTo(m.radius, 12);
+  });
+
+  it('seats every planet with a place given, keeps the rest, and orders them smallest first again', () => {
+    expect(seatModel(sky, new Map(sky.planets.map((p) => [p.id, p.place])))).toBe(sky);
+    const swapped = seatModel(sky, new Map([
+      [big.id, small.place],
+      [small.id, big.place],
+    ]));
+    expect(swapped.stars).toBe(sky.stars);
+    expect(swapped.planets.map((p) => p.id).sort()).toEqual(sky.planets.map((p) => p.id).sort());
+    expect(swapped.planets.find((p) => p.id === big.id)!.place).toBe(small.place);
+    expect(swapped.planets.find((p) => p.id === small.id)!.place).toBe(big.place);
+    const radii = swapped.planets.map((p) => p.place.radius);
+    expect(radii).toEqual([...radii].sort((a, b) => a - b));
   });
 });

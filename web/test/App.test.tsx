@@ -63,6 +63,8 @@ function fakeRenderer() {
     calls.lost.push(o.onContextLost);
     return {
       setModel: () => {},
+      setLayoutBlend: () => {},
+      play: () => {},
       setCamera: () => {},
       setSelection: (sel) => void calls.selections.push(sel),
       resize: () => {},

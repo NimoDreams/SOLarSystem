@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createController } from '../../src/scene/controller.js';
+import { SCENE } from '../../src/scene/legend.js';
 import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
 import { unproject, viewportOf } from '../../src/scene/sky/project.js';
-import type { Camera } from '../../src/scene/types.js';
+import type { Camera, SkyModel, Viewport } from '../../src/scene/types.js';
 import { model, moon, pieces, planet, star } from './sky-fixtures.js';
 
 const vp = viewportOf(1600, 900)!;
@@ -16,9 +17,15 @@ const hot = planet('hot', { az: 40, el: 2 }, 30, {
 const cool = planet('cool', { az: -30, el: 4 }, 12);
 const sky = model([hot, cool], [star('starA', { az: 100, el: 25 })]);
 
+/** A model and a size from the data, as SkyView gives them: the size first, then the model, at time 0. */
+function give(c: ReturnType<typeof createController>, m: SkyModel, size: Viewport): void {
+  c.setSize(size);
+  c.offerModel(m, 0);
+}
+
 function ready(reducedMotion = false) {
   const c = createController({ reducedMotion });
-  c.setModel(sky, vp);
+  give(c, sky, vp);
   return c;
 }
 
@@ -233,10 +240,10 @@ describe('createController', () => {
     it('keeps a planet or star that is still there', () => {
       const c = ready();
       c.select({ company: 'hot', coin: 'moonA' }, { turn: true });
-      c.setModel(model([{ ...hot }, cool], sky.stars), vp);
+      give(c, model([{ ...hot }, cool], sky.stars), vp);
       expect(c.state().selection).toMatchObject({ planet: 'hot', coin: 'moonA' });
       c.select({ company: 'starA', coin: null }, { turn: false });
-      c.setModel(model([cool], sky.stars), vp);
+      give(c, model([cool], sky.stars), vp);
       expect(c.state().selection).toMatchObject({ star: 'starA' });
     });
 
@@ -245,10 +252,10 @@ describe('createController', () => {
       c.select({ company: 'hot', coin: 'moonA' }, { turn: true });
       // The moon demoted: now a belt piece. Still the planet's: still selected.
       const demoted = { ...hot, moons: [], pieces: pieces([{ mint: 'moonA', t: 0.9, phase: 0 }, { mint: 'pieceA', t: 0.5, phase: 0 }]) };
-      c.setModel(model([demoted, cool], sky.stars), vp);
+      give(c, model([demoted, cool], sky.stars), vp);
       expect(c.state().selection).toMatchObject({ planet: 'hot', coin: 'moonA' });
       // Gone from the planet altogether.
-      c.setModel(model([{ ...hot, moons: [], pieces: pieces([]) }, cool], sky.stars), vp);
+      give(c, model([{ ...hot, moons: [], pieces: pieces([]) }, cool], sky.stars), vp);
       expect(c.state().selection).toMatchObject({ planet: 'hot', coin: null });
       expect(c.state().target.zoom).toBeGreaterThan(1);
     });
@@ -258,11 +265,11 @@ describe('createController', () => {
       c.select({ company: 'hot', coin: 'pieceA' }, { turn: true });
       for (let i = 0; i < 100; i++) c.tick(0.05);
       const there = c.state().camera;
-      c.setModel(model([cool], sky.stars), vp);
+      give(c, model([cool], sky.stars), vp);
       expect(c.state().selection).toEqual({ planet: null, coin: null, star: null, hover: null });
       expect(c.state().target).toEqual({ az: there.az, tilt: there.tilt, zoom: 1 });
       c.select({ company: 'starA', coin: null }, { turn: true });
-      c.setModel(model([cool]), vp);
+      give(c, model([cool]), vp);
       expect(c.state().selection.star).toBeNull();
     });
 
@@ -270,11 +277,11 @@ describe('createController', () => {
       const c = ready();
       c.select({ company: 'hot', coin: null }, { turn: true });
       const narrow = viewportOf(1000, 900)!;
-      c.setModel(sky, narrow);
+      give(c, sky, narrow);
       expect(c.state().target).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, narrow)));
       c.key('ArrowLeft');
       const moved = c.state().target;
-      c.setModel(sky, vp);
+      give(c, sky, vp);
       expect(c.state().target).toEqual(moved);
     });
   });
@@ -287,7 +294,7 @@ describe('createController', () => {
     expect(c.state().selection).toBe(s);
     c.hover({ kind: 'star', id: 'starA' });
     expect(c.state().selection.hover).toEqual({ kind: 'star', id: 'starA' });
-    c.setModel(sky, vp);
+    give(c, sky, vp);
     expect(c.state().selection.hover).toBeNull();
   });
 
@@ -301,11 +308,11 @@ describe('createController', () => {
     for (const dt of [0, Number.NaN, -1, Infinity, 0.016]) c.tick(dt);
     expect(finiteCamera(c.state().camera)).toBe(true);
 
-    c.setModel(sky, { w: 0, h: 0, scale: 0 });
+    give(c, sky, { w: 0, h: 0, scale: 0 });
     c.dragStart(10, 10);
     c.dragMove(500, 500);
     c.dragEnd();
-    c.setModel(sky, vp);
+    give(c, sky, vp);
     c.dragStart(Number.NaN, 10);
     c.dragMove(Number.NaN, Infinity);
     c.dragEnd();
@@ -314,10 +321,212 @@ describe('createController', () => {
     c.dragEnd();
     c.turnTo(Number.NaN);
     c.select({ company: 'hot', coin: null }, { turn: true });
-    c.setModel(model([planet('odd', { az: Number.NaN, el: Number.NaN }, 0)]), vp);
+    give(c, model([planet('odd', { az: Number.NaN, el: Number.NaN }, 0)]), vp);
     c.select({ company: 'odd', coin: null }, { turn: true });
     for (const dt of [0, Number.NaN, -1, 0.016, 5]) c.tick(dt);
     for (const s of [c.state().camera, c.state().target]) expect(finiteCamera(s)).toBe(true);
+  });
+});
+
+describe('the re-rank beat and the glide (visual direction 2.4)', () => {
+  const BEAT = SCENE.rerankEverySec * 1000;
+  const GLIDE = SCENE.rerankGlideSec * 1000;
+  /** The same two planets, re-ranked: they swap sides, and `hot` grows. Content (a body count) changes too. */
+  const swapped = model([planet('hot', { az: -30, el: 4 }, 36, { bodies: 7 }), planet('cool', { az: 40, el: 2 }, 12)], sky.stars);
+  const placeOf = (m: SkyModel | null, id: string) => m!.planets.find((p) => p.id === id)!.place;
+
+  function fresh(reducedMotion = false) {
+    const c = createController({ reducedMotion });
+    c.setSize(vp);
+    return c;
+  }
+
+  it('applies the first model at once, and one whose layout is the one on screen just updates the content', () => {
+    const c = fresh();
+    expect(c.shown()).toBeNull();
+    expect(c.offerModel(sky, 1000)).toBe('applied');
+    expect(c.shown()).toBe(sky);
+    const busier = model([{ ...hot, bodies: 9 }, cool], sky.stars);
+    expect(c.offerModel(busier, 2000)).toBe('applied');
+    expect(c.shown()).toBe(busier);
+    // That did not restart the beat: a new layout one beat after the first model applies.
+    expect(c.offerModel(swapped, 1000 + BEAT)).toBe('applied');
+    expect(c.glide()).not.toBeNull();
+  });
+
+  it('holds a new layout inside the beat, while showing the newest content at the places on screen', () => {
+    const c = fresh();
+    c.offerModel(sky, 0);
+    expect(c.offerModel(swapped, BEAT - 1)).toBe('held');
+    const shown = c.shown()!;
+    expect(placeOf(shown, 'hot')).toEqual(hot.place);
+    expect(placeOf(shown, 'cool')).toEqual(cool.place);
+    // The content is the newest: the body count, and the size it is drawn at is the old one.
+    expect(shown.planets.find((p) => p.id === 'hot')!.bodies).toBe(7);
+    expect(c.drawn()).toBe(shown);
+    expect(c.glide()).toBeNull();
+    // Still held at the next frame inside the beat; applied, gliding, at the first frame after it.
+    c.update(BEAT - 1);
+    expect(placeOf(c.shown(), 'hot')).toEqual(hot.place);
+    c.update(BEAT);
+    expect(c.shown()).toBe(swapped);
+    expect(c.glide()!.k).toBe(0);
+  });
+
+  it('holds while the pointer is down, and applies once it is up', () => {
+    const c = fresh();
+    c.offerModel(sky, 0);
+    c.dragStart(800, 450);
+    expect(c.offerModel(swapped, 2 * BEAT)).toBe('held');
+    c.update(3 * BEAT);
+    expect(placeOf(c.shown(), 'hot')).toEqual(hot.place);
+    c.dragEnd();
+    c.update(3 * BEAT + 16);
+    expect(c.shown()).toBe(swapped);
+  });
+
+  it('holds while a planet is selected (not a star), and applies when the viewer steps back', () => {
+    const c = fresh();
+    c.offerModel(sky, 0);
+    c.select({ company: 'cool', coin: null }, { turn: true });
+    expect(c.offerModel(swapped, 2 * BEAT)).toBe('held');
+    c.update(3 * BEAT);
+    expect(placeOf(c.shown(), 'cool')).toEqual(cool.place);
+    // The focus is on the place the planet is drawn at.
+    expect(c.state().target).toEqual(clampCamera(focusTarget(cool.place.dir, cool.place.radius, vp)));
+    c.stepBack();
+    c.update(3 * BEAT + 16);
+    expect(c.shown()).toBe(swapped);
+
+    const d = fresh();
+    d.offerModel(sky, 0);
+    d.select({ company: 'starA', coin: null }, { turn: false });
+    expect(d.offerModel(swapped, BEAT)).toBe('applied');
+  });
+
+  it('applies the newest layout offered while it waited, never an older one', () => {
+    const c = fresh();
+    c.offerModel(sky, 0);
+    const between = model([planet('hot', { az: 10, el: 0 }, 20), planet('cool', { az: 90, el: 0 }, 8)], sky.stars);
+    expect(c.offerModel(between, 10)).toBe('held');
+    expect(c.offerModel(swapped, 20)).toBe('held');
+    c.update(BEAT);
+    expect(c.shown()).toBe(swapped);
+    c.update(BEAT + GLIDE);
+    expect(c.glide()).toBeNull();
+    expect(placeOf(c.drawn(), 'hot')).toEqual(placeOf(swapped, 'hot'));
+  });
+
+  it('glides each planet over the glide time, half-way at its middle the shorter way round, then rests', () => {
+    const c = fresh();
+    const a = model([planet('p', { az: 170, el: 10 }, 10), planet('q', { az: 0, el: 0 }, 20)]);
+    const b = model([planet('p', { az: -170, el: -6 }, 30), planet('q', { az: 0, el: 0 }, 20)]);
+    c.offerModel(a, 0);
+    expect(c.offerModel(b, BEAT)).toBe('applied');
+    c.update(BEAT + GLIDE / 2);
+    const g = c.glide()!;
+    expect(g.k).toBeCloseTo(0.5, 9);
+    expect(g.to).toBe(b);
+    // The model drawn now: the newest content at the old place, part of the way.
+    const p = c.drawn()!.planets.find((x) => x.id === 'p')!;
+    expect(Math.abs(p.place.dir.az)).toBeCloseTo(180, 9);
+    expect(p.place.dir.el).toBeCloseTo(2, 9);
+    expect(p.place.radius).toBeCloseTo(20, 9);
+    // Its rings grow with it, in proportion to the picture it had.
+    const from = g.from.planets.find((x) => x.id === 'p')!;
+    expect(p.rings[0]!.radius).toBeCloseTo(from.rings[0]!.radius * 2, 9);
+    expect(c.azNow('p')).toBeCloseTo(p.place.dir.az, 9);
+    expect(c.azNow('q')).toBe(0);
+    // Slow at the start: a tenth of the time is less than a tenth of the way.
+    c.update(BEAT + GLIDE / 10);
+    expect(c.glide()!.k).toBeLessThan(0.05);
+    c.update(BEAT + GLIDE);
+    expect(c.glide()).toBeNull();
+    expect(c.drawn()).toBe(b);
+    expect(c.azNow('p')).toBeNull();
+  });
+
+  it('a planet new to the data appears at its place and one that left goes, neither gliding', () => {
+    const c = fresh();
+    c.offerModel(sky, 0);
+    const next = model([planet('hot', { az: 50, el: 2 }, 30), planet('born', { az: 120, el: 0 }, 10)], sky.stars);
+    // The planets changed, so the layout goes on screen at once, inside the beat.
+    expect(c.offerModel(next, 1)).toBe('applied');
+    expect(c.shown()).toBe(next);
+    expect(placeOf(c.drawn(), 'born')).toEqual({ dir: { az: 120, el: 0 }, radius: 10, slot: 0 });
+    c.update(1 + GLIDE / 2);
+    expect(placeOf(c.drawn(), 'born')).toEqual({ dir: { az: 120, el: 0 }, radius: 10, slot: 0 });
+    expect(c.drawn()!.planets.map((p) => p.id).sort()).toEqual(['born', 'hot']);
+    expect(placeOf(c.drawn(), 'hot').dir.az).toBeCloseTo(45, 9);
+  });
+
+  it('applies at once, without the beat, when a planet comes or goes; still never with the pointer down or a planet selected', () => {
+    const born = model([planet('hot', { az: 50, el: 2 }, 30), cool, planet('born', { az: 120, el: 0 }, 10)], sky.stars);
+    const gone = model([planet('hot', { az: 0, el: 0 }, 24)], sky.stars);
+
+    const c = fresh();
+    c.offerModel(sky, 0);
+    expect(c.offerModel(born, 10)).toBe('applied');
+    expect(c.shown()).toBe(born);
+    // A planet leaving also applies at once, even straight after the last apply.
+    expect(c.offerModel(gone, 20)).toBe('applied');
+    expect(c.shown()).toBe(gone);
+    // The same planets in new places wait for the beat again.
+    expect(c.offerModel(model([planet('hot', { az: 30, el: 0 }, 24)], sky.stars), 30)).toBe('held');
+
+    const d = fresh();
+    d.offerModel(sky, 0);
+    d.dragStart(800, 450);
+    expect(d.offerModel(born, 10)).toBe('held');
+    d.update(20);
+    expect(d.shown()!.planets.map((p) => p.id).sort()).toEqual(['born', 'cool', 'hot']);
+    expect(placeOf(d.shown(), 'hot')).toEqual(hot.place);
+    d.dragEnd();
+    d.update(30);
+    expect(d.shown()).toBe(born);
+
+    const e = fresh();
+    e.offerModel(sky, 0);
+    e.select({ company: 'cool', coin: null }, { turn: true });
+    expect(e.offerModel(born, 10)).toBe('held');
+    e.update(20);
+    expect(e.shown()).not.toBe(born);
+    e.stepBack();
+    e.update(30);
+    expect(e.shown()).toBe(born);
+  });
+
+  it('keeps a glide going with the newest content when data arrives mid-glide; starts one from the newest content', () => {
+    const c = fresh();
+    c.offerModel(sky, 0);
+    c.offerModel(model([{ ...hot, bodies: 3 }, cool], sky.stars), 1);
+    // Applied as it is offered, the beat being over: the glide starts from the newest content.
+    expect(c.offerModel(swapped, BEAT)).toBe('applied');
+    expect(c.glide()!.from.planets.find((p) => p.id === 'hot')!.bodies).toBe(7);
+    c.update(BEAT + GLIDE / 2);
+    const busier = model([planet('hot', { az: -30, el: 4 }, 36, { bodies: 11 }), planet('cool', { az: 40, el: 2 }, 12)], sky.stars);
+    expect(c.offerModel(busier, BEAT + GLIDE / 2)).toBe('applied');
+    const g = c.glide()!;
+    expect(g.to).toBe(busier);
+    expect(g.k).toBeCloseTo(0.5, 9);
+    expect(g.from.planets.find((p) => p.id === 'hot')!.bodies).toBe(11);
+    expect(placeOf(g.from, 'hot')).toEqual(hot.place);
+  });
+
+  it('cuts instead of gliding under reduced motion, and stops a glide when the setting comes on', () => {
+    const c = fresh(true);
+    c.offerModel(sky, 0);
+    c.offerModel(swapped, BEAT);
+    expect(c.glide()).toBeNull();
+    expect(c.drawn()).toBe(swapped);
+
+    const d = fresh();
+    d.offerModel(sky, 0);
+    d.offerModel(swapped, BEAT);
+    expect(d.glide()).not.toBeNull();
+    d.setReducedMotion(true);
+    expect(d.glide()).toBeNull();
+    expect(d.drawn()).toBe(swapped);
   });
 });
 

@@ -1,7 +1,8 @@
 // The compass strip (visual direction 7.5): the whole circle of the sky flattened into a ruled strip, azimuth 0 (the
 // hottest planet) in the middle and the point behind the viewer at both ends. One dot per planet, the view as a pair of
 // brackets, and a click turns the sky there. The brackets follow the camera every frame without React: the sky calls
-// the function the strip gives it, which moves a few attributes.
+// the function the strip gives it, which moves a few attributes; while planets glide to new ranks it moves their dots
+// the same way. A launch sends a gold ring out from its planet's dot.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type MouseEvent } from 'react';
 import { SCENE } from '../scene/legend.js';
 import type { Camera, Viewport } from '../scene/types.js';
@@ -17,8 +18,23 @@ export interface CompassPlanet {
   label: string;
 }
 
-/** Gives the strip a function to call with the camera and the drawing area at every frame; returns a function that stops it. */
-export type FollowCamera = (fn: (camera: Camera, vp: Viewport | null) => void) => () => void;
+/**
+ * Where a gliding planet's dot is now, by planet id: its azimuth, or null when it is where the strip's props put it.
+ * Given only while a glide is under way.
+ */
+export type AzNow = (id: string) => number | null;
+
+/**
+ * Gives the strip a function to call at every frame with the camera, the drawing area and, while planets glide, where
+ * they are; returns a function that stops it.
+ */
+export type FollowCamera = (fn: (camera: Camera, vp: Viewport | null, azNow?: AzNow | null) => void) => () => void;
+
+/** A launch's ring on the compass: `key` tells one from another, `id` is its planet. */
+export interface CompassPing {
+  key: number;
+  id: string;
+}
 
 // The strip's own geometry, in css px (it is page chrome: its type is the theme's, and only its width follows the window).
 const HEIGHT = 58;
@@ -31,6 +47,8 @@ const BRACKET_ARM = 5;
 /** A surging planet's gold glow, as a multiple of its dot's radius; the selected one's white ring, outside its dot. */
 const SURGE_GLOW = 2.6;
 const SELECTED_GAP = 2.5;
+/** A launch's ring starts this far outside its planet's dot. */
+const PING_GAP = 1.5;
 const QUIET_INSET = 2;
 /** The width drawn for before the strip is measured (and where nothing measures it, as in tests). */
 const UNMEASURED = 1200;
@@ -72,8 +90,11 @@ export function Compass(p: {
   turnTo: (az: number) => void;
   follow: FollowCamera;
   note?: string | null;
+  /** The launches whose rings are showing; each ring grows from its planet's dot and fades (it stays still under reduced motion). */
+  pings?: ReadonlyArray<CompassPing>;
 }): JSX.Element {
   const { planets, selected, turnTo, follow } = p;
+  const pings = p.pings ?? [];
   // An id usable in `url(#…)`: React's own ids carry characters a url reference does not take.
   const glowId = `compass-glow-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const svg = useRef<SVGSVGElement>(null);
@@ -81,6 +102,11 @@ export function Compass(p: {
   const view = useRef<{ fillA: SVGRectElement | null; fillB: SVGRectElement | null; left: SVGPathElement | null; right: SVGPathElement | null }>({ fillA: null, fillB: null, left: null, right: null });
   const last = useRef<{ camera: Camera; vp: Viewport | null } | null>(null);
   const shown = useRef('');
+  /** Each planet's dot, ring and glow, moved together while it glides; and whether any is moved now. */
+  const dotGroups = useRef(new Map<string, SVGGElement>());
+  const shifted = useRef(false);
+  const azOf = useRef(new Map<string, number>());
+  azOf.current = new Map(planets.map((d) => [d.id, d.az]));
 
   // The strip's width in css px: the drawing is made at that size, so its type and lines keep the theme's sizes.
   useLayoutEffect(() => {
@@ -97,8 +123,29 @@ export function Compass(p: {
   }, []);
 
   /** Moves the brackets and the fill between them to the camera's view; the same view twice moves nothing. */
+  /** Moves the dots of gliding planets to where they are now; with none gliding, puts every dot back. */
+  const glide = useCallback(
+    (azNow: AzNow | null): void => {
+      if (azNow === null) {
+        if (!shifted.current) return;
+        shifted.current = false;
+        for (const g of dotGroups.current.values()) g.removeAttribute('transform');
+        return;
+      }
+      shifted.current = true;
+      for (const [id, g] of dotGroups.current) {
+        const az = azNow(id);
+        const at = azOf.current.get(id);
+        if (az === null || at === undefined) g.removeAttribute('transform');
+        else g.setAttribute('transform', `translate(${(xOf(wrap(az), width) - xOf(wrap(at), width)).toFixed(2)} 0)`);
+      }
+    },
+    [width],
+  );
+
   const place = useCallback(
-    (camera: Camera, vp: Viewport | null): void => {
+    (camera: Camera, vp: Viewport | null, azNow: AzNow | null = null): void => {
+      glide(azNow);
       last.current = { camera, vp };
       const v = view.current;
       if (v.fillA === null || v.fillB === null || v.left === null || v.right === null) return;
@@ -129,7 +176,7 @@ export function Compass(p: {
       v.left.setAttribute('d', `M${(x0 + BRACKET_ARM).toFixed(2)} ${VIEW_TOP}H${x0.toFixed(2)}V${BASE_Y}H${(x0 + BRACKET_ARM).toFixed(2)}`);
       v.right.setAttribute('d', `M${(x1 - BRACKET_ARM).toFixed(2)} ${VIEW_TOP}H${x1.toFixed(2)}V${BASE_Y}H${(x1 - BRACKET_ARM).toFixed(2)}`);
     },
-    [width],
+    [width, glide],
   );
 
   useEffect(() => follow(place), [follow, place]);
@@ -192,12 +239,24 @@ export function Compass(p: {
             const x = xOf(wrap(d.az), width);
             const r = dotRadius(d.radius);
             return (
-              <g key={d.id}>
+              <g
+                key={d.id}
+                ref={(el) => {
+                  if (el === null) dotGroups.current.delete(d.id);
+                  else dotGroups.current.set(d.id, el);
+                }}
+              >
                 {d.surging && <circle className="compass-surge" cx={x} cy={DOT_Y} r={r * SURGE_GLOW} fill={`url(#${glowId})`} />}
                 <circle className={`compass-dot compass-${d.colour.slice(2)}`} cx={x} cy={DOT_Y} r={r} role="listitem" aria-label={d.label} data-az={d.az}>
                   <title>{d.label}</title>
                 </circle>
                 {d.id === selected && <circle className="compass-selected" cx={x} cy={DOT_Y} r={r + SELECTED_GAP} />}
+                {/* A launch's ring goes out from the dot as it is drawn, moving with it mid-glide. */}
+                {pings
+                  .filter((ping) => ping.id === d.id)
+                  .map((ping) => (
+                    <circle key={ping.key} className="compass-ping" aria-hidden="true" cx={x} cy={DOT_Y} r={r + PING_GAP} />
+                  ))}
               </g>
             );
           })}

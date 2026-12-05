@@ -7,8 +7,8 @@ import { PALETTE, paletteColour } from '../palette.js';
 import type { SkyModel, SkyPlanet, SkyStar } from '../types.js';
 import { buildPieces, beltShape } from './belt.js';
 import { GREY, planetColours } from './colour.js';
-import { factoryDirs, layoutPlanets, starDir } from './layout.js';
-import { buildMoons } from './moons.js';
+import { factoryDirs, layoutPlanets, starDir, type PlanetPlace } from './layout.js';
+import { buildMoons, moonRadius } from './moons.js';
 import { issuerRings } from './rings.js';
 
 /** A star without market data (visual direction 5.6). */
@@ -22,6 +22,45 @@ function starScale(cap: number | null): number {
   const lo = Math.log10(SCENE.starCapMinUsd);
   const k = (Math.log10(cap) - lo) / (Math.log10(SCENE.starCapMaxUsd) - lo);
   return Math.min(1, Math.max(0, k));
+}
+
+/** Planets smallest first, as the globes are drawn; equal sizes by id. */
+const bySize = (a: SkyPlanet, b: SkyPlanet): number => a.place.radius - b.place.radius || byId(a.id, b.id);
+
+const samePlace = (a: PlanetPlace, b: PlanetPlace): boolean => a.radius === b.radius && a.slot === b.slot && a.dir.az === b.dir.az && a.dir.el === b.dir.el;
+
+/**
+ * A planet at another place and size: what its size shapes (its issuer rings, its belt's extent, its moons' sizes)
+ * is worked out again for the new radius, exactly as `buildSky` works it out; everything else is the planet's own.
+ * The place it has gives the planet itself.
+ */
+export function seatPlanet(p: SkyPlanet, place: PlanetPlace): SkyPlanet {
+  if (samePlace(place, p.place)) return p;
+  const geometry = issuerRings(place.radius, p.rings.length);
+  return {
+    ...p,
+    place,
+    rings: p.rings.map((r, k) => ({ colour: r.colour, issuer: r.issuer, ...geometry[k]! })),
+    belt: beltShape(p.id, place.radius),
+    moons: p.moons.map((m) => ({ ...m, radius: moonRadius(m.share, place.radius) })),
+  };
+}
+
+/**
+ * The model's planets at the places given for them (a planet with none keeps its own), smallest first. Its stars,
+ * factories and everything else are the model's. The same places give the model itself.
+ */
+export function seatModel(m: SkyModel, places: ReadonlyMap<string, PlanetPlace>): SkyModel {
+  let moved = false;
+  const planets = m.planets.map((p) => {
+    const place = places.get(p.id);
+    const seated = place === undefined ? p : seatPlanet(p, place);
+    if (seated !== p) moved = true;
+    return seated;
+  });
+  if (!moved) return m;
+  planets.sort(bySize);
+  return { ...m, planets };
 }
 
 export function buildSky(i: { companies: ReadonlyArray<CompanyView>; moons: ReadonlyArray<CoinView>; nowSec: number }): SkyModel {
@@ -61,7 +100,7 @@ export function buildSky(i: { companies: ReadonlyArray<CompanyView>; moons: Read
       moons: buildMoons(bodies, moonsOf.get(c.id) ?? [], place.radius),
     };
   });
-  planets.sort((a, b) => a.place.radius - b.place.radius || byId(a.id, b.id));
+  planets.sort(bySize);
 
   const stars = i.companies
     .filter((c) => c.kind === 'star')

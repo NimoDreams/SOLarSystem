@@ -51,6 +51,8 @@ export interface SkyMoon {
   name: string | null;
   orbit: number;
   radius: number;
+  /** Its 24h volume on the scale moon sizes use, 0..1: with the planet's radius it gives `radius`. */
+  share: number;
   speed: number;
   phase: number;
 }
@@ -111,6 +113,16 @@ export interface Selection {
   hover: Hit | null;
 }
 
+/**
+ * Something that happened, for the sky to show (visual direction 5.5, 5.8): a launch, with the factory it came
+ * from (null when its launchpad is not one of the factories) and whether it may fly; a promotion or demotion; a
+ * star that became a planet.
+ */
+export type SceneEvent =
+  | { kind: 'launch'; companyId: string; mint: string; factory: string | null; flight: boolean }
+  | { kind: 'promoted' | 'demoted'; companyId: string; mint: string }
+  | { kind: 'newPlanet'; companyId: string };
+
 /** What draws the sky. It keeps what it is given and draws it when `frame` is called; nothing is drawn before a size. */
 export interface SkyRenderer {
   setModel(m: SkyModel): void;
@@ -118,8 +130,22 @@ export interface SkyRenderer {
   setSelection(s: Selection): void;
   /** The drawing area in css px and the device pixel ratio to draw at. */
   resize(vp: Viewport, dpr: number): void;
-  /** Draws one frame. Belts, moons and twinkle take their angle from `timeSec`: the same time gives the same picture. */
-  frame(timeSec: number): void;
+  /**
+   * Draws `from` with each planet part of the way, `k` (0..1, already eased), from its place in `from` to its place
+   * in `to`: straight in elevation, the shorter way round in azimuth, its size in proportion. `from` becomes the
+   * model drawn, as with `setModel`; a planet missing from `to` stays where it is.
+   */
+  setLayoutBlend(from: SkyModel, to: SkyModel, k: number): void;
+  /**
+   * Shows an event. A launch flies from its factory and lands with a ring, or only rings when it may not fly; the
+   * others only redraw. `clockSec` is the event clock, which runs on under reduced motion.
+   */
+  play(e: SceneEvent, clockSec: number): void;
+  /**
+   * Draws one frame. Belts, moons, twinkle and the halo's pulse take their angle from `timeSec`: the same time gives
+   * the same picture. Flights and rings take theirs from `clockSec`, the clock `play` was given.
+   */
+  frame(timeSec: number, clockSec: number): void;
   dispose(): void;
 }
 

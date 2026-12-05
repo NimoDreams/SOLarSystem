@@ -2,18 +2,23 @@
 // graticule, 2D. Middle: stars, belts and globes, three.js, transparent, with no lights and no post-processing.
 // Over: orbits, moons, labels and the frame, 2D. This file owns the canvases and the order of a frame; what each
 // thing looks like is in the file named after it. three.js is imported here and in belts.ts and stars.ts only.
-import { CanvasTexture, DoubleSide, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderer } from 'three';
+import { CanvasTexture, DoubleSide, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector3, WebGLRenderer, type IUniform } from 'three';
 import { SCENE } from '../legend.js';
+import { PALETTE, rgb01 } from '../palette.js';
+import { blendInto } from '../sky/glide.js';
 import { planetOnScreen } from '../sky/project.js';
-import type { Camera, RendererFactory, Selection, SkyModel, SkyPlanet, Viewport } from '../types.js';
+import type { Camera, Dir, RendererFactory, Selection, SkyModel, SkyPlanet, Viewport } from '../types.js';
 import { createBelts, type Belt } from './belts.js';
+import { createEffects, landingOf, mayFly, type PlanetNow } from './effects.js';
 import { drawGlobe, globeExtent } from './globe.js';
 import { createOverlay, VEIL, type Placed } from './overlay.js';
 import { drawGraticule, drawPaper } from './paper.js';
-import { createStars, OVER, softSprite } from './stars.js';
+import { ADDITIVE, createStars, LIGHT, OVER, softSprite } from './stars.js';
 
 /** A globe's image has this many pixels for each one it covers at the landing zoom, so it stays sharp a little way in. */
 const GLOBE_OVERSAMPLE = 2;
+/** Globe images made ahead in one frame while planets glide (see prepareAhead). */
+const GLOBES_AHEAD_PER_FRAME = 2;
 /** The draw order: stars first, then five steps per planet (far belt, far glows, globe, near belt, near glows). */
 const FIRST_PLANET_ORDER = 10;
 const ORDER_STEP = 5;
@@ -30,6 +35,21 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
+// A surging planet's halo: the soft sprite in gold, added as light, pulsing (visual direction 5.2).
+const HALO_FRAGMENT = /* glsl */ `
+uniform sampler2D uMap;
+uniform vec3 uColour;
+uniform float uPulse;
+uniform float uFade;
+varying vec2 vUv;
+${LIGHT}
+void main() {
+  gl_FragColor = light(uColour * (texture2D(uMap, vUv).a * uPulse * uFade));
+}
+`;
+/** The halo's brightness at the top of its pulse, and how far down the pulse takes it. */
+const HALO_ALPHA = 0.55;
+const HALO_DIP = 0.35;
 // The image arrives with its colours already multiplied by their opacity.
 const QUAD_FRAGMENT = /* glsl */ `
 uniform sampler2D uMap;
@@ -46,6 +66,8 @@ interface Drawn {
   planet: SkyPlanet;
   belt: Belt | null;
   quad: Mesh<PlaneGeometry, ShaderMaterial>;
+  /** The gold halo of a surging planet. */
+  halo: Mesh<PlaneGeometry, ShaderMaterial> | null;
   /** From the centre to the globe image's edge, in reference px. */
   extent: number;
   /** From the centre to the furthest thing the planet draws, in reference px. */
@@ -120,6 +142,13 @@ export const createRenderer: RendererFactory = (host, o) => {
   const belts = createBelts(sprite);
   const quadGeometry = new PlaneGeometry(1, 1);
   const overlay = createOverlay();
+  const effects = createEffects({ reducedMotion: o.reducedMotion });
+  // What every halo shares: the sprite, the gold, and the pulse, which stands still under reduced motion.
+  const haloShared: Record<string, IUniform> = {
+    uMap: { value: sprite },
+    uColour: { value: new Vector3(...rgb01(PALETTE['--gold-glow'])) },
+    uPulse: { value: HALO_ALPHA },
+  };
 
   let model: SkyModel | null = null;
   let cam: Camera = { az: 0, tilt: 0, zoom: 1 };
@@ -127,7 +156,13 @@ export const createRenderer: RendererFactory = (host, o) => {
   let vp: Viewport | null = null;
   let dpr = 1;
   let drawn: Drawn[] = [];
-  let placed: Placed = { x: new Float32Array(0), y: new Float32Array(0), px: new Float32Array(0), seen: new Uint8Array(0) };
+  let placed: Placed = { x: new Float32Array(0), y: new Float32Array(0), px: new Float32Array(0), k: new Float32Array(0), seen: new Uint8Array(0) };
+  /** Where each planet is drawn now (mid-glide, part of the way): azimuth, elevation and radius, in the model's order. */
+  let now = { az: new Float64Array(0), el: new Float64Array(0), radius: new Float64Array(0) };
+  /** A glide under way: each planet's place in the model it is going to (its own when it is not there), and how far. */
+  let blend: { to: SkyModel; az: Float64Array; el: Float64Array; radius: Float64Array; k: number } | null = null;
+  /** The model's planets by id. */
+  let indexOf = new Map<string, number>();
   let paper: HTMLCanvasElement | null = null;
   /** The model, camera, size or selection changed since the last frame: places and the under layer are stale. */
   let changed = true;
@@ -159,6 +194,10 @@ export const createRenderer: RendererFactory = (host, o) => {
     for (const d of drawn) {
       scene.remove(d.quad);
       d.quad.material.dispose();
+      if (d.halo !== null) {
+        scene.remove(d.halo);
+        d.halo.material.dispose();
+      }
       if (keep?.get(d.planet.id) !== d) d.texture?.dispose();
       if (d.belt !== null) {
         scene.remove(...d.belt.objects);
@@ -168,31 +207,87 @@ export const createRenderer: RendererFactory = (host, o) => {
     drawn = [];
   }
 
-  /** The globe image a planet needs now: finer and stronger when selected, stronger when hovered. */
-  function dress(d: Drawn, view: Viewport): void {
-    const p = d.planet;
+  /** How a planet's globe image is to be drawn now: finer and stronger when selected, stronger when hovered. */
+  function lookOf(p: SkyPlanet, view: Viewport) {
     const selected = selection.planet === p.id;
     const hovered = selection.hover?.kind === 'planet' && selection.hover.id === p.id;
     const zoom = selected ? Math.min(SCENE.focusZoomMax, SCENE.focusZoomRadius / p.place.radius) : 1;
     // Quarter steps, so dragging a window's edge does not redraw every globe at every pixel.
     const resolution = Math.ceil(view.scale * dpr * zoom * (selected ? 1.15 : GLOBE_OVERSAMPLE) * 4) / 4;
     const look = `${resolution}|${selected ? 'fine' : ''}|${selected || hovered ? 'lit' : ''}`;
+    return { look, draw: () => globeTexture(drawGlobe(p, { resolution, zoom, fine: selected, lit: selected || hovered })) };
+  }
+
+  /** The globe image a planet needs now. */
+  function dress(d: Drawn, view: Viewport): void {
+    const { look, draw } = lookOf(d.planet, view);
     if (d.look === look && d.texture !== null) return;
     d.texture?.dispose();
-    d.texture = globeTexture(drawGlobe(p, { resolution, zoom, fine: selected, lit: selected || hovered }));
+    d.texture = draw();
     d.look = look;
     d.quad.material.uniforms['uMap']!.value = d.texture;
   }
 
-  /** Where every planet is on screen, and which are worth drawing. */
+  /**
+   * Globe images made ahead for the model a glide is going to, by planet id, so its end does not redraw every globe
+   * in one frame: a few each frame while it glides (those on screen), sent to the graphics card as they are made.
+   * `setModel` takes the ones that still fit and releases the rest.
+   */
+  let ahead = new Map<string, { depicts: string; look: string; texture: CanvasTexture }>();
+  function prepareAhead(view: Viewport): void {
+    if (blend === null) return;
+    let budget = GLOBES_AHEAD_PER_FRAME;
+    for (const q of blend.to.planets) {
+      if (budget === 0) return;
+      const i = indexOf.get(q.id);
+      if (i === undefined || placed.seen[i] !== 1) continue;
+      const depicts = depiction(q);
+      if (drawn[i]!.depicts === depicts || ahead.get(q.id)?.depicts === depicts) continue;
+      const { look, draw } = lookOf(q, view);
+      ahead.get(q.id)?.texture.dispose();
+      const texture = draw();
+      gl.initTexture(texture);
+      ahead.set(q.id, { depicts, look, texture });
+      budget -= 1;
+    }
+  }
+
+  // Scratch for placing, so a frame allocates nothing of its own.
+  const dir: Dir = { az: 0, el: 0 };
+  const mid = { az: 0, el: 0, radius: 0 };
+  const fromPlace = { dir: { az: 0, el: 0 }, radius: 0, slot: 0 };
+  const toPlace = { dir: { az: 0, el: 0 }, radius: 0, slot: 0 };
+
+  /** Where every planet is on screen, and which are worth drawing. Mid-glide each is part of the way, scaled. */
   function place(m: SkyModel, view: Viewport): void {
     for (let i = 0; i < drawn.length; i++) {
       const d = drawn[i]!;
-      const at = planetOnScreen(m.planets[i]!.place.dir, cam, view);
+      const p = m.planets[i]!;
+      let radius = p.place.radius;
+      dir.az = p.place.dir.az;
+      dir.el = p.place.dir.el;
+      if (blend !== null) {
+        fromPlace.dir.az = p.place.dir.az;
+        fromPlace.dir.el = p.place.dir.el;
+        fromPlace.radius = p.place.radius;
+        toPlace.dir.az = blend.az[i]!;
+        toPlace.dir.el = blend.el[i]!;
+        toPlace.radius = blend.radius[i]!;
+        blendInto(mid, fromPlace, toPlace, blend.k);
+        dir.az = mid.az;
+        dir.el = mid.el;
+        radius = mid.radius;
+      }
+      now.az[i] = dir.az;
+      now.el[i] = dir.el;
+      now.radius[i] = radius;
+      const scale = p.place.radius > 0 ? radius / p.place.radius : 1;
+      placed.k[i] = scale;
+      const at = planetOnScreen(dir, cam, view);
       let seen = false;
       if (at !== null) {
         const px = at.px;
-        const reach = d.reach * px;
+        const reach = d.reach * px * scale;
         seen = at.x + reach > 0 && at.x - reach < view.w && at.y + reach + LABEL_ROOM * px > 0 && at.y - reach < view.h;
         placed.x[i] = at.x;
         placed.y[i] = at.y;
@@ -200,6 +295,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       }
       placed.seen[i] = seen ? 1 : 0;
       d.quad.visible = seen;
+      if (d.halo !== null) d.halo.visible = seen;
       d.belt?.show(seen);
       if (!seen) continue;
       // With a planet selected, every other planet lies under a paper-coloured veil (visual direction 6.1).
@@ -208,43 +304,116 @@ export const createRenderer: RendererFactory = (host, o) => {
       d.belt?.fade(fade);
       const px = placed.px[i]!;
       dress(d, view);
-      const side = 2 * d.extent * px;
+      const side = 2 * d.extent * px * scale;
       d.quad.position.set(placed.x[i]!, placed.y[i]!, 0);
       d.quad.scale.set(side, side, 1);
       d.quad.updateMatrix();
-      d.belt?.place(placed.x[i]!, placed.y[i]!, d.planet.place.radius * px, px);
+      d.belt?.place(placed.x[i]!, placed.y[i]!, p.place.radius * px * scale, px);
+      if (d.halo !== null) {
+        d.halo.material.uniforms['uFade']!.value = fade;
+        const halo = 2 * SCENE.haloRadius * p.place.radius * px * scale;
+        d.halo.position.set(placed.x[i]!, placed.y[i]!, 0);
+        d.halo.scale.set(halo, halo, 1);
+        d.halo.updateMatrix();
+      }
     }
   }
 
+  /** Where a planet is drawn now, for the flights: false when it is not in the model. */
+  const planetNow = (id: string, out: PlanetNow): boolean => {
+    const i = indexOf.get(id);
+    if (i === undefined || model === null) return false;
+    out.az = now.az[i]!;
+    out.el = now.el[i]!;
+    out.radius = now.radius[i]!;
+    out.belt = model.planets[i]!.belt;
+    return true;
+  };
+
+  function setModel(m: SkyModel): void {
+    // A planet that looks the same in the new model keeps its globe image: a poll that moves only belts and
+    // moons draws and uploads no globe. Images of planets that left or changed are released.
+    const kept = new Map<string, Drawn>();
+    const next = new Map(m.planets.map((p) => [p.id, depiction(p)]));
+    for (const d of drawn) if (d.texture !== null && next.get(d.planet.id) === d.depicts) kept.set(d.planet.id, d);
+    clearPlanets(kept);
+    const images = new Map<string, { texture: CanvasTexture | null; look: string }>(kept);
+    // Images made ahead during a glide stand in for the ones they were made for; any other is released.
+    for (const [id, a] of ahead) {
+      if (!images.has(id) && next.get(id) === a.depicts) images.set(id, a);
+      else a.texture.dispose();
+    }
+    ahead = new Map();
+    model = m;
+    blend = null;
+    stars.setModel(m.stars);
+    drawn = m.planets.map((planet, i) => {
+      const order = FIRST_PLANET_ORDER + ORDER_STEP * i;
+      const before = images.get(planet.id);
+      const belt = belts.make(planet, order);
+      const quad = new Mesh(quadGeometry, new ShaderMaterial({ uniforms: { uMap: { value: before?.texture ?? null }, uFade: { value: 1 } }, vertexShader: QUAD_VERTEX, fragmentShader: QUAD_FRAGMENT, side: DoubleSide, ...OVER }));
+      quad.renderOrder = order + 2;
+      quad.matrixAutoUpdate = false;
+      quad.frustumCulled = false;
+      quad.visible = false;
+      scene.add(quad);
+      let halo: Drawn['halo'] = null;
+      if (planet.surging) {
+        halo = new Mesh(quadGeometry, new ShaderMaterial({ uniforms: { ...haloShared, uFade: { value: 1 } }, vertexShader: QUAD_VERTEX, fragmentShader: HALO_FRAGMENT, side: DoubleSide, ...ADDITIVE }));
+        // Under everything the planet draws, over the planets drawn before it.
+        halo.renderOrder = order - 0.5;
+        halo.matrixAutoUpdate = false;
+        halo.frustumCulled = false;
+        halo.visible = false;
+        scene.add(halo);
+      }
+      if (belt !== null) scene.add(...belt.objects);
+      const extent = globeExtent(planet);
+      const lastMoon = planet.moons.at(-1);
+      const moonReach = lastMoon === undefined ? 0 : lastMoon.orbit * planet.place.radius + planet.place.radius * SCENE.moonRadiusShare + 4;
+      const haloReach = planet.surging ? SCENE.haloRadius * planet.place.radius : 0;
+      return { planet, belt, quad, halo, extent, reach: Math.max(extent, planet.belt.outer * planet.place.radius + 8, moonReach, haloReach), depicts: next.get(planet.id)!, texture: before?.texture ?? null, look: before?.look ?? '' };
+    });
+    const n = m.planets.length;
+    placed = { x: new Float32Array(n), y: new Float32Array(n), px: new Float32Array(n), k: new Float32Array(n).fill(1), seen: new Uint8Array(n) };
+    now = { az: new Float64Array(n), el: new Float64Array(n), radius: new Float64Array(n) };
+    indexOf = new Map(m.planets.map((p, i) => [p.id, i]));
+    changed = true;
+  }
+
   return {
-    setModel(m) {
-      // A planet that looks the same in the new model keeps its globe image: a poll that moves only belts and
-      // moons draws and uploads no globe. Images of planets that left or changed are released.
-      const kept = new Map<string, Drawn>();
-      const next = new Map(m.planets.map((p) => [p.id, depiction(p)]));
-      for (const d of drawn) if (d.texture !== null && next.get(d.planet.id) === d.depicts) kept.set(d.planet.id, d);
-      clearPlanets(kept);
-      model = m;
-      stars.setModel(m.stars);
-      drawn = m.planets.map((planet, i) => {
-        const order = FIRST_PLANET_ORDER + ORDER_STEP * i;
-        const before = kept.get(planet.id);
-        const belt = belts.make(planet, order);
-        const quad = new Mesh(quadGeometry, new ShaderMaterial({ uniforms: { uMap: { value: before?.texture ?? null }, uFade: { value: 1 } }, vertexShader: QUAD_VERTEX, fragmentShader: QUAD_FRAGMENT, side: DoubleSide, ...OVER }));
-        quad.renderOrder = order + 2;
-        quad.matrixAutoUpdate = false;
-        quad.frustumCulled = false;
-        quad.visible = false;
-        scene.add(quad);
-        if (belt !== null) scene.add(...belt.objects);
-        const extent = globeExtent(planet);
-        const lastMoon = planet.moons.at(-1);
-        const moonReach = lastMoon === undefined ? 0 : lastMoon.orbit * planet.place.radius + planet.place.radius * SCENE.moonRadiusShare + 4;
-        return { planet, belt, quad, extent, reach: Math.max(extent, planet.belt.outer * planet.place.radius + 8, moonReach), depicts: next.get(planet.id)!, texture: before?.texture ?? null, look: before?.look ?? '' };
-      });
-      const n = m.planets.length;
-      placed = { x: new Float32Array(n), y: new Float32Array(n), px: new Float32Array(n), seen: new Uint8Array(n) };
+    setModel,
+    setLayoutBlend(from, to, k) {
+      if (from !== model) setModel(from);
+      const m = model!;
+      if (blend === null || blend.to !== to) {
+        const n = m.planets.length;
+        const there = new Map(to.planets.map((p) => [p.id, p.place]));
+        const b = { to, az: new Float64Array(n), el: new Float64Array(n), radius: new Float64Array(n), k: 0 };
+        m.planets.forEach((p, i) => {
+          const q = there.get(p.id) ?? p.place;
+          b.az[i] = q.dir.az;
+          b.el[i] = q.dir.el;
+          b.radius[i] = q.radius;
+        });
+        blend = b;
+        changed = true;
+      }
+      const kk = Number.isFinite(k) ? Math.min(1, Math.max(0, k)) : 1;
+      if (kk !== blend.k) {
+        blend.k = kk;
+        changed = true;
+      }
+    },
+    play(e, clockSec) {
       changed = true;
+      if (e.kind !== 'launch' || model === null) return;
+      const i = indexOf.get(e.companyId);
+      if (i === undefined) return;
+      const p = model.planets[i]!;
+      const factory = e.factory === null ? undefined : model.factories.find((f) => f.dex === e.factory);
+      const flies = e.flight && mayFly(e.factory, factory !== undefined, o.reducedMotion, effects.flying(clockSec));
+      effects.launch({ companyId: p.id, from: flies ? factory!.dir : null, landing: landingOf(p.pieces, e.mint), mint: e.mint, belt: p.belt }, clockSec);
     },
     setCamera(c) {
       if (c.az === cam.az && c.tilt === cam.tilt && c.zoom === cam.zoom) return;
@@ -273,11 +442,12 @@ export const createRenderer: RendererFactory = (host, o) => {
       paper = drawPaper(view, dpr);
       changed = true;
     },
-    frame(timeSec) {
+    frame(timeSec, clockSec) {
       if (disposed || model === null || vp === null || paper === null) return;
-      if (!changed && timeSec === lastTime) return;
+      if (!changed && timeSec === lastTime && !effects.busy()) return;
       if (changed) {
         place(model, vp);
+        prepareAhead(vp);
         stars.setView(cam, vp, dpr);
         underCtx.setTransform(1, 0, 0, 1, 0, 0);
         underCtx.drawImage(paper, 0, 0);
@@ -286,12 +456,15 @@ export const createRenderer: RendererFactory = (host, o) => {
       }
       stars.setTime(timeSec);
       belts.setTime(timeSec);
+      // The halo breathes on the scene's clock, so it stands still under reduced motion.
+      haloShared['uPulse']!.value = HALO_ALPHA * (1 - HALO_DIP * (0.5 - 0.5 * Math.cos((2 * Math.PI * timeSec) / SCENE.haloPulseSec)));
       gl.render(scene, camera);
 
       overCtx.setTransform(1, 0, 0, 1, 0, 0);
       overCtx.clearRect(0, 0, over.width, over.height);
       overCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       overlay.draw(overCtx, { model, placed, cam, vp, selection, timeSec, fonts, changed });
+      effects.draw({ ctx: overCtx, cam, vp, timeSec, clockSec, planet: planetNow });
       changed = false;
       lastTime = timeSec;
     },
@@ -302,6 +475,8 @@ export const createRenderer: RendererFactory = (host, o) => {
       faces?.removeEventListener('loadingdone', fontsArrived);
       middle.removeEventListener('webglcontextlost', onLost);
       clearPlanets();
+      for (const a of ahead.values()) a.texture.dispose();
+      ahead.clear();
       scene.remove(...stars.objects);
       stars.dispose();
       quadGeometry.dispose();

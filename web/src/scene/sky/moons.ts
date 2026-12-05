@@ -27,14 +27,18 @@ const bySeniority = (a: MoonIn, b: MoonIn): number => {
   return a.mint < b.mint ? -1 : a.mint > b.mint ? 1 : 0;
 };
 
-/** A moon's radius in css px: 24h volume on a log scale, from the smallest up to a share of the planet's radius. */
-function moonRadius(volume: number | null, planetRadius: number): number {
-  const min = SCENE.moonRadiusMin;
-  if (volume === null || !Number.isFinite(volume) || volume <= 0) return min;
+/** A moon's 24h volume on a log scale, 0..1: 0 at the smallest size's volume or less (or none known), 1 at the largest's. */
+function moonShare(volume: number | null): number {
+  if (volume === null || !Number.isFinite(volume) || volume <= 0) return 0;
   const lo = Math.log10(SCENE.moonVolumeMinUsd);
   const k = (Math.log10(volume) - lo) / (Math.log10(SCENE.moonVolumeMaxUsd) - lo);
-  const r = min + (planetRadius * SCENE.moonRadiusShare - min) * Math.min(1, Math.max(0, k));
-  return Math.max(min, r);
+  return Math.min(1, Math.max(0, k));
+}
+
+/** A moon's radius in css px around a planet of `planetRadius`: from the smallest up to a share of the planet's radius. */
+export function moonRadius(share: number, planetRadius: number): number {
+  const min = SCENE.moonRadiusMin;
+  return Math.max(min, min + (planetRadius * SCENE.moonRadiusShare - min) * share);
 }
 
 /**
@@ -55,7 +59,8 @@ export function buildMoons(bodies: ReadonlyArray<Body>, rows: ReadonlyArray<Coin
     mint: m.mint,
     name: m.name,
     orbit: SCENE.moonOrbitStart + SCENE.moonOrbitStep * k,
-    radius: moonRadius(m.volume, planetRadius),
+    radius: moonRadius(moonShare(m.volume), planetRadius),
+    share: moonShare(m.volume),
     speed: SCENE.moonSpeedInner - ((SCENE.moonSpeedInner - SCENE.moonSpeedOuter) * Math.min(k, SCENE.moonSpeedSteps)) / SCENE.moonSpeedSteps,
     phase: 2 * Math.PI * hash01(m.mint, 'phase'),
   }));

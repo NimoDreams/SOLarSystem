@@ -3,7 +3,7 @@
 // notes (6.1), and the double frame (5.1). Every text from the published files passes through `sceneLabel` and is
 // drawn with `fillText`.
 import { count } from '../../format.js';
-import { SCENE } from '../legend.js';
+import { SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
 import { piecePoint, piecePosition } from '../sky/belt.js';
 import { coinName, planetLabel, sceneLabel, visibleLabels } from '../sky/labels.js';
@@ -59,6 +59,8 @@ export interface Placed {
   y: Float32Array;
   /** css px per reference px at the planet: the viewport's scale times the planet's own. */
   px: Float32Array;
+  /** How much bigger the planet is drawn than its model says: mid-glide, its size now over its size before; else 1. */
+  k: Float32Array;
   /** 1 when the planet is in front of the viewer and on screen. */
   seen: Uint8Array;
 }
@@ -79,9 +81,12 @@ export interface OverlayScene {
 interface LabelText {
   ticker: string;
   sub: string;
-  /** Widths at MEASURE_PX. */
+  /** "surging" and the space after it, in gold before `sub`; empty when the planet is not surging. */
+  surge: string;
+  /** Widths at MEASURE_PX; `subWidth` is the whole line's, `surge` included. */
   tickerWidth: number;
   subWidth: number;
+  surgeWidth: number;
 }
 
 interface LabelBox {
@@ -124,12 +129,14 @@ export function createOverlay(): Overlay {
     if (known !== undefined) return known;
     const ticker = planetLabel(p.ticker, p.name);
     const sub = `${count(p.bodies)} ${p.bodies === 1 ? 'body' : 'bodies'}`;
+    const surge = p.surging ? `${SURGING_WORD} ` : '';
     ctx.font = display(MEASURE_PX);
     setTracking(ctx, TRACKING * MEASURE_PX);
     const tickerWidth = ctx.measureText(ticker).width;
     setTracking(ctx, 0);
     ctx.font = italic(MEASURE_PX);
-    const made = { ticker, sub, tickerWidth, subWidth: ctx.measureText(sub).width };
+    const surgeWidth = surge === '' ? 0 : ctx.measureText(surge).width;
+    const made = { ticker, sub, surge, tickerWidth, subWidth: surgeWidth + ctx.measureText(sub).width, surgeWidth };
     texts.set(p, made);
     return made;
   }
@@ -270,13 +277,15 @@ export function createOverlay(): Overlay {
     s.model.planets.forEach((p, i) => {
       if (s.placed.seen[i] !== 1) return;
       const px = s.placed.px[i]!;
+      // Mid-glide the planet is drawn bigger or smaller than its model; its words keep their size.
+      const drawnPx = px * s.placed.k[i]!;
       const text = textOf(ctx, p);
       const size = (p.place.radius > SCENE.bigPlanetRadius ? TYPE['--size-planet-label'] : TYPE['--size-planet-label-small']) * px * shrink;
       const subSize = TYPE['--size-sub-label'] * px * shrink;
       const w = Math.max((text.tickerWidth * size) / MEASURE_PX, (text.subWidth * subSize) / MEASURE_PX);
       const h = (text.ticker === '' ? 0 : size * 1.3) + subSize * 1.3;
       // Below the belt's lowest point, and never on the globe's own rings.
-      const top = s.placed.y[i]! + Math.max(beltDrop(p) * p.place.radius, globeExtent(p)) * px + LABEL_GAP * px * shrink;
+      const top = s.placed.y[i]! + Math.max(beltDrop(p) * p.place.radius, globeExtent(p)) * drawnPx + LABEL_GAP * px * shrink;
       boxes.push({ id: p.id, x: s.placed.x[i]! - w / 2, y: top, w, h, radius: p.place.radius, index: i, size, subSize });
     });
     always.clear();
@@ -305,8 +314,19 @@ export function createOverlay(): Overlay {
         y += b.size * 1.3;
       }
       ctx.font = italic(b.subSize);
+      if (text.surge === '') {
+        ctx.fillStyle = SUB_STYLE;
+        ctx.fillText(text.sub, cx, y);
+        continue;
+      }
+      // "surging" in gold, then the count: the line is centred as one.
+      const left = cx - (text.subWidth * b.subSize) / MEASURE_PX / 2;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = PALETTE['--gold'];
+      ctx.fillText(text.surge, left, y);
       ctx.fillStyle = SUB_STYLE;
-      ctx.fillText(text.sub, cx, y);
+      ctx.fillText(text.sub, left + (text.surgeWidth * b.subSize) / MEASURE_PX, y);
+      ctx.textAlign = 'center';
     }
     ctx.globalAlpha = 1;
   }
@@ -399,7 +419,8 @@ export function createOverlay(): Overlay {
         const p = model.planets[i]!;
         const x = placed.x[i]!;
         const y = placed.y[i]!;
-        const px = placed.px[i]!;
+        // Mid-glide the planet is drawn at the size it has reached.
+        const px = placed.px[i]! * placed.k[i]!;
         const hair = px * hairOfZoom;
         ctx.globalCompositeOperation = 'destination-out';
         ctx.beginPath();
@@ -421,7 +442,7 @@ export function createOverlay(): Overlay {
         if (s.changed) layoutLabels(ctx, s);
         drawLabels(ctx, s);
         const focused = s.selection.planet === null ? -1 : model.planets.findIndex((p) => p.id === s.selection.planet);
-        if (focused >= 0 && placed.seen[focused] === 1) drawNotes(ctx, s, model.planets[focused]!, placed.x[focused]!, placed.y[focused]!, placed.px[focused]!);
+        if (focused >= 0 && placed.seen[focused] === 1) drawNotes(ctx, s, model.planets[focused]!, placed.x[focused]!, placed.y[focused]!, placed.px[focused]! * placed.k[focused]!);
       }
 
       // The double ruled frame, fixed to the screen. Its insets scale with the window as every scene size does;

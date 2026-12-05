@@ -166,6 +166,13 @@ describe('the built site', () => {
     }
   });
 
+  it('holds no trace of the dev-only replay switch, its label or its surging and turned ranks', () => {
+    for (const file of distFiles().filter((f) => isText(readFileSync(f)))) {
+      const text = read(file);
+      for (const mark of ['replaySample', 'launches replayed', 'drawn surging', 'ranks turned', 'development only']) expect(text.includes(mark), `${file}: ${mark}`).toBe(false);
+    }
+  });
+
   it('the source reaches three.js only through the renderer, which only SkyView loads, on demand', () => {
     const src = path.join(WEB, 'src');
     const rel = (f: string): string => path.relative(src, f).split(path.sep).join('/');

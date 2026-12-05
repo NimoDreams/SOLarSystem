@@ -38,6 +38,19 @@ export const SCENE = {
   maxFlights: 12,
   labelMaxChars: 24,
 
+  // Events (visual direction 5.2, 5.8, 7.5): an arrival is shown when it is new to the list and the list before was
+  // seen at most arrivalGapSec earlier on the data's clock (a longer gap starts afresh); a launch also needs to be
+  // fresh (freshHours). A flight takes flightSec, easing out, and arcs up by flightArc of the angle it crosses; on
+  // landing its trace fades and the gold ring grows to landingRingPx (reference px) over traceFadeSec. A surging
+  // planet's halo reaches haloRadius planet radii from its centre and pulses once every haloPulseSec.
+  arrivalGapSec: 180,
+  flightSec: 2.5,
+  flightArc: 0.18,
+  traceFadeSec: 1.8,
+  landingRingPx: 18,
+  haloRadius: 3.4,
+  haloPulseSec: 4,
+
   // Belt extent and shape, in planet radii (visual direction 5.4).
   beltInner: 1.55,
   beltOuter: 2.45,
@@ -82,6 +95,9 @@ export const SCENE = {
   pickPiecePx: 5,
   pickStarPx: 9,
 } as const;
+
+/** The word a surging planet carries, in gold: under its name in the sky and beside its heat rank in its panel. */
+export const SURGING_WORD = 'surging';
 
 /** The shape of SCENE with its values widened, so a legend text can be built from other values to test it. */
 export type SceneValues = {
@@ -128,15 +144,18 @@ export const LEGEND: ReadonlyArray<{ id: string; title: string; text: (scene?: S
     text: (s = SCENE) =>
       'Where a planet sits shows its heat: how unusual its activity is right now. The hottest planet is straight ahead when the page opens. Hotter planets sit nearer the front and the quietest meet behind you. ' +
       `They are spread over ${countWord(s.rowElevationsDeg.length)} loose rows around eye level, each planet a little off its row, so the hottest few sit together in front of you. ` +
-      `Ranks are brought up to date every ${span(s.rerankEverySec)}. When they change, planets glide to their new places over ${s.rerankGlideSec} seconds, never while you hold the pointer down or have a planet selected. ` +
+      `New ranks and sizes are put in place at most once every ${span(s.rerankEverySec)}, and never while you hold the pointer down or have a planet selected: then they wait until you let go or step back. ` +
+      `When they change, planets glide to their new places and sizes over ${s.rerankGlideSec} seconds, the shorter way round; with reduced motion turned on they move at once. ` +
+      'What a planet holds, its belt, its moons and its count of bodies, is always up to date. ' +
       'A company not yet on the stock list sits at the quiet end, after the ranked planets, in grey.',
   },
   {
     id: 'halo',
     title: 'The gold halo',
-    text: (_s = SCENE, r = RULES) =>
+    text: (s = SCENE, r = RULES) =>
       `A planet is surging when its ratio, worked out as above, reaches ${r.surgeRatio.value} times and its activity is at least ${usd(r.surgeActivityUsd.value)}. ` +
-      'A surging planet wears a soft gold halo that pulses slowly. Gold in the sky always means something is happening.',
+      `A surging planet wears a soft gold halo, reaching about ${s.haloRadius} times its radius from its centre, that pulses slowly (with reduced motion turned on it is still), and the word ${SURGING_WORD} in gold under its name. ` +
+      'Gold in the sky always means something is happening.',
   },
   {
     id: 'rings',
@@ -209,7 +228,9 @@ export const LEGEND: ReadonlyArray<{ id: string; title: string; text: (scene?: S
       "When a memecoin launches, a gold point flies from its factory to the outer edge of its planet's belt, and a thin gold ring marks where it lands. " +
       'A memecoin from any other launchpad has no factory and appears with the ring alone. ' +
       `At most ${s.maxFlights} flights are shown at once: in a burst, the rest land with the ring alone. ` +
-      'With reduced motion turned on, every launch shows its ring without the flight.',
+      'With reduced motion turned on, every launch shows its ring without the flight. ' +
+      "Every launch also sends a gold ring out from its planet's dot on the compass as it lands. " +
+      `Only launches that arrive while the page is open, and less than ${s.freshHours} hours old, are shown this way; after more than ${span(s.arrivalGapSec)} without news, as when the page was hidden, what arrived meanwhile is not replayed. The feed lists them all.`,
   },
   {
     id: 'not-drawn',

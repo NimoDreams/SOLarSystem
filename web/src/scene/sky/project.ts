@@ -20,23 +20,42 @@ function focal(cam: Camera, vp: Viewport): number {
   return SCENE.focalRef * vp.scale * cam.zoom;
 }
 
+/** A point on screen and its depth, as `project` gives it; written into by `projectTo`. */
+export interface Projected {
+  x: number;
+  y: number;
+  z: number;
+}
+
 /**
- * Gnomonic projection. The azimuth is taken relative to the camera first, so a direction equal to the
- * camera's lands exactly on the centre. Null when the point is behind the viewer or edge-on (z <= 0.05).
+ * `project` without allocating: writes the point for azimuth `az` and elevation `el` (degrees) into `out` and says
+ * whether there is one. For what is drawn every frame.
  */
-export function project(d: Dir, cam: Camera, vp: Viewport): { x: number; y: number; z: number } | null {
-  const da = wrapAz(d.az - cam.az) * RAD;
-  const cosEl = Math.cos(d.el * RAD);
+export function projectTo(out: Projected, az: number, el: number, cam: Camera, vp: Viewport): boolean {
+  const da = wrapAz(az - cam.az) * RAD;
+  const cosEl = Math.cos(el * RAD);
   const x = cosEl * Math.sin(da);
-  const y = Math.sin(d.el * RAD);
+  const y = Math.sin(el * RAD);
   const z = cosEl * Math.cos(da);
   const sinT = Math.sin(cam.tilt * RAD);
   const cosT = Math.cos(cam.tilt * RAD);
   const zc = z * cosT + y * sinT;
-  if (!(zc > NEAR)) return null;
+  if (!(zc > NEAR)) return false;
   const yc = y * cosT - z * sinT;
   const f = focal(cam, vp);
-  return { x: vp.w / 2 + (f * x) / zc, y: vp.h / 2 - (f * yc) / zc, z: zc };
+  out.x = vp.w / 2 + (f * x) / zc;
+  out.y = vp.h / 2 - (f * yc) / zc;
+  out.z = zc;
+  return true;
+}
+
+/**
+ * Gnomonic projection. The azimuth is taken relative to the camera first, so a direction equal to the
+ * camera's lands exactly on the centre. Null when the point is behind the viewer or edge-on (z <= 0.05).
+ */
+export function project(d: Dir, cam: Camera, vp: Viewport): Projected | null {
+  const out = { x: 0, y: 0, z: 0 };
+  return projectTo(out, d.az, d.el, cam, vp) ? out : null;
 }
 
 /** The direction under a screen point; the inverse of `project`. */

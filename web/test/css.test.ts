@@ -114,9 +114,9 @@ describe('stylesheets', () => {
   it('draws the compass with classes and presentation attributes only, never a style', () => {
     const source = readFileSync(join(src, 'shell/Compass.tsx'), 'utf8');
     expect(source).not.toMatch(/\bstyle\s*=/);
-    // Gold only on HOTTEST NOW and the surge glow.
+    // Gold only on HOTTEST NOW, the surge glow and a launch's ring.
     const shell = css('shell/shell.css');
     const gold = [...shell.matchAll(/([^{}]+)\{[^}]*var\(--gold(?:-glow)?\)[^}]*\}/g)].map((m) => m[1]!.trim()).filter((sel) => sel.includes('compass'));
-    expect(gold.sort()).toEqual(['.compass-glow-core', '.compass-glow-edge', '.compass-hot']);
+    expect(gold.sort()).toEqual(['.compass-glow-core', '.compass-glow-edge', '.compass-hot', '.compass-ping']);
   });
 });
