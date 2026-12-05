@@ -53,7 +53,7 @@ describe('the sample snapshot, end to end', () => {
     expect(coins.filter((c) => c.live).length).toBe(bodies.size);
     expect(new Set(coins.map((c) => `${c.mint}|${c.companyId}`)).size).toBe(coins.length);
     const nvidia = await store.loadPlanet('nvidia');
-    expect(nvidia?.memecoins.length).toBe(raw(keys.planet('nvidia'))['memecoins']!.length);
+    expect(nvidia?.file.memecoins.length).toBe(raw(keys.planet('nvidia'))['memecoins']!.length);
     expect(warn).not.toHaveBeenCalled();
     store.stop();
   });

@@ -5,7 +5,8 @@ import { ArrivalsFeed } from '../src/cards/ArrivalsFeed.js';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
 import { SidePanel } from '../src/cards/SidePanel.js';
 import { when } from '../src/format.js';
-import { at, dataFrom, fakeStore, renderWith, type FakeStore } from './cards-helpers.js';
+import type { LoadedPlanet } from '../src/data/store.js';
+import { at, dataFrom, fakeStore, filed, renderWith, type FakeStore } from './cards-helpers.js';
 import { addr, arrival, chunk, company, meta, moons, row, T0 } from './data-fixtures.js';
 
 beforeEach(() => at(''));
@@ -31,7 +32,7 @@ const DETAILS: TokenDetails = {
 };
 
 /** A token card for one row, from moons.json (a moon) or the table chunks (anything else). */
-function open(r: Partial<TableRow>, o: { loadPlanet?: (id: string) => Promise<PlanetFile | null>; extra?: React.ReactNode } = {}): FakeStore {
+function open(r: Partial<TableRow>, o: { loadPlanet?: (id: string) => Promise<LoadedPlanet | null>; extra?: React.ReactNode } = {}): FakeStore {
   const full = row({ mint: MINT, ...r });
   at(`?company=${full.companyId}&coin=${full.mint}`);
   const isMoon = full.tier === 'moon';
@@ -163,7 +164,7 @@ describe('the token card', () => {
   it('a coin the planet file has is not looked for in the full list', async () => {
     at(`?company=nvidia&coin=${MINT}`);
     const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'From File' })] };
-    const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(file));
+    const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(filed(file)));
     renderWith(store, <SidePanel />);
     expect(await within(card()).findByRole('heading', { name: 'From File' })).toBeTruthy();
     expect(store.needTables).not.toHaveBeenCalled();
@@ -172,7 +173,8 @@ describe('the token card', () => {
   it("a planet file's row keeps the time it was published with, and follows a new file", async () => {
     at(`?company=nvidia&coin=${MINT}`);
     let file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Filed', liquidityUsd: 11111 })] };
-    const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(file));
+    let fileAt = T0;
+    const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(filed(file, fileAt)));
     renderWith(store, <SidePanel />, T0 + 300);
     await within(card()).findByRole('heading', { name: 'Filed' });
     const timeOf = (): string => {
@@ -189,6 +191,7 @@ describe('the token card', () => {
     expect(timeOf()).toContain(`As of ${when(T0)}`);
     // A new planet file: the card shows its row and its time.
     file = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Filed', liquidityUsd: 77777 })] };
+    fileAt = T0 + 120;
     store.update({ meta: meta({ generatedAt: T0 + 120 }, { planets: { nvidia: 'eeeeeeeeeeeeeeee' } }) });
     await waitFor(() => expect(figure(/Liquidity/).textContent).toBe('$77,777'));
     expect(store.loadPlanet).toHaveBeenCalledTimes(2);
@@ -198,7 +201,7 @@ describe('the token card', () => {
   it('a newer moons.json row wins over an older planet file row', async () => {
     at(`?company=nvidia&coin=${MINT}`);
     const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, tier: 'moon', liquidityUsd: 61000 })] };
-    const store = fakeStore(dataFrom({ companies: [company()], moons: moons([row({ mint: MINT, tier: 'moon', liquidityUsd: 60000 })]) }), () => Promise.resolve(file));
+    const store = fakeStore(dataFrom({ companies: [company()], moons: moons([row({ mint: MINT, tier: 'moon', liquidityUsd: 60000 })]) }), () => Promise.resolve(filed(file)));
     renderWith(store, <SidePanel />);
     await waitFor(() => expect(figure(/Liquidity/).textContent).toBe('$61,000'));
     store.update({
@@ -207,9 +210,47 @@ describe('the token card', () => {
     expect(figure(/Liquidity/).textContent).toBe('$65,000');
   });
 
+  it("a cached planet file keeps its own time, for this card and another coin's", async () => {
+    // Two polls after the file arrived: meta is newer, the file (same hash) is not.
+    const OTHER = addr('other');
+    const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Filed' }), row({ mint: OTHER, name: 'Sibling' })] };
+    const data = dataFrom({ companies: [company()], meta: meta({ generatedAt: T0 + 120 }) });
+    for (const coin of [MINT, OTHER]) {
+      at(`?company=nvidia&coin=${coin}`);
+      renderWith(fakeStore({ ...data, publishedAt: { system: T0, moons: null, arrivals: T0 } }, () => Promise.resolve(filed(file, T0))), <SidePanel />, T0 + 300);
+      await within(card()).findByRole('heading', { name: coin === MINT ? 'Filed' : 'Sibling' });
+      const price = figure(/Price/);
+      fireEvent.click(price);
+      expect(sourceOf(price)).toContain(`As of ${when(T0)}, 5 min ago.`);
+      cleanup();
+      closeOpenDisclosure();
+    }
+  });
+
+  it('when a new planet file cannot be fetched, the old one keeps its time and a newer known row wins', async () => {
+    const old: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, tier: 'moon', name: 'Old', liquidityUsd: 61000 })] };
+    // The store hands back the old file with its own time T0, though meta named a new one at T0 + 60.
+    const loader = () => Promise.resolve(filed(old, T0));
+    at(`?company=nvidia&coin=${MINT}`);
+    const fresh = dataFrom({ companies: [company()], meta: meta({ generatedAt: T0 + 60 }), moons: moons([row({ mint: MINT, tier: 'moon', name: 'Known', liquidityUsd: 65000 })]) });
+    const store = fakeStore(fresh, loader);
+    renderWith(store, <SidePanel />, T0 + 120);
+    await waitFor(() => expect(store.loadPlanet).toHaveBeenCalled());
+    await act(async () => {});
+    expect(within(card()).getByRole('heading', { level: 2 }).textContent).toBe('Known');
+    expect(figure(/Liquidity/).textContent).toBe('$65,000');
+    cleanup();
+    // No known row: the old row, dated by its own file.
+    renderWith(fakeStore(dataFrom({ companies: [company()], meta: meta({ generatedAt: T0 + 60 }) }), loader), <SidePanel />, T0 + 120);
+    await within(card()).findByRole('heading', { name: 'Old' });
+    const price = figure(/Price/);
+    fireEvent.click(price);
+    expect(sourceOf(price)).toContain(`As of ${when(T0)}`);
+  });
+
   it('takes the fresher row from the planet file when it arrives', async () => {
     const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [{ ...row({ mint: MINT, liquidityUsd: 99999 }) }] };
-    const store = open({ tier: 'asteroid', liquidityUsd: 3000 }, { loadPlanet: () => Promise.resolve(file) });
+    const store = open({ tier: 'asteroid', liquidityUsd: 3000 }, { loadPlanet: () => Promise.resolve(filed(file)) });
     expect(store.loadPlanet).toHaveBeenCalledWith('nvidia');
     await waitFor(() => expect(figure(/Liquidity/).textContent).toBe('$99,999'));
   });
@@ -217,7 +258,7 @@ describe('the token card', () => {
   it('a late planet file for a card that is no longer open changes nothing', async () => {
     let resolve: (f: PlanetFile) => void = () => {};
     const pending = new Promise<PlanetFile>((r) => (resolve = r));
-    open({ tier: 'asteroid', liquidityUsd: 3000 }, { loadPlanet: (id) => (id === 'nvidia' ? pending : Promise.resolve(null)) });
+    open({ tier: 'asteroid', liquidityUsd: 3000 }, { loadPlanet: (id) => (id === 'nvidia' ? pending.then((f) => filed(f)) : Promise.resolve(null)) });
     // Another coin opens before the file arrives.
     const other = addr('other');
     act(() => {

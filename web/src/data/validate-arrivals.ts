@@ -6,7 +6,8 @@ function detailRecord(x: unknown): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(obj(x) ?? {})) {
     const n = num(v);
-    if (n !== null && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k)) out[k] = n;
+    // A threshold is a dollar bar: whole dollars, cut down, as the rule values are.
+    if (n !== null && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k)) out[k] = k === 'threshold' ? Math.trunc(n) : n;
   }
   return out;
 }

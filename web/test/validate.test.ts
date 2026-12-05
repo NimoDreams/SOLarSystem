@@ -6,6 +6,16 @@ import { addr, arrival, arrivals, body, chunk, company, json, meta, moons, plane
 const cp = String.fromCodePoint;
 
 describe('validation of published files', () => {
+  it('cuts dollar bars and event thresholds down to whole dollars, and leaves other values alone', () => {
+    const m = readMeta(json({ ...meta(), rules: { ...meta().rules, moonLiquidityUsd: 50000.5, activeVolumeUsd: 1.9, surgeRatio: 2.5, moonDemoteMinGapSec: 86400 } }));
+    expect(m?.rules.moonLiquidityUsd).toBe(50000);
+    expect(m?.rules.activeVolumeUsd).toBe(1);
+    expect(m?.rules.surgeRatio).toBe(2.5);
+    expect(m?.rules.moonDemoteMinGapSec).toBe(86400);
+    const e = readArrivals(json(arrivals([arrival({ kind: 'promoted', detail: { liquidityUsd: 61234.99, threshold: 50000.5 } })])));
+    expect(e?.events[0]?.detail).toEqual({ liquidityUsd: 61234.99, threshold: 50000 });
+  });
+
   it('accepts every file of the sample', () => {
     const files = sampleFiles();
     expect(files.size).toBe(49);

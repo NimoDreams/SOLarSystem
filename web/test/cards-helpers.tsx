@@ -4,13 +4,13 @@ import { act, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { vi, type Mock } from 'vitest';
 import { coinViews, companyViews } from '../src/data/merge.js';
-import { createStore, StoreProvider, type Data, type Store } from '../src/data/store.js';
+import { createStore, StoreProvider, type Data, type LoadedPlanet, type Store } from '../src/data/store.js';
 import { NowProvider } from '../src/state/now.js';
 import { meta as metaFile, system, T0 } from './data-fixtures.js';
 
 export interface FakeStore extends Store {
   needTables: Mock<() => void>;
-  loadPlanet: Mock<(id: string) => Promise<PlanetFile | null>>;
+  loadPlanet: Mock<(id: string) => Promise<LoadedPlanet | null>>;
   /** Replaces the snapshot and tells the subscribers, as a poll would. */
   update(d: Partial<Data>): void;
 }
@@ -36,13 +36,16 @@ export function dataFrom(o: {
     moons: o.moons ? coinViews({ system: sys, chunks: [], moons: o.moons, arrivals }).filter((c) => c.tier === 'moon' && c.nameFrom === 'moons') : [],
     coins: o.chunks ? coinViews({ system: sys, chunks: o.chunks, moons: o.moons ?? null, arrivals }) : [],
     arrivals: arrivals.events,
-    viewsAt: meta.generatedAt,
+    publishedAt: { system: meta.generatedAt, moons: o.moons ? meta.generatedAt : null, arrivals: meta.generatedAt },
     tablesState,
     tablesAsOf: tablesState === 'ready' ? T0 - 1200 : null,
   };
 }
 
-export function fakeStore(data: Partial<Data>, loadPlanet?: (id: string) => Promise<PlanetFile | null>): FakeStore {
+/** A planet file as the store hands it out: with the time it was published (T0 unless given). */
+export const filed = (file: PlanetFile, publishedAt: number | null = T0): LoadedPlanet => ({ file, publishedAt });
+
+export function fakeStore(data: Partial<Data>, loadPlanet?: (id: string) => Promise<LoadedPlanet | null>): FakeStore {
   const idle = createStore({
     fetcher: () => Promise.reject(new Error('no network in tests')),
     base: '/data/v1/',
@@ -61,7 +64,7 @@ export function fakeStore(data: Partial<Data>, loadPlanet?: (id: string) => Prom
       return () => listeners.delete(fn);
     },
     needTables: vi.fn<() => void>(),
-    loadPlanet: vi.fn<(id: string) => Promise<PlanetFile | null>>(loadPlanet ?? (() => Promise.resolve(null))),
+    loadPlanet: vi.fn<(id: string) => Promise<LoadedPlanet | null>>(loadPlanet ?? (() => Promise.resolve(null))),
     update(d: Partial<Data>) {
       snapshot = { ...snapshot, ...d };
       act(() => {

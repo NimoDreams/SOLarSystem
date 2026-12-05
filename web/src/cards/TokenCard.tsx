@@ -3,7 +3,7 @@
 import { links, type MemecoinRow, type Tier, type TokenDetails } from '@solarsystem/shared';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CoinView, CompanyView } from '../data/merge.js';
-import { useData, useStore, type Data } from '../data/store.js';
+import { useData, useStore, type Data, type LoadedPlanet } from '../data/store.js';
 import { age, coinLabel, count, money, NA, percent, shortAddress } from '../format.js';
 import { useNow } from '../state/now.js';
 import { useView } from '../state/useView.js';
@@ -32,17 +32,23 @@ function knownRow(d: Data, companyId: string, mint: string): CoinView | null {
 /** A planet file's row as a card row. */
 const fromPlanet = (r: MemecoinRow, companyId: string): CoinView => ({ ...r, companyId, live: false, nameFrom: 'planet' });
 
-/** The publish time of a known row: its table's when it is a table row in no body, else that of the views. */
-const knownAt = (row: CoinView, d: Data): number | null => (row.nameFrom === 'tables' && !row.live ? d.tablesAsOf : d.viewsAt);
+type Time = [number | null, string];
 
-/** When a row's figures were read, and what to say about it. `publishedAt` is the publish time of its file. */
-function figureTimes(row: CoinView, publishedAt: number | null, d: Data): { price: [number | null, string]; pool: [number | null, string] } {
-  const published: [number | null, string] = [publishedAt, PUBLISHED];
-  if (row.nameFrom !== 'tables') return { price: published, pool: published };
-  const table: [number | null, string] = [d.tablesAsOf, FROM_TABLE];
-  // A table row in this minute's bodies carries this minute's liquidity and volume.
-  return { price: table, pool: row.live ? published : table };
+/**
+ * When a row's figures were published, and what to say about it. A planet file's row is as old as the file
+ * (`fileAt`). Otherwise price and the rest come from moons.json or the table chunks, each with its own time,
+ * and liquidity and volume from system.json when the row is in its bodies (live); a row known only from a
+ * body has system.json's time throughout.
+ */
+function figureTimes(row: CoinView, fileAt: number | null, d: Data): { price: Time; pool: Time } {
+  if (row.nameFrom === 'planet') return { price: [fileAt, PUBLISHED], pool: [fileAt, PUBLISHED] };
+  const system: Time = [d.publishedAt.system, PUBLISHED];
+  const own: Time = row.nameFrom === 'moons' ? [d.publishedAt.moons, PUBLISHED] : row.nameFrom === 'tables' ? [d.tablesAsOf, FROM_TABLE] : system;
+  return { price: own, pool: row.live ? system : own };
 }
+
+/** A known row's publish time, to weigh against a planet file's: that of the file its price came from. */
+const knownAt = (row: CoinView, d: Data): number | null => figureTimes(row, null, d).price[0];
 
 const share = (n: number | null): string => (n === null || !Number.isFinite(n) ? NA : `${(Math.round(n * 100) / 100).toFixed(2)}%`);
 const authority = (v: boolean | null, yes: string, no: string): string => (v === null ? NA : v ? yes : no);
@@ -166,16 +172,14 @@ export function TokenCard({ company, mint }: { company: CompanyView; mint: strin
 
   useEffect(() => {
     let current = true;
-    const settle = (r: MemecoinRow | undefined): void => {
+    const settle = (loaded: LoadedPlanet | null): void => {
+      const r = loaded?.file.memecoins.find((m) => m.mint === mint);
       if (!current) return;
-      // Its time is that of the meta held when the file arrived: the file was published with it, not later.
-      if (r !== undefined) setFromFile({ row: fromPlanet(r, company.id), publishedAt: store.get().meta?.generatedAt ?? null });
+      // Its time is the file's own, from the store: when the first meta named the file it actually returned.
+      if (r !== undefined && loaded !== null) setFromFile({ row: fromPlanet(r, company.id), publishedAt: loaded.publishedAt });
       setPlanetAnswered(true);
     };
-    store.loadPlanet(company.id).then(
-      (file) => settle(file?.memecoins.find((m) => m.mint === mint)),
-      () => settle(undefined),
-    );
+    store.loadPlanet(company.id).then(settle, () => settle(null));
     return () => {
       current = false;
     };
