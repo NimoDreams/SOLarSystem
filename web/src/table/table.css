@@ -116,7 +116,7 @@
 }
 
 .filter input::placeholder {
-  color: var(--ink-35);
+  color: var(--ink-55);
   font-style: italic;
 }
 
@@ -144,6 +144,8 @@
 
 /* The scroll area fills what is left of the page; the rows scroll under the sticky headings. */
 .table-scroll {
+  /* Positioned for the visually hidden text in its rows (see .feed-list in cards.css). */
+  position: relative;
   flex: 1;
   min-height: 240px;
   overflow: auto;

@@ -5,6 +5,11 @@
   box-sizing: border-box;
 }
 
+:root {
+  /* Scrollbars and native controls in their dark form, on the dark paper. */
+  color-scheme: dark;
+}
+
 html {
   background-color: var(--paper);
 }
@@ -37,6 +42,8 @@ a {
   flex-direction: column;
   /* A fixed height, so the tables fill what is left under the masthead and scroll inside it. */
   height: 100vh;
+  /* Where supported: the visible height on phones, whose toolbars 100vh ignores. */
+  height: 100dvh;
   padding: 32px 36px;
 }
 
