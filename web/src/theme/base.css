@@ -1,0 +1,102 @@
+/* Page base and the shell of visual direction 7.1, without the sky. Colours come from tokens.css only. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--paper);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-variant-numeric: var(--numbers);
+  background-color: var(--paper);
+  /* The vignette: the corners darken; drawn by CSS, no image. */
+  background-image: radial-gradient(ellipse at center, transparent 55%, var(--vignette) 100%);
+  background-attachment: fixed;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The double ruled frame fixed to the screen (visual direction 5.1): a 1.2 px line inset 14 px
+   and a 0.6 px line inset 20 px, ink at 35%. Content sits inside the inner line. */
+.frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding: 32px 36px;
+}
+
+.frame::before,
+.frame::after {
+  content: '';
+  position: fixed;
+  pointer-events: none;
+  border-style: solid;
+  border-color: var(--ink-35);
+}
+
+.frame::before {
+  inset: 14px;
+  border-width: 1.2px;
+}
+
+.frame::after {
+  inset: 20px;
+  border-width: 0.6px;
+}
+
+.masthead {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+}
+
+.wordmark {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--size-wordmark);
+  font-weight: 400;
+  letter-spacing: var(--tracking-wordmark);
+}
+
+.wordmark-sol {
+  color: var(--gold);
+}
+
+.freshness {
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--ink-60);
+}
+
+.tables {
+  flex: 1;
+}
+
+.colophon {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  font-style: italic;
+  font-size: var(--size-attribution);
+  color: var(--ink-60);
+}
+
+.noscript {
+  margin: 24px;
+  font-family: var(--font-text);
+  color: var(--ink);
+}
