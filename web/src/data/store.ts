@@ -28,6 +28,11 @@ export interface Data {
   /** Exactly the rows of moons.json when meta names one; otherwise the live moons of `coins` once the tables are loaded, and empty before. */
   moons: CoinView[];
   arrivals: ArrivalEvent[];
+  /**
+   * When each applied file was published: the generatedAt of the first meta that named its hash. A later meta
+   * naming the same hash does not move it, so a figure is never dated later than its file. Null with no file.
+   */
+  publishedAt: { system: number | null; moons: number | null; arrivals: number | null };
   /** When the loaded table chunks were written (the publisher versions them by that time). */
   tablesAsOf: number | null;
   tablesState: 'idle' | 'loading' | 'ready' | 'unavailable';
@@ -47,6 +52,12 @@ export interface StoreOptions {
 }
 
 export type Store = ReturnType<typeof createStore>;
+
+/** A planet file and when it was published (the first meta that named its hash). */
+export interface LoadedPlanet {
+  file: PlanetFile;
+  publishedAt: number | null;
+}
 
 /** How often meta.json is asked for. */
 const POLL_MS = 30_000;
@@ -80,7 +91,27 @@ export function createStore(o: StoreOptions) {
   let tablesState: Data['tablesState'] = 'idle';
   let tablesWanted = false;
   let fetchFailing = false;
-  const planets = new Map<string, { hash: string; file: PlanetFile }>();
+  const heldAt: Data['publishedAt'] = { system: null, moons: null, arrivals: null };
+  const planets = new Map<string, { hash: string; file: PlanetFile; publishedAt: number | null }>();
+  // The generatedAt of the first meta that named each file hash, for the hashes the held and the newest meta name.
+  let named = new Map<string, number>();
+  const nameKey = (kind: string, id: string, hash: string): string => JSON.stringify([kind, id, hash]);
+
+  /** Records when each hash in these metas was first named; a hash already recorded keeps its first time. */
+  function remember(metas: MetaFile[]): void {
+    const next = new Map<string, number>();
+    for (const m of metas) {
+      const add = (k: string): void => {
+        if (!next.has(k)) next.set(k, named.get(k) ?? m.generatedAt);
+      };
+      add(nameKey('system', '', m.files.system));
+      add(nameKey('arrivals', '', m.files.arrivals));
+      if (m.files.moons !== '') add(nameKey('moons', '', m.files.moons));
+      for (const [id, h] of Object.entries(m.files.planets)) add(nameKey('planet', id, h));
+    }
+    named = next;
+  }
+  const firstNamed = (kind: string, id: string, hash: string): number | null => named.get(nameKey(kind, id, hash)) ?? null;
 
   // Work that finishes after the thing it belonged to was cancelled applies nothing. `generation`
   // changes on start() and stop(); `roundSeq` when a poll starts or is abandoned; `tablesLoading`
@@ -103,6 +134,7 @@ export function createStore(o: StoreOptions) {
       coins,
       moons,
       arrivals: arrivals?.events ?? [],
+      publishedAt: { ...heldAt, moons: moonsFile === null ? null : heldAt.moons },
       tablesAsOf: tablesState === 'ready' ? tablesVersion : null,
       tablesState,
       freshness: freshness(meta, nowSec(), { sample: o.sample, fetchFailing }),
@@ -176,6 +208,7 @@ export function createStore(o: StoreOptions) {
     }
     // A cache still serving an older meta: keep what is held. Its age shows in the label.
     if (meta !== null && next.generatedAt < meta.generatedAt) return;
+    remember(meta === null ? [next] : [meta, next]);
     const f = next.files;
     const moonsNamed = hasMoonsFile(next);
     const [s, a, m] = await Promise.all([
@@ -198,10 +231,10 @@ export function createStore(o: StoreOptions) {
     const rulesChanged = meta === null || !sameRules(meta.rules, next.rules);
     meta = next;
     if (rulesChanged) rules = buildRules(meta.rules);
-    if (isFile(s)) [system, held.system] = [s, f.system];
-    if (isFile(a)) [arrivals, held.arrivals] = [a, f.arrivals];
-    if (isFile(m)) [moonsFile, held.moons] = [m, f.moons];
-    if (!moonsNamed) [moonsFile, held.moons] = [null, ''];
+    if (isFile(s)) [system, held.system, heldAt.system] = [s, f.system, firstNamed('system', '', f.system)];
+    if (isFile(a)) [arrivals, held.arrivals, heldAt.arrivals] = [a, f.arrivals, firstNamed('arrivals', '', f.arrivals)];
+    if (isFile(m)) [moonsFile, held.moons, heldAt.moons] = [m, f.moons, firstNamed('moons', '', f.moons)];
+    if (!moonsNamed) [moonsFile, held.moons, heldAt.moons] = [null, '', null];
     if (!filesChanged && !rulesChanged) {
       // Nothing to merge again: the views keep their identity.
       data = { ...data, meta, freshness: freshness(meta, nowSec(), { sample: o.sample, fetchFailing }) };
@@ -340,23 +373,28 @@ export function createStore(o: StoreOptions) {
       const gen = generation;
       void loadTables(() => !stopped && gen === generation).catch(() => warn('loading the tables failed'));
     },
-    /** A planet file, only for an id meta lists; an unchanged file is not fetched again. */
-    async loadPlanet(companyId: string): Promise<PlanetFile | null> {
+    /**
+     * A planet file, only for an id meta lists, with when it was published; an unchanged file is not fetched
+     * again. When a new file cannot be had, the held one comes back with its own time, never the newer one's.
+     */
+    async loadPlanet(companyId: string): Promise<LoadedPlanet | null> {
       if (meta === null || !Object.hasOwn(meta.files.planets, companyId)) return null;
       const gen = generation;
       const hash = meta.files.planets[companyId]!;
+      const publishedAt = firstNamed('planet', companyId, hash);
       const cached = planets.get(companyId);
-      if (cached?.hash === hash) return cached.file;
+      const held: LoadedPlanet | null = cached === undefined ? null : { file: cached.file, publishedAt: cached.publishedAt };
+      if (cached?.hash === hash) return held;
       const got = await load(keys.planet(companyId), hash, readPlanet);
       // Stopped or restarted meanwhile: apply nothing.
       if (gen !== generation) return null;
-      if (typeof got === 'string') return cached?.file ?? null;
+      if (typeof got === 'string') return held;
       if (got.companyId !== companyId) {
         warn('a planet file named another company');
-        return cached?.file ?? null;
+        return held;
       }
-      planets.set(companyId, { hash, file: got });
-      return got;
+      planets.set(companyId, { hash, file: got, publishedAt });
+      return { file: got, publishedAt };
     },
   };
 }

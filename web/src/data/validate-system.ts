@@ -1,5 +1,6 @@
 // Readers of meta.json and system.json.
 import {
+  buildRules,
   isSolanaAddress,
   RULE_VALUES,
   type Body,
@@ -8,10 +9,14 @@ import {
   type IssuerToken,
   type MetaFile,
   type PlanetEntry,
+  type Rule,
   type RuleId,
   type SystemFile,
 } from '@solarsystem/shared';
 import { companyId, counts, each, file, hash, list, num, obj, text } from './validate-common.js';
+
+/** The rules whose values are dollars. */
+const USD_RULES: ReadonlySet<RuleId> = new Set((Object.values(buildRules()) as Rule[]).filter((r) => r.unit === 'usd').map((r) => r.id));
 
 /** Far above any real table (2,000 rows a chunk), and low enough that a corrupt meta cannot start a flood of requests. */
 const MAX_CHUNKS = 1000;
@@ -130,7 +135,11 @@ export function readMeta(json: unknown): MetaFile | null {
   // A rule the file does not carry takes its default, as buildRules would.
   const ruleValues = obj(o['rules']) ?? {};
   const rules = { ...RULE_VALUES };
-  for (const id of Object.keys(RULE_VALUES) as RuleId[]) rules[id] = num(ruleValues[id]) ?? RULE_VALUES[id];
+  for (const id of Object.keys(RULE_VALUES) as RuleId[]) {
+    const v = num(ruleValues[id]);
+    // Dollar bars are whole dollars, cut down: a sentence can then never print "$X ... under $X".
+    rules[id] = v === null ? RULE_VALUES[id] : USD_RULES.has(id) ? Math.trunc(v) : v;
+  }
   return {
     version: 1,
     generatedAt,

@@ -1,0 +1,86 @@
+// The right-hand column: the selected company's panel and, under it, the selected memecoin's card. Esc closes
+// an open popover first, then the card, then the panel. Focus moves to a heading when it opens and goes back
+// to where it was when it closes.
+import { useEffect, useId, useRef, type RefObject } from 'react';
+import { useData } from '../data/store.js';
+import { useView } from '../state/useView.js';
+import { closeOpenDisclosure } from './disclosure.js';
+import { PlanetPanel } from './PlanetPanel.js';
+import { StarCard } from './StarCard.js';
+import { TokenCard } from './TokenCard.js';
+import './cards.css';
+
+/** Focuses the heading `selector` finds inside `root` while `key` is set; gives the focus back when it is cleared or changes. */
+function useFocusOnOpen(root: RefObject<HTMLElement | null>, selector: string, key: string | null): void {
+  useEffect(() => {
+    if (key === null) return;
+    const before = document.activeElement;
+    const heading = root.current?.querySelector(selector);
+    if (heading instanceof HTMLElement) heading.focus();
+    return () => {
+      if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus();
+    };
+  }, [root, selector, key]);
+}
+
+export function SidePanel() {
+  const { view, set } = useView();
+  const { meta, companies } = useData();
+  const root = useRef<HTMLElement>(null);
+  const notFoundId = useId();
+  const latest = useRef(view);
+  useEffect(() => {
+    latest.current = view;
+  }, [view]);
+
+  // One listener for the page: a popover, then the card, then the panel.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (closeOpenDisclosure()) return;
+      // Esc in a field belongs to the field: it never closes the card or the panel.
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
+      const v = latest.current;
+      if (v.coin !== null) set({ coin: null });
+      else if (v.company !== null) set({ company: null });
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [set]);
+
+  const loaded = meta !== null;
+  const company = view.company === null ? undefined : companies.find((c) => c.id === view.company);
+  const panelKey = view.company === null || !loaded ? null : view.company;
+  const cardKey = panelKey === null || view.coin === null || company === undefined ? null : `${view.company}|${view.coin}`;
+  useFocusOnOpen(root, '.panel-card:first-child .card-title', panelKey);
+  useFocusOnOpen(root, '.token-card .card-title', cardKey);
+
+  if (view.company === null) return null;
+  const close = (): void => set({ company: null, coin: null });
+  return (
+    <aside className="side-panel" ref={root} aria-label="Selection">
+      {!loaded ? (
+        <section className="panel-card">
+          <p className="panel-note">Loading the latest data.</p>
+        </section>
+      ) : company === undefined ? (
+        <section className="panel-card" aria-labelledby={notFoundId}>
+          <div className="card-title-row">
+            <h2 id={notFoundId} className="card-title" tabIndex={-1}>
+              Not found: {view.company}
+            </h2>
+            <button type="button" className="text-button card-close" onClick={close}>
+              Close
+            </button>
+          </div>
+        </section>
+      ) : company.kind === 'star' ? (
+        <StarCard company={company} />
+      ) : (
+        <PlanetPanel company={company} />
+      )}
+      {company !== undefined && view.coin !== null && <TokenCard key={cardKey} company={company} mint={view.coin} />}
+    </aside>
+  );
+}

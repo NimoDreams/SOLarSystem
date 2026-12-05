@@ -1,0 +1,187 @@
+// The new arrivals feed (visual direction 7.4): launches, promotions, demotions and new planets, newest first.
+// Each row opens its reason; the coin opens its card and the ticker its planet.
+import { explainEvent, type ArrivalEvent, type Rule, type RuleId } from '@solarsystem/shared';
+import { memo, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import type { CompanyView } from '../data/merge.js';
+import { useData } from '../data/store.js';
+import { age, coinLabel } from '../format.js';
+import { useMediaQuery, WIDE } from '../state/media.js';
+import { useNow } from '../state/now.js';
+import { useView } from '../state/useView.js';
+import { planetLabel } from '../table/columns.js';
+import { useDisclosure } from './disclosure.js';
+import { disclosureButton, Popover } from './Popover.js';
+import { ruleHref } from './TierBadge.js';
+import './cards.css';
+
+const eventKey = (e: ArrivalEvent): string => `${e.at}|${e.kind}|${e.mint}|${e.companyId}`;
+
+/** The keys new since the previous list; nothing on the first list seen once the data has loaded. */
+function useNewKeys(keys: string[], loaded: boolean): Set<string> {
+  const previous = useRef<Set<string> | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!loaded) return;
+    const now = new Set(keys);
+    const before = previous.current;
+    previous.current = now;
+    setFresh(before === null ? new Set() : new Set(keys.filter((k) => !before.has(k))));
+  }, [keys, loaded]);
+  return fresh;
+}
+
+/** What a feed row says the event was, with the coin and the planet as buttons. */
+function headline(e: ArrivalEvent, coin: ReactNode, planet: ReactNode): ReactNode {
+  switch (e.kind) {
+    case 'launch':
+      return (
+        <>
+          {coin}
+          <span className="feed-arrow" aria-hidden="true">
+            {' \u2192 '}
+          </span>
+          <span className="visually-hidden"> launched on </span>
+          {planet}
+        </>
+      );
+    case 'star_to_planet':
+      return <>{planet} became a planet</>;
+    case 'promoted':
+      return (
+        <>
+          {coin} became a moon of {planet}
+        </>
+      );
+    case 'demoted':
+      return (
+        <>
+          {coin} is no longer a moon of {planet}
+        </>
+      );
+    default:
+      return (
+        <>
+          {coin}, {planet}
+        </>
+      );
+  }
+}
+
+/** What the Why button asks about, for a screen reader: each row's button has its own name. */
+function whyAbout(e: ArrivalEvent, planet: string): string {
+  const coin = coinLabel(e);
+  switch (e.kind) {
+    case 'launch':
+      return `${coin} launched`;
+    case 'star_to_planet':
+      return `${planet} became a planet`;
+    case 'promoted':
+      return `${coin} became a moon`;
+    case 'demoted':
+      return `${coin} is no longer a moon`;
+    default:
+      return coin;
+  }
+}
+
+const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNew: boolean; rules: Record<RuleId, Rule>; now: number }) {
+  const { set } = useView();
+  const id = useId();
+  const d = useDisclosure(id);
+  const { e } = p;
+  const why = explainEvent(e, p.rules, { origin: e.originDex });
+  const ago = `${age(e.at, p.now)} ago`;
+  const second = e.kind === 'launch' ? `${e.originDex ?? 'origin not available'}, ${ago}` : ago;
+  const onWhy = (ev: MouseEvent): void => {
+    ev.stopPropagation();
+    d.toggle();
+  };
+  const coin = (
+    <button type="button" className="text-button feed-coin" onClick={() => set({ company: e.companyId, coin: e.mint })}>
+      {coinLabel(e)}
+    </button>
+  );
+  const planet = (
+    <button type="button" className="text-button feed-planet" onClick={() => set({ company: e.companyId, coin: null })}>
+      {p.planet}
+    </button>
+  );
+  return (
+    <li className={p.isNew ? 'feed-row feed-new' : 'feed-row'}>
+      <span className="feed-line">{headline(e, coin, planet)}</span>
+      <span className="feed-second">
+        <i>{second}</i>
+        <button {...disclosureButton(id, d)} className="text-button feed-why" onClick={onWhy}>
+          Why<span className="visually-hidden">: {whyAbout(e, p.planet)}</span>
+        </button>
+      </span>
+      <Popover id={id} open={d.open} hide={d.hide}>
+        <span className="popover-text">{why.text}</span>
+        {why.ruleIds[0] !== undefined && (
+          <a className="popover-link" href={ruleHref(why.ruleIds[0])}>
+            How this works
+          </a>
+        )}
+      </Popover>
+    </li>
+  );
+});
+
+/** The feed; `inert` while a panel covers it (narrow screens). */
+export function ArrivalsFeed({ inert = false }: { inert?: boolean }) {
+  const { arrivals, companies, meta, rules } = useData();
+  const now = useNow();
+  const wide = useMediaQuery(WIDE, true);
+  const headingId = useId();
+  const events = useMemo(() => {
+    const seen = new Set<string>();
+    return [...arrivals]
+      .sort((a, b) => b.at - a.at)
+      .filter((e) => {
+        const k = eventKey(e);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+  }, [arrivals]);
+  const keys = useMemo(() => events.map(eventKey), [events]);
+  const fresh = useNewKeys(keys, meta !== null);
+  const byId = useMemo(() => new Map<string, CompanyView>(companies.map((c) => [c.id, c])), [companies]);
+
+  const list =
+    meta === null ? (
+      <p className="panel-note">Loading the latest data.</p>
+    ) : events.length === 0 ? (
+      <p className="panel-note">No arrivals recorded yet.</p>
+    ) : (
+      <ol className="feed-list">
+        {events.map((e, i) => {
+          const c = byId.get(e.companyId);
+          return <FeedRow key={keys[i]} e={e} planet={c === undefined ? e.companyId : planetLabel(c)} isNew={fresh.has(keys[i]!)} rules={rules} now={now} />;
+        })}
+      </ol>
+    );
+
+  const title = (
+    <>
+      <span className="feed-dot" aria-hidden="true" />
+      New arrivals
+    </>
+  );
+  if (wide) {
+    return (
+      <section className="feed" aria-labelledby={headingId} inert={inert}>
+        <h2 id={headingId} className="feed-title">
+          {title}
+        </h2>
+        {list}
+      </section>
+    );
+  }
+  return (
+    <details className="feed feed-collapsed" inert={inert}>
+      <summary className="feed-title">{title}</summary>
+      {list}
+    </details>
+  );
+}

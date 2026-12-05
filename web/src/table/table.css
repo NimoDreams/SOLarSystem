@@ -5,7 +5,6 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  margin-top: 18px;
 }
 
 /* Tabs in the display face; the active one underlined in gold. */
@@ -284,44 +283,6 @@
   color: var(--down);
 }
 
-/* Tier, as plain text until the badge replaces it. */
-.tier-asteroid {
-  color: var(--asteroid);
-}
-
-.tier-dust {
-  color: var(--ink-60);
-}
-
-.tier-faded {
-  font-style: italic;
-  color: var(--ink-35);
-}
-
-/* Issuer chips: a hollow ring in the issuer's colour, then the name in italic. */
-.chip {
-  margin-right: 12px;
-  font-style: italic;
-}
-
-.chip-ring {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 5px;
-  border: 2px solid var(--chip);
-  border-radius: 50%;
-  vertical-align: -1px;
-}
-
-.chip-issuer-xstocks { --chip: var(--issuer-xstocks); }
-.chip-issuer-ondo { --chip: var(--issuer-ondo); }
-.chip-issuer-backpack { --chip: var(--issuer-backpack); }
-.chip-issuer-4 { --chip: var(--issuer-4); }
-.chip-issuer-5 { --chip: var(--issuer-5); }
-.chip-issuer-6 { --chip: var(--issuer-6); }
-.chip-issuer-unknown { --chip: var(--issuer-unknown); }
-
 /* Column widths. With a fixed layout the table is never narrower than their sum; the scroll area scrolls sideways. */
 .col-name { width: 220px; }
 .col-ticker { width: 80px; }
@@ -335,7 +296,7 @@
 .col-moons { width: 80px; }
 .col-launches { width: 100px; }
 .col-planet { width: 110px; }
-.col-tier { width: 90px; }
+.col-tier { width: 120px; }
 .col-liquidity { width: 120px; }
 .col-change { width: 110px; }
 .col-age { width: 80px; }

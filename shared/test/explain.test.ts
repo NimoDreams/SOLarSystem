@@ -71,9 +71,46 @@ describe('explainTier', () => {
     expect(explainTier(facts({ tier: 'dust' }), RULES, 0).text).toContain('not available');
     expect(explainTier(facts({ tier: 'faded' }), RULES, 0).text).toContain('not available');
   });
+  it('leaves out the since clause when the tier start is not known, and invents no time', () => {
+    expect(explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 61200 }), RULES, 0).text).toBe('Moon: liquidity $61,200, at or above the $50,000 bar.');
+    expect(explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 31000 }), RULES, 0).text).toBe(
+      'Moon: liquidity $31,000 is under the $50,000 entry bar but not under $25,000, so it keeps the title.',
+    );
+    const low = explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 21900, lowSince: T('2026-12-03T09:00:00Z') }), RULES, 0);
+    expect(low.text).toBe('Moon: liquidity $21,900 is under the $50,000 entry bar and under $25,000, but it has not been demoted yet.');
+    expect(low.pending).toContain('3 Dec 09:00 UTC');
+    expect(explainTier(facts({ tier: 'moon', tierSince: null }), RULES, 0).text).toBe('Moon: liquidity not available.');
+    for (const tier of ['moon', 'asteroid', 'dust', 'faded'] as const) {
+      expect(explainTier(facts({ tier, tierSince: null, liquidityUsd: 61200 }), RULES, 0).text).not.toMatch(/since\b.*(UTC|not available)|1 Jan/);
+    }
+  });
   it('follows the rule values', () => {
     const r = explainTier(facts({ tier: 'moon', liquidityUsd: 80000 }), buildRules({ moonLiquidityUsd: 75000 }), 0);
     expect(r.text).toContain('$75,000');
+  });
+});
+
+describe('money in explanations is whole dollars', () => {
+  it('explainTier, explainEvent and explainHeat never print cents', () => {
+    const cents = /\$[\d,]+\.\d/;
+    const tiers = [
+      explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 836785.695 }), RULES, 0),
+      explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 49999.6, lowSince: 0 }), RULES, 0),
+      explainTier(facts({ tier: 'asteroid', volume24hUsd: 420.55 }), RULES, 0),
+    ];
+    expect(tiers[0]!.text).toBe('Moon: liquidity $836,785, at or above the $50,000 bar.');
+    expect(tiers[1]!.text).toContain('$49,999 is under the $50,000 entry bar');
+    expect(tiers[2]!.text).toBe('Asteroid: not a moon, and 24 hour volume $420 is at least $1.');
+    const events = [
+      explainEvent({ kind: 'launch', ruleId: null, detail: { liquidityUsd: 2486.4259 } }, RULES),
+      explainEvent({ kind: 'promoted', ruleId: null, detail: { liquidityUsd: 61234.99, threshold: 50000.5 } }, RULES),
+      explainEvent({ kind: 'demoted', ruleId: null, detail: { liquidityUsd: 21900.2, threshold: 25000 } }, RULES),
+    ];
+    expect(events[0]!.text).toBe('Launched with $2,486 of liquidity.');
+    expect(events[1]!.text).toBe('Became a moon: liquidity $61,234, at or above the $50,000 bar.');
+    const heat = explainHeat({ volume24hUsd: 12345.678, launches24h: 1, usualActivityUsd: 999.99, daysRecorded: 3 }, RULES);
+    for (const t of [...tiers, ...events, heat].map((x) => x.text)) expect(t).not.toMatch(cents);
+    expect(heat.text).toContain('$12,345 of 24 hour volume');
   });
 });
 
@@ -81,6 +118,14 @@ describe('explainEvent', () => {
   it('explains a launch', () => {
     expect(explainEvent({ kind: 'launch', ruleId: null, detail: { liquidityUsd: 4100 } }, RULES).text).toBe('Launched with $4,100 of liquidity.');
     expect(explainEvent({ kind: 'launch', ruleId: null, detail: {} }, RULES).text).toBe('Launched; liquidity not available.');
+  });
+  it("names a launch's origin when given, as cleaned text", () => {
+    const e = { kind: 'launch', ruleId: null, detail: { liquidityUsd: 4100 } };
+    expect(explainEvent(e, RULES, { origin: 'pump-fun' }).text).toBe('Launched on pump-fun with $4,100 of liquidity.');
+    expect(explainEvent({ ...e, detail: {} }, RULES, { origin: 'pump-fun' }).text).toBe('Launched on pump-fun; liquidity not available.');
+    expect(explainEvent(e, RULES, { origin: null }).text).toBe('Launched with $4,100 of liquidity.');
+    expect(explainEvent(e, RULES, { origin: '  \u200B ' }).text).toBe('Launched with $4,100 of liquidity.');
+    expect(explainEvent(e, RULES, { origin: 'a\u202Eb' }).text).toBe('Launched on ab with $4,100 of liquidity.');
   });
   it('explains a promotion', () => {
     const r = explainEvent({ kind: 'promoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 61200, threshold: 50000 } }, RULES);

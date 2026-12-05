@@ -1,0 +1,320 @@
+import type { PlanetFile, TableRow, TokenDetails } from '@solarsystem/shared';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ArrivalsFeed } from '../src/cards/ArrivalsFeed.js';
+import { closeOpenDisclosure } from '../src/cards/disclosure.js';
+import { SidePanel } from '../src/cards/SidePanel.js';
+import { when } from '../src/format.js';
+import type { LoadedPlanet } from '../src/data/store.js';
+import { at, dataFrom, fakeStore, filed, renderWith, type FakeStore } from './cards-helpers.js';
+import { addr, arrival, chunk, company, meta, moons, row, T0 } from './data-fixtures.js';
+
+beforeEach(() => at(''));
+afterEach(() => {
+  cleanup();
+  closeOpenDisclosure();
+});
+
+const MINT = addr('coin');
+const short = (a: string): string => `${a.slice(0, 4)}\u2026${a.slice(-4)}`;
+const sourceOf = (b: HTMLElement): string => document.getElementById(b.getAttribute('aria-controls')!)!.textContent!;
+const card = (): HTMLElement => document.querySelector<HTMLElement>('section.token-card')!;
+const figure = (name: RegExp): HTMLElement => within(card()).getByRole('button', { name });
+
+const DETAILS: TokenDetails = {
+  holders: 1204,
+  top10Pct: 23.4,
+  mintAuthority: true,
+  freezeAuthority: false,
+  detailsFetchedAt: T0 - 7200,
+  lockedLiquidityPct: 100,
+  lockedFetchedAt: T0 - 600,
+};
+
+/** A token card for one row, from moons.json (a moon) or the table chunks (anything else). */
+function open(r: Partial<TableRow>, o: { loadPlanet?: (id: string) => Promise<LoadedPlanet | null>; extra?: React.ReactNode } = {}): FakeStore {
+  const full = row({ mint: MINT, ...r });
+  at(`?company=${full.companyId}&coin=${full.mint}`);
+  const isMoon = full.tier === 'moon';
+  const store = fakeStore(dataFrom(isMoon ? { companies: [company()], moons: moons([full]) } : { companies: [company()], chunks: [chunk([full])] }), o.loadPlanet);
+  renderWith(
+    store,
+    <>
+      <SidePanel />
+      {o.extra}
+    </>,
+  );
+  return store;
+}
+
+describe('the token card', () => {
+  it('shows the tier with its badge, the origin and the figures with their sources', () => {
+    open({ tier: 'asteroid', liquidityUsd: 0, volume24hUsd: 500, change24hPct: 1.5, quoteMint: addr('stock'), dexes: ['pump-fun', 'raydium'] });
+    const c = card();
+    expect(within(c).getByRole('heading', { name: 'Coin' })).toBeTruthy();
+    expect(c.textContent).toContain('Asteroid of NVDA');
+    expect(c.textContent).toContain('launched on pump-fun');
+    expect(within(c).getByRole('button', { name: /asteroid/i, expanded: false })).toBeTruthy();
+
+    const liq = figure(/Liquidity/);
+    expect(liq.textContent).toBe('$0');
+    fireEvent.click(liq);
+    expect(sourceOf(liq)).toContain('Source: CoinGecko on-chain pools.');
+    expect(sourceOf(liq)).toContain('A zero here can mean the listing gave no value.');
+
+    const change = figure(/24h change/);
+    fireEvent.click(change);
+    expect(sourceOf(change)).toContain('Time not recorded.');
+
+    expect(c.textContent).toContain('pump-fun, raydium');
+    expect(c.textContent).toContain('Quoted in nvdax');
+    expect(c.textContent).toContain(short(addr('stock')));
+  });
+
+  it('a row from moons.json is as of the publish time, and says so', () => {
+    open({ tier: 'moon', liquidityUsd: 61200, details: DETAILS });
+    const price = figure(/Price/);
+    fireEvent.click(price);
+    expect(sourceOf(price)).toBe(`Source: CoinGecko on-chain pools. As of ${when(T0)}, under 1 min ago. Published at this time; read from CoinGecko shortly before.`);
+  });
+
+  it('a dust token card shows no details and says why', () => {
+    open({ tier: 'dust', volume24hUsd: 0, details: DETAILS });
+    expect(card().textContent).toContain('Details are not collected for dust or faded tokens.');
+    expect(within(card()).queryByRole('button', { name: /Holders/ })).toBeNull();
+  });
+
+  it('a moon with details shows holders, both authorities and locked liquidity with their times', () => {
+    open({ tier: 'moon', liquidityUsd: 61200, details: DETAILS });
+    const expectations: Array<[RegExp, string, string, number]> = [
+      [/Holders/, '1,204', 'CoinGecko token info', T0 - 7200],
+      [/Top 10 holders/, '23.40%', 'CoinGecko token info', T0 - 7200],
+      [/Mint authority/, 'can still mint', 'CoinGecko token info', T0 - 7200],
+      [/Freeze authority/, 'cannot freeze', 'CoinGecko token info', T0 - 7200],
+      [/Locked liquidity/, '100.00%', 'CoinGecko on-chain pools', T0 - 600],
+    ];
+    for (const [name, value, source, t] of expectations) {
+      const b = figure(name);
+      expect(b.textContent).toBe(value);
+      fireEvent.click(b);
+      expect(sourceOf(b)).toContain(`Source: ${source}. As of ${when(t)}`);
+    }
+  });
+
+  it('authorities say not available when unknown, and cannot mint when gone', () => {
+    open({ tier: 'moon', liquidityUsd: 61200, details: { ...DETAILS, mintAuthority: false, freezeAuthority: null } });
+    expect(figure(/Mint authority/).textContent).toBe('cannot mint');
+    expect(figure(/Freeze authority/).textContent).toBe('not available');
+  });
+
+  it('a moon whose details are null says they are not collected yet', () => {
+    open({ tier: 'moon', liquidityUsd: 61200, details: null });
+    expect(card().textContent).toContain('Details not collected yet.');
+    expect(within(card()).queryByRole('button', { name: /Holders/ })).toBeNull();
+    cleanup();
+    // Checked but never read: the locked half has its own time and is shown on its own.
+    open({ tier: 'moon', liquidityUsd: 61200, details: { holders: null, top10Pct: null, mintAuthority: null, freezeAuthority: null, detailsFetchedAt: null, lockedLiquidityPct: 80, lockedFetchedAt: T0 - 60 } });
+    expect(card().textContent).toContain('Details not collected yet.');
+    expect(within(card()).queryByRole('button', { name: /Holders/ })).toBeNull();
+    expect(figure(/Locked liquidity/).textContent).toBe('80.00%');
+  });
+
+  it('every outbound link has rel noopener noreferrer and a fixed https origin from links.ts', () => {
+    open({ tier: 'asteroid', dexes: ['evil.example', 'pump-fun', 'pumpswap', 'raydium'], originDex: 'pump-fun', quoteMint: addr('stock') });
+    const outbound = [...document.querySelectorAll('a')].filter((a) => !a.getAttribute('href')!.startsWith('?'));
+    expect(outbound.length).toBeGreaterThanOrEqual(4);
+    const origins = new Set(['https://solscan.io', 'https://www.geckoterminal.com', 'https://pump.fun', 'https://raydium.io']);
+    for (const a of outbound) {
+      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(a.getAttribute('target')).toBe('_blank');
+      expect(origins.has(new URL(a.href).origin)).toBe(true);
+    }
+    const labels = within(card()).getAllByRole('link').map((a) => a.textContent);
+    expect(labels).toContain('Open on Pump.fun');
+    expect(labels).toContain('Open on Raydium');
+    // pump-fun and pumpswap lead to the same page: one link.
+    expect(labels.filter((l) => l === 'Open on Pump.fun').length).toBe(1);
+    expect(labels.some((l) => l!.includes('evil'))).toBe(false);
+  });
+
+  it('a row with an invalid top pool renders no GeckoTerminal link', () => {
+    open({ tier: 'asteroid', topPool: 'javascript:alert(1)' });
+    expect([...document.querySelectorAll('a')].some((a) => a.href.includes('geckoterminal'))).toBe(false);
+    cleanup();
+    open({ tier: 'asteroid' });
+    expect([...document.querySelectorAll('a')].some((a) => a.href === `https://www.geckoterminal.com/solana/pools/${addr('pond')}`)).toBe(true);
+  });
+
+  it('there is no element whose text is Buy, Sell, Swap or Trade', () => {
+    open({ tier: 'moon', liquidityUsd: 61200, details: DETAILS, dexes: ['pump-fun', 'raydium', 'raydium-clmm', 'pumpswap'] }, { extra: <ArrivalsFeed /> });
+    const trade = /\b(buy|sell|swap|trade)\b/i;
+    for (const el of document.querySelectorAll('body *')) {
+      expect(el.textContent!.trim()).not.toMatch(/^(buy|sell|swap|trade)$/i);
+      expect(el.getAttribute('aria-label') ?? '').not.toMatch(trade);
+    }
+    for (const el of document.querySelectorAll('a, button')) expect(el.textContent).not.toMatch(trade);
+  });
+
+  it('a hostile name renders as text', () => {
+    open({ tier: 'asteroid', name: '<img src=x onerror=alert(1)>\u202Eevil', symbol: '<b>' });
+    expect(document.querySelector('.token-card img, .token-card b')).toBeNull();
+    expect(within(card()).getByRole('heading', { level: 2 }).textContent).toBe('<img src=x onerror=alert(1)>\u202Eevil');
+  });
+
+  it('a coin the planet file has is not looked for in the full list', async () => {
+    at(`?company=nvidia&coin=${MINT}`);
+    const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'From File' })] };
+    const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(filed(file)));
+    renderWith(store, <SidePanel />);
+    expect(await within(card()).findByRole('heading', { name: 'From File' })).toBeTruthy();
+    expect(store.needTables).not.toHaveBeenCalled();
+  });
+
+  it("a planet file's row keeps the time it was published with, and follows a new file", async () => {
+    at(`?company=nvidia&coin=${MINT}`);
+    let file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Filed', liquidityUsd: 11111 })] };
+    let fileAt = T0;
+    const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(filed(file, fileAt)));
+    renderWith(store, <SidePanel />, T0 + 300);
+    await within(card()).findByRole('heading', { name: 'Filed' });
+    const timeOf = (): string => {
+      const b = figure(/Liquidity/);
+      fireEvent.click(b);
+      const t = sourceOf(b);
+      fireEvent.click(b);
+      return t;
+    };
+    expect(timeOf()).toContain(`As of ${when(T0)}`);
+    // A poll with a new meta and the same planet file: nothing is fetched and the time stays.
+    store.update({ meta: meta({ generatedAt: T0 + 60 }) });
+    expect(store.loadPlanet).toHaveBeenCalledTimes(1);
+    expect(timeOf()).toContain(`As of ${when(T0)}`);
+    // A new planet file: the card shows its row and its time.
+    file = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Filed', liquidityUsd: 77777 })] };
+    fileAt = T0 + 120;
+    store.update({ meta: meta({ generatedAt: T0 + 120 }, { planets: { nvidia: 'eeeeeeeeeeeeeeee' } }) });
+    await waitFor(() => expect(figure(/Liquidity/).textContent).toBe('$77,777'));
+    expect(store.loadPlanet).toHaveBeenCalledTimes(2);
+    expect(timeOf()).toContain(`As of ${when(T0 + 120)}`);
+  });
+
+  it('a newer moons.json row wins over an older planet file row', async () => {
+    at(`?company=nvidia&coin=${MINT}`);
+    const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, tier: 'moon', liquidityUsd: 61000 })] };
+    const store = fakeStore(dataFrom({ companies: [company()], moons: moons([row({ mint: MINT, tier: 'moon', liquidityUsd: 60000 })]) }), () => Promise.resolve(filed(file)));
+    renderWith(store, <SidePanel />);
+    await waitFor(() => expect(figure(/Liquidity/).textContent).toBe('$61,000'));
+    store.update({
+      ...dataFrom({ companies: [company()], meta: meta({ generatedAt: T0 + 60 }), moons: moons([row({ mint: MINT, tier: 'moon', liquidityUsd: 65000 })]) }),
+    });
+    expect(figure(/Liquidity/).textContent).toBe('$65,000');
+  });
+
+  it("a cached planet file keeps its own time, for this card and another coin's", async () => {
+    // Two polls after the file arrived: meta is newer, the file (same hash) is not.
+    const OTHER = addr('other');
+    const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Filed' }), row({ mint: OTHER, name: 'Sibling' })] };
+    const data = dataFrom({ companies: [company()], meta: meta({ generatedAt: T0 + 120 }) });
+    for (const coin of [MINT, OTHER]) {
+      at(`?company=nvidia&coin=${coin}`);
+      renderWith(fakeStore({ ...data, publishedAt: { system: T0, moons: null, arrivals: T0 } }, () => Promise.resolve(filed(file, T0))), <SidePanel />, T0 + 300);
+      await within(card()).findByRole('heading', { name: coin === MINT ? 'Filed' : 'Sibling' });
+      const price = figure(/Price/);
+      fireEvent.click(price);
+      expect(sourceOf(price)).toContain(`As of ${when(T0)}, 5 min ago.`);
+      cleanup();
+      closeOpenDisclosure();
+    }
+  });
+
+  it('when a new planet file cannot be fetched, the old one keeps its time and a newer known row wins', async () => {
+    const old: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, tier: 'moon', name: 'Old', liquidityUsd: 61000 })] };
+    // The store hands back the old file with its own time T0, though meta named a new one at T0 + 60.
+    const loader = () => Promise.resolve(filed(old, T0));
+    at(`?company=nvidia&coin=${MINT}`);
+    const fresh = dataFrom({ companies: [company()], meta: meta({ generatedAt: T0 + 60 }), moons: moons([row({ mint: MINT, tier: 'moon', name: 'Known', liquidityUsd: 65000 })]) });
+    const store = fakeStore(fresh, loader);
+    renderWith(store, <SidePanel />, T0 + 120);
+    await waitFor(() => expect(store.loadPlanet).toHaveBeenCalled());
+    await act(async () => {});
+    expect(within(card()).getByRole('heading', { level: 2 }).textContent).toBe('Known');
+    expect(figure(/Liquidity/).textContent).toBe('$65,000');
+    cleanup();
+    // No known row: the old row, dated by its own file.
+    renderWith(fakeStore(dataFrom({ companies: [company()], meta: meta({ generatedAt: T0 + 60 }) }), loader), <SidePanel />, T0 + 120);
+    await within(card()).findByRole('heading', { name: 'Old' });
+    const price = figure(/Price/);
+    fireEvent.click(price);
+    expect(sourceOf(price)).toContain(`As of ${when(T0)}`);
+  });
+
+  it('takes the fresher row from the planet file when it arrives', async () => {
+    const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [{ ...row({ mint: MINT, liquidityUsd: 99999 }) }] };
+    const store = open({ tier: 'asteroid', liquidityUsd: 3000 }, { loadPlanet: () => Promise.resolve(filed(file)) });
+    expect(store.loadPlanet).toHaveBeenCalledWith('nvidia');
+    await waitFor(() => expect(figure(/Liquidity/).textContent).toBe('$99,999'));
+  });
+
+  it('a late planet file for a card that is no longer open changes nothing', async () => {
+    let resolve: (f: PlanetFile) => void = () => {};
+    const pending = new Promise<PlanetFile>((r) => (resolve = r));
+    open({ tier: 'asteroid', liquidityUsd: 3000 }, { loadPlanet: (id) => (id === 'nvidia' ? pending.then((f) => filed(f)) : Promise.resolve(null)) });
+    // Another coin opens before the file arrives.
+    const other = addr('other');
+    act(() => {
+      window.history.pushState(null, '', `/?company=nvidia&coin=${other}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await act(async () => {
+      resolve({ version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, liquidityUsd: 99999 })] });
+      await pending;
+    });
+    expect(card().textContent).toContain(`Not found: ${short(other)}`);
+    expect(document.body.textContent).not.toContain('$99,999');
+  });
+
+  it('a coin found nowhere yet asks for the full list and says it is looking', async () => {
+    at(`?company=nvidia&coin=${MINT}`);
+    const store = fakeStore(dataFrom({ companies: [company()] }));
+    renderWith(store, <SidePanel />);
+    expect(card().textContent).toContain('Looking for this token in the full list.');
+    // The full list is asked for once the planet file has answered without the coin.
+    await waitFor(() => expect(store.needTables).toHaveBeenCalled());
+    expect(card().textContent).toContain('Looking for this token in the full list.');
+    store.update({ ...dataFrom({ companies: [company()], chunks: [chunk([row({ mint: MINT, tier: 'faded', name: 'Old Coin' })])] }) });
+    expect(within(card()).getByRole('heading', { name: 'Old Coin' })).toBeTruthy();
+    // The focus stays on the card's heading when the searched coin is found.
+    expect(document.activeElement).toBe(within(card()).getByRole('heading', { name: 'Old Coin' }));
+    expect(card().textContent).toContain('Details are not collected for dust or faded tokens.');
+  });
+
+  it('Copy address says Copied, or Copy failed', async () => {
+    const writeText = vi.fn<(s: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    open({ tier: 'asteroid' });
+    fireEvent.click(within(card()).getByRole('button', { name: /Copy address/ }));
+    expect(writeText).toHaveBeenCalledWith(MINT);
+    expect(await within(card()).findByText('Copied')).toBeTruthy();
+    cleanup();
+    writeText.mockRejectedValue(new Error('denied'));
+    open({ tier: 'asteroid' });
+    fireEvent.click(within(card()).getByRole('button', { name: /Copy address/ }));
+    expect(await within(card()).findByText('Copy failed')).toBeTruthy();
+  });
+});
+
+describe('the token card with the feed', () => {
+  it('opens from a launch in the feed', () => {
+    at('');
+    const store = fakeStore(dataFrom({ companies: [company()], arrivals: [arrival({ mint: MINT, name: 'Coin' })], moons: moons([row({ mint: MINT, tier: 'moon' })]) }));
+    renderWith(
+      store,
+      <>
+        <ArrivalsFeed />
+        <SidePanel />
+      </>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Coin' }));
+    expect(within(card()).getByRole('heading', { name: 'Coin' })).toBeTruthy();
+  });
+});

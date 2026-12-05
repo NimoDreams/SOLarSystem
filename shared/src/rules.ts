@@ -26,7 +26,14 @@ export interface Rule {
   reason: string;
 }
 
-export const usd = (n: number): string => `$${n.toLocaleString('en-US')}`;
+/**
+ * Whole US dollars: "$61,200". Cents are cut, never rounded up, so a reading just under a bar (all bars are
+ * whole dollars) never prints as the bar itself: $49,999.60 is "$49,999", not "$50,000".
+ */
+export const usd = (n: number): string => {
+  const whole = Math.trunc(n);
+  return whole === 0 ? '$0' : `${whole < 0 ? '-' : ''}$${Math.abs(whole).toLocaleString('en-US')}`;
+};
 
 /** A length of time in plain words: whole hours when it is one, minutes otherwise. */
 export const span = (sec: number): string => {

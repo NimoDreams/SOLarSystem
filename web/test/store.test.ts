@@ -343,6 +343,76 @@ describe('the data store', () => {
     expect(h.store.get().rules.surgeRatio.value).toBe(2);
   });
 
+  it('dates each applied file by the first meta that named it; a poll changing only arrivals moves only arrivals', async () => {
+    const h = harness();
+    h.o.publish(v1());
+    await h.start();
+    expect(h.store.get().publishedAt).toEqual({ system: T0, moons: T0, arrivals: T0 });
+    // Same files, newer meta: nothing moves.
+    h.o.publish({ ...v1(), generatedAt: T0 + 60 });
+    await h.poll();
+    expect(h.store.get().meta?.generatedAt).toBe(T0 + 60);
+    expect(h.store.get().publishedAt).toEqual({ system: T0, moons: T0, arrivals: T0 });
+    // New rule values alone re-merge the same files: they keep their time.
+    h.o.publish({ ...v1(), generatedAt: T0 + 90, meta: { rules: { ...meta().rules, surgeRatio: 2 } } });
+    await h.poll();
+    expect(h.store.get().publishedAt).toEqual({ system: T0, moons: T0, arrivals: T0 });
+    // Only arrivals.json changes.
+    h.o.publish({ ...v1(), generatedAt: T0 + 120, arrivals: arrivals([arrival({ name: 'Later' })]) });
+    await h.poll();
+    expect(h.store.get().publishedAt).toEqual({ system: T0, moons: T0, arrivals: T0 + 120 });
+  });
+
+  it('keeps the first time a hash was named when its fetch first failed', async () => {
+    const h = harness();
+    h.o.publish(v1());
+    await h.start();
+    h.o.publish(v2());
+    h.o.down.add(keys.system);
+    await h.poll();
+    expect(h.store.get().publishedAt.system).toBe(T0);
+    h.o.down.delete(keys.system);
+    h.o.publish({ ...v2(), generatedAt: T0 + 120 });
+    await h.poll();
+    // v2's system.json was first named at T0 + 60, though it could only be applied at T0 + 120.
+    expect(h.store.get().publishedAt.system).toBe(T0 + 60);
+  });
+
+  it('a planet file comes with the time its hash was first named, on a fetch, a cache hit and a failed refetch', async () => {
+    const h = harness();
+    h.o.publish(v1());
+    await h.start();
+    // Named at T0, first loaded two polls later: still T0.
+    h.o.publish({ ...v1(), generatedAt: T0 + 30 });
+    await h.poll();
+    h.o.publish({ ...v1(), generatedAt: T0 + 60 });
+    await h.poll();
+    const first = await h.store.loadPlanet('nvidia');
+    expect(first?.publishedAt).toBe(T0);
+    // A cache hit two polls later: the cached file's own time, no fetch.
+    h.o.publish({ ...v1(), generatedAt: T0 + 90 });
+    await h.poll();
+    h.o.asked.length = 0;
+    expect((await h.store.loadPlanet('nvidia'))?.publishedAt).toBe(T0);
+    expect(h.o.asked).toEqual([]);
+    // A new file named at T0 + 120 that cannot be fetched: the old file, with its own time.
+    const r = v1();
+    r.planets = { nvidia: { version: 1, companyId: 'nvidia', memecoins: [row({ mint: addr('newer') })] } };
+    h.o.publish({ ...r, generatedAt: T0 + 120 });
+    h.o.down.add(keys.planet('nvidia'));
+    await h.poll();
+    const failed = await h.store.loadPlanet('nvidia');
+    expect(failed?.file).toEqual(first?.file);
+    expect(failed?.publishedAt).toBe(T0);
+    // Once it can be fetched, the new file with the time its hash was first named.
+    h.o.down.delete(keys.planet('nvidia'));
+    h.o.publish({ ...r, generatedAt: T0 + 150 });
+    await h.poll();
+    const later = await h.store.loadPlanet('nvidia');
+    expect(later?.file.memecoins[0]?.mint).toBe(addr('newer'));
+    expect(later?.publishedAt).toBe(T0 + 120);
+  });
+
   it('turns LIVE into Delayed at 301 s on its own clock, with no poll ending', async () => {
     const h = harness();
     h.o.publish(v1());
@@ -441,7 +511,7 @@ describe('the data store', () => {
     expect(await h.store.loadPlanet('toString')).toBeNull();
     expect(h.o.asked).toEqual([]);
     const p = await h.store.loadPlanet('nvidia');
-    expect(p?.companyId).toBe('nvidia');
+    expect(p?.file.companyId).toBe('nvidia');
     // Reopening a card does not fetch an unchanged file again.
     expect(await h.store.loadPlanet('nvidia')).toEqual(p);
     expect(h.o.asked).toEqual([keys.planet('nvidia')]);

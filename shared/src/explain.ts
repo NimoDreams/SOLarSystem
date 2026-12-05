@@ -7,7 +7,8 @@ export { usd } from './rules.js';
 
 export interface TierFacts {
   tier: Tier;
-  tierSince: number;
+  /** When the tier began; null when the data does not say, and the explanation then names no time. */
+  tierSince: number | null;
   liquidityUsd: number | null;
   volume24hUsd: number | null;
   lastActiveAt: number | null;
@@ -31,6 +32,8 @@ export function utc(t: number): string {
 
 const money = (n: number | null | undefined): string => (typeof n === 'number' && Number.isFinite(n) ? usd(n) : NA);
 const when = (t: number | null): string => (t === null ? NA : utc(t));
+/** " A moon since <time>." when the start is known, else nothing: an unknown start is left unsaid, never guessed. */
+const moonSince = (t: number | null): string => (t === null ? '' : ` A moon since ${utc(t)}.`);
 
 /** Why a coin is in its tier, in words, from the facts and the rule values only. */
 export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: number): Explanation {
@@ -45,22 +48,22 @@ export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: numb
     case 'moon': {
       if (liq !== null && liq >= rules.moonLiquidityUsd.value) {
         return {
-          text: `Moon: liquidity ${usd(liq)}, at or above the ${B} bar since ${when(f.tierSince)}.`,
+          text: `Moon: liquidity ${usd(liq)}, at or above the ${B} bar${f.tierSince === null ? '' : ` since ${utc(f.tierSince)}`}.`,
           pending: null,
           ruleIds: ['moonLiquidityUsd'],
         };
       }
       if (liq === null) {
         return {
-          text: `Moon: liquidity ${NA}. A moon since ${when(f.tierSince)}.`,
+          text: `Moon: liquidity ${NA}.${moonSince(f.tierSince)}`,
           pending: null,
           ruleIds: ['moonLiquidityUsd', 'moonDemoteLiquidityUsd'],
         };
       }
       const underDemote = liq < rules.moonDemoteLiquidityUsd.value;
       const text = underDemote
-        ? `Moon: liquidity ${usd(liq)} is under the ${B} entry bar and under ${D}, but it has not been demoted yet. A moon since ${when(f.tierSince)}.`
-        : `Moon: liquidity ${usd(liq)} is under the ${B} entry bar but not under ${D}, so it keeps the title. A moon since ${when(f.tierSince)}.`;
+        ? `Moon: liquidity ${usd(liq)} is under the ${B} entry bar and under ${D}, but it has not been demoted yet.${moonSince(f.tierSince)}`
+        : `Moon: liquidity ${usd(liq)} is under the ${B} entry bar but not under ${D}, so it keeps the title.${moonSince(f.tierSince)}`;
       if (underDemote && f.lowSince !== null) {
         return {
           text,
@@ -103,6 +106,7 @@ export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: numb
 export function explainEvent(
   e: { kind: string; ruleId: string | null; detail: Record<string, number> },
   rules: Record<RuleId, Rule>,
+  o: { origin?: string | null } = {},
 ): Explanation {
   const d = e.detail ?? {};
   const count = (k: string): number | null => (Number.isInteger(d[k]) && d[k]! > 0 ? d[k]! : null);
@@ -110,7 +114,10 @@ export function explainEvent(
   switch (e.kind) {
     case 'launch': {
       const l = num('liquidityUsd');
-      return { text: l === null ? `Launched; liquidity ${NA}.` : `Launched with ${usd(l)} of liquidity.`, pending: null, ruleIds: [] };
+      // The origin is API text: cleaned, and left out when nothing is left of it.
+      const origin = cleanText(o.origin ?? null);
+      const launched = origin === null ? 'Launched' : `Launched on ${origin}`;
+      return { text: l === null ? `${launched}; liquidity ${NA}.` : `${launched} with ${usd(l)} of liquidity.`, pending: null, ruleIds: [] };
     }
     case 'promoted':
       return {

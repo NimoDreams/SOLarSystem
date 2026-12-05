@@ -1,0 +1,52 @@
+import { cleanup, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/App.js';
+import { closeOpenDisclosure } from '../src/cards/disclosure.js';
+import { at, dataFrom, fakeStore, renderWith } from './cards-helpers.js';
+import { company } from './data-fixtures.js';
+
+/** A matchMedia whose answers the test sets: `narrow` matches the under-900 px query only. */
+function mockMedia(narrow: boolean): void {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: q.includes('max-width: 899.98px') ? narrow : q.includes('min-width: 1200px') ? !narrow : false,
+    media: q,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+beforeEach(() => at(''));
+afterEach(() => {
+  cleanup();
+  closeOpenDisclosure();
+  vi.unstubAllGlobals();
+});
+
+const app = () => renderWith(fakeStore(dataFrom({ companies: [company()] })), <App />);
+const tables = (): HTMLElement => screen.getByRole('main', { name: 'Tables' });
+const feed = (): Element => document.querySelector('.feed')!;
+
+describe('the panel over the tables on a narrow screen', () => {
+  it('makes the feed and the tables inert while a panel covers them, and keeps the attribution', () => {
+    mockMedia(true);
+    at('?company=nvidia');
+    app();
+    expect(tables().hasAttribute('inert')).toBe(true);
+    expect(feed().hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('.side-panel')!.closest('[inert]')).toBeNull();
+    expect(screen.getByText('Data by CoinGecko API').closest('[inert]')).toBeNull();
+  });
+
+  it('leaves them alone with no panel open, or on a wide screen', () => {
+    mockMedia(true);
+    app();
+    expect(tables().hasAttribute('inert')).toBe(false);
+    expect(feed().hasAttribute('inert')).toBe(false);
+    cleanup();
+    mockMedia(false);
+    at('?company=nvidia');
+    app();
+    expect(tables().hasAttribute('inert')).toBe(false);
+    expect(feed().hasAttribute('inert')).toBe(false);
+  });
+});

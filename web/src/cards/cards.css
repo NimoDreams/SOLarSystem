@@ -1,0 +1,493 @@
+/* Panels, cards, badges, popovers and the arrivals feed (visual direction 7, 7.2 to 7.4 and 8).
+   Colours and type sizes come from tokens.css only. */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A button that reads as text: links, copy, close, the moons of a panel, the feed's names. */
+.text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: var(--numbers);
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.text-button:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-35);
+  text-underline-offset: 3px;
+}
+
+/* ---- Issuer chips: a hollow ring in the issuer's colour, then the name in italic. */
+.chip {
+  margin-right: 12px;
+  font-style: italic;
+}
+
+.chip-ring {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border: 2px solid var(--chip);
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.chip-issuer-xstocks { --chip: var(--issuer-xstocks); }
+.chip-issuer-ondo { --chip: var(--issuer-ondo); }
+.chip-issuer-backpack { --chip: var(--issuer-backpack); }
+.chip-issuer-4 { --chip: var(--issuer-4); }
+.chip-issuer-5 { --chip: var(--issuer-5); }
+.chip-issuer-6 { --chip: var(--issuer-6); }
+.chip-issuer-unknown { --chip: var(--issuer-unknown); }
+
+/* ---- The tier badge: the tier in small caps, framed; never gold (gold is for events). */
+.tier-badge {
+  padding: 1px 6px 0;
+  border: 1px solid currentColor;
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+  line-height: 1.5;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.tier-badge.tier-asteroid { color: var(--asteroid); }
+.tier-badge.tier-dust { color: var(--ink-60); }
+.tier-badge.tier-faded { color: var(--ink-35); font-style: italic; }
+
+/* ---- Popovers: fixed beside their button (Popover.tsx places them), in the panel style. */
+.popover {
+  position: fixed;
+  z-index: 30;
+  display: block;
+  width: max-content;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--ink-70);
+  background-color: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: var(--size-sub-label);
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.45;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+}
+
+.popover[hidden] {
+  display: none;
+}
+
+.popover-text {
+  display: block;
+}
+
+.popover-pending {
+  margin-top: 6px;
+  font-style: italic;
+}
+
+.popover-link {
+  display: inline-block;
+  margin-top: 6px;
+  font-style: italic;
+}
+
+/* ---- Figures: a small-caps label over the value; the value opens its source. */
+.figure-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 12px 0;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.figure-label {
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+  color: var(--ink-55);
+}
+
+.figure-value {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dotted var(--ink-35);
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: var(--size-panel-value);
+  font-variant-numeric: var(--numbers);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: help;
+}
+
+/* ---- The side column: the selection panel and the token card under it (7.2, 7.3). */
+.side-panel {
+  grid-area: panel;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The shared panel style: fill, a 1 px ink border at 70% and a rule inset 5 px at 35%; square corners. */
+.panel-card {
+  flex: none;
+  padding: 16px 18px;
+  border: 1px solid var(--ink-70);
+  background-color: var(--panel);
+  box-shadow:
+    inset 0 0 0 4px var(--panel),
+    inset 0 0 0 5px var(--ink-35);
+  animation: panel-in 0.45s ease both;
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.card-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.card-title {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: var(--size-panel-title);
+  font-weight: 400;
+  letter-spacing: var(--tracking-display);
+  overflow-wrap: anywhere;
+}
+
+.panel-title {
+  text-transform: uppercase;
+}
+
+/* A memecoin's name can be long and is not a label: it is not upper-cased or spaced out. */
+.coin-title {
+  letter-spacing: 0;
+}
+
+.card-title:focus {
+  outline: none;
+}
+
+.card-title:focus-visible {
+  outline: 1px solid var(--focus);
+}
+
+.card-close {
+  flex: none;
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--ink-60);
+}
+
+.card-name,
+.card-sub,
+.card-line,
+.panel-note {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.card-name {
+  font-style: italic;
+}
+
+.card-sub {
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--ink-60);
+}
+
+.card-sub .tier-badge {
+  margin-left: 6px;
+  font-style: normal;
+}
+
+.card-line {
+  font-size: var(--size-table);
+}
+
+.panel-note {
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--ink-60);
+}
+
+.card-section {
+  margin: 16px 0 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--ink-18);
+  font-size: var(--size-small-caps);
+  font-weight: 400;
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+  color: var(--ink-55);
+}
+
+.heat-rank {
+  font-style: italic;
+}
+
+.surging {
+  color: var(--gold);
+  font-style: italic;
+}
+
+/* Issuers and their Solana tokens. */
+.issuer-list,
+.token-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.token-list {
+  margin: 2px 0 6px 20px;
+}
+
+.token {
+  font-size: var(--size-sub-label);
+}
+
+.token-symbol {
+  margin-right: 8px;
+}
+
+.address-line,
+.coin-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.address {
+  font-variant-numeric: var(--numbers);
+}
+
+.address-line .text-button,
+.external-link {
+  font-style: italic;
+  color: var(--ink-70);
+}
+
+.coin-links-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.copy-state {
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--ink-60);
+}
+
+/* A planet's moons. */
+.mini-table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--size-table);
+  font-variant-numeric: var(--numbers);
+}
+
+.mini-table caption {
+  padding-bottom: 4px;
+  text-align: left;
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+  color: var(--ink-55);
+}
+
+.mini-table th {
+  padding: 2px 0;
+  border-bottom: 1px solid var(--ink-35);
+  text-align: left;
+  font-weight: 400;
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+  color: var(--ink-55);
+}
+
+.mini-table td {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--ink-18);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini-table th:first-child,
+.mini-table td:first-child {
+  width: 50%;
+}
+
+.mini-table .num {
+  text-align: right;
+}
+
+.mini-table td .text-button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.see-all {
+  margin-top: 12px;
+  font-style: italic;
+}
+
+/* ---- The arrivals feed (7.4). */
+.feed {
+  grid-area: feed;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ink-70);
+  background-color: var(--panel);
+  box-shadow:
+    inset 0 0 0 4px var(--panel),
+    inset 0 0 0 5px var(--ink-35);
+}
+
+.feed-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-family: var(--font-text);
+  font-size: var(--size-small-caps);
+  font-weight: 400;
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+  color: var(--ink-55);
+}
+
+.feed-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--gold);
+  box-shadow: 0 0 6px var(--gold-glow);
+}
+
+.feed-collapsed {
+  display: block;
+}
+
+/* Folded above the tables, the open list scrolls inside a bounded height. */
+.feed-collapsed .feed-list {
+  max-height: 32vh;
+}
+
+.feed-collapsed summary {
+  cursor: pointer;
+}
+
+.feed-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+}
+
+.feed-row {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--ink-18);
+  font-size: var(--size-feed);
+}
+
+.feed-new {
+  animation: feed-flash 2.2s ease-out;
+}
+
+@keyframes feed-flash {
+  from {
+    background-color: var(--gold-wash);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+.feed-line {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.feed-arrow {
+  color: var(--gold);
+}
+
+.feed-second {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--size-feed-second);
+  color: var(--ink-60);
+}
+
+.feed-why {
+  font-style: italic;
+  color: var(--ink-55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-card,
+  .feed-new {
+    animation: none;
+  }
+}

@@ -14,6 +14,7 @@
   --gold: #d0a95c; /* events only: launches, surges, live, constellations */
   --gold-glow: #e8b860;
   --fresh-arrival: #f3cf86;
+  --gold-wash: rgba(208, 169, 92, 0.3); /* a new feed row's flash, fading out */
   --asteroid: #dfe6f2;
   --dust: rgba(150, 165, 190, 0.32);
   --asteroid-glow: #cfdcf2;
