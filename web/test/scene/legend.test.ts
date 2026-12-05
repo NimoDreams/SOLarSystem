@@ -56,6 +56,19 @@ describe('LEGEND', () => {
     }
   });
 
+  it('says where planets sit as the layout places them: the hottest ahead, the quietest behind, in loose rows counted from SCENE', () => {
+    const entry = LEGEND.find((e) => e.id === 'planet-direction')!;
+    const text = entry.text();
+    expect(SCENE.rowElevationsDeg).toHaveLength(3);
+    expect(text).toContain('The hottest planet is straight ahead');
+    expect(text).toContain('the quietest meet behind you');
+    expect(text).toContain('three loose rows');
+    expect(text).not.toMatch(/to its (right|left)/);
+    const four = entry.text({ ...SCENE, rowElevationsDeg: [0, 1, 2, 3] });
+    expect(four).toContain('four loose rows');
+    expect(four).not.toContain('three');
+  });
+
   it('speaks plainly: no dashes for pauses, no talk of quota or cost', () => {
     for (const e of LEGEND) {
       const t = e.text();
