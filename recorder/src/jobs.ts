@@ -3,7 +3,7 @@ import type { CgClient } from './cg.js';
 import type { Db } from './db.js';
 import type { JobName } from './governor.js';
 import { canBeMemecoin, finishSweep, ingestPools } from './ingest.js';
-import { getMeta, setMeta } from './meta.js';
+import { getMeta, incompleteKey, pagesKey, setMeta } from './meta.js';
 import { fetchPage, fetchPageDetailed, type Sort } from './megafilter.js';
 import { refreshCompanies, refreshMarkets } from './rwa.js';
 import { refreshStockTokens, planetMints, starMints } from './stock-tokens.js';
@@ -31,8 +31,7 @@ const MIN_EVERY = { activeSweep: SCHEDULE.activeSweepMinSec, fullSweep: SCHEDULE
 /** Share of the daily cap a sweep may use on average, in percent. */
 const BUDGET_PERCENT = { activeSweep: 45, fullSweep: 12 } as const;
 
-export const pagesKey = (name: string): string => `job:${name}:pages`;
-export const incompleteKey = (name: string): string => `job:${name}:incomplete`;
+export { incompleteKey, pagesKey };
 
 /** Sweeps slow down as they get longer, so that they keep to their share of the daily budget. */
 export function sweepInterval(name: 'activeSweep' | 'fullSweep', pages: number | undefined, dailyCap: number): number {

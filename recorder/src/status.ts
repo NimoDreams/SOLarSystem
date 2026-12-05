@@ -23,8 +23,11 @@ export interface Status {
   dbBytes: number | null;
   recordingEndedAt: number | null;
   accessRefusedSince: number | null;
-  /** Sweeps that ended incomplete or failed since the last complete one; the signal that a sweep is stuck. */
-  incompleteInARow: { activeSweep: number; fullSweep: number };
+  /**
+   * Sweeps that ended incomplete or failed since the last complete one; the signal that a sweep is stuck. For the
+   * wider collection: passes in a row in which at least one stock token was not read to its end.
+   */
+  incompleteInARow: { activeSweep: number; fullSweep: number; wideActive: number };
 }
 
 const count = (db: Db, sql: string): number => (db.prepare(sql).get() as { n: number }).n;
@@ -67,6 +70,7 @@ export function collectStatus(db: Db, o: { now: number; dailyCap: number; dbPath
     incompleteInARow: {
       activeSweep: metaNum('job:activeSweep:incomplete') ?? 0,
       fullSweep: metaNum('job:fullSweep:incomplete') ?? 0,
+      wideActive: metaNum('job:wideActive:incomplete') ?? 0,
     },
   };
 }
@@ -93,7 +97,7 @@ export function formatStatus(s: Status): string {
       return kv(`Last success ${j}`, extra ? `${iso(t)} (${extra})` : iso(t));
     }),
   ];
-  lines.push(kv('Incomplete sweeps in a row', `activeSweep ${s.incompleteInARow.activeSweep}, fullSweep ${s.incompleteInARow.fullSweep}`));
+  lines.push(kv('Incomplete sweeps in a row', `activeSweep ${s.incompleteInARow.activeSweep}, fullSweep ${s.incompleteInARow.fullSweep}, wideActive ${s.incompleteInARow.wideActive}`));
   if (s.accessRefusedSince !== null) lines.push(kv('ACCESS REFUSED SINCE', iso(s.accessRefusedSince)));
   if (s.recordingEndedAt !== null) lines.push(kv('RECORDING ENDED AT', iso(s.recordingEndedAt)));
   return lines.join('\n');

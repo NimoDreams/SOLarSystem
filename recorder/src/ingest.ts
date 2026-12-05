@@ -101,8 +101,9 @@ function prepareAll(db: Db) {
       `SELECT address, base_mint, quote_mint FROM pools WHERE volume_24h_usd >= ? AND updated_at < ? AND source IS NULL`,
     ),
     widePools: db.prepare(
-      `SELECT address, base_mint, quote_mint FROM pools WHERE volume_24h_usd >= ? AND updated_at < ? AND source = 'wide'`,
+      `SELECT address, base_mint, quote_mint, updated_at FROM pools WHERE volume_24h_usd >= ? AND source = 'wide'`,
     ),
+    widePool: db.prepare("SELECT address, base_mint, quote_mint FROM pools WHERE address = ? AND source = 'wide'"),
     zeroVolume: db.prepare('UPDATE pools SET volume_24h_usd = 0, updated_at = ? WHERE address = ?'),
     idleDust: db.prepare("SELECT mint, company_id FROM memecoins WHERE tier = 'dust' AND last_active_at < ?"),
     idleMoons: db.prepare("SELECT mint, company_id FROM memecoins WHERE tier = 'moon' AND last_active_at < ?"),
@@ -310,6 +311,20 @@ export function ingestPools(
   })();
 }
 
+/**
+ * What a wider pass may zero, each stock token by its own reads. A wide pool not seen in the pass is zeroed when its
+ * stock token was read to its natural end in the pass and the pool was not refreshed since that token's previous
+ * natural end (`cutoffByMint`); or when its token is no longer a target and the pool was not refreshed since the
+ * previous pass began (`untargetedOlderThan`). A pool of a target not read to its end is left alone. `gone`: pools
+ * the direct refresh asked for and the endpoint did not return; they are zeroed.
+ */
+export interface WideZeroing {
+  cutoffByMint: ReadonlyMap<string, number>;
+  targets: ReadonlySet<string>;
+  untargetedOlderThan?: number;
+  gone: ReadonlySet<string>;
+}
+
 export function finishSweep(
   db: Db,
   o: {
@@ -318,8 +333,10 @@ export function finishSweep(
     seen: Set<string>;
     sweepStartedAt: number;
     complete: boolean;
-    /** Start of the previous complete sweep of the same kind (active or wide): only pools nothing refreshed since then may be zeroed. */
+    /** Start of the previous complete active sweep: only pools nothing refreshed since then may be zeroed. */
     zeroOlderThan?: number;
+    /** For a wider pass: what it may zero. Without it a wider pass zeroes nothing. */
+    wide?: WideZeroing;
   },
 ): IngestResult {
   const sweepId = requireSweepStart(o.sweep, o.sweepStartedAt) as number;
@@ -330,20 +347,30 @@ export function finishSweep(
     const add = (mint: string, companyId: string) => touched.set(groupKey(companyId, mint), { mint, companyId, counted: true });
     for (const r of relinkPending(db)) touched.set(groupKey(r.companyId, r.mint), { ...r, counted: false });
 
-    // Only a complete active sweep or wider pass proves a pool fell off its list, and only pools nobody refreshed since the previous complete one began (the order shifts while a sweep reads).
-    // Each zeroes only its own pools: a stale volume left on a pool nobody reads would keep its memecoin active for ever.
-    if ((o.sweep === 'active' || o.sweep === 'wide') && o.complete && typeof o.zeroOlderThan === 'number') {
-      const query = o.sweep === 'active' ? s.activePools : s.widePools;
-      const live = query.all(RULES.activeVolumeUsd.value, o.zeroOlderThan) as Array<{
-        address: string;
-        base_mint: string;
-        quote_mint: string;
-      }>;
-      for (const p of live) {
-        if (o.seen.has(p.address)) continue;
-        s.zeroVolume.run(o.now, p.address);
-        const c = s.companyOf.get(p.quote_mint) as { company_id: string } | undefined;
-        add(p.base_mint, c?.company_id ?? UNLISTED + p.quote_mint);
+    const zero = (p: { address: string; base_mint: string; quote_mint: string }) => {
+      s.zeroVolume.run(o.now, p.address);
+      const c = s.companyOf.get(p.quote_mint) as { company_id: string } | undefined;
+      add(p.base_mint, c?.company_id ?? UNLISTED + p.quote_mint);
+    };
+    type Live = { address: string; base_mint: string; quote_mint: string; updated_at: number };
+    // Only a complete active sweep proves a pool fell off the list, and only pools nobody refreshed since the previous complete one began (the order shifts while a sweep reads).
+    // Each listing zeroes only its own pools: a stale volume left on a pool nobody reads would keep its memecoin active for ever.
+    if (o.sweep === 'active' && o.complete && typeof o.zeroOlderThan === 'number') {
+      for (const p of s.activePools.all(RULES.activeVolumeUsd.value, o.zeroOlderThan) as Live[]) if (!o.seen.has(p.address)) zero(p);
+    }
+    if (o.sweep === 'wide' && o.wide) {
+      const w = o.wide;
+      for (const p of s.widePools.all(RULES.activeVolumeUsd.value) as Live[]) {
+        if (o.seen.has(p.address) || w.gone.has(p.address)) continue;
+        const cut = w.cutoffByMint.get(p.quote_mint);
+        const old = cut !== undefined
+          ? p.updated_at < cut
+          : !w.targets.has(p.quote_mint) && w.untargetedOlderThan !== undefined && p.updated_at < w.untargetedOlderThan;
+        if (old) zero(p);
+      }
+      for (const a of w.gone) {
+        const p = s.widePool.get(a) as Live | undefined;
+        if (p) zero(p);
       }
     }
     const cutoff = o.now - RULES.fadeAfterDays.value * DAY;

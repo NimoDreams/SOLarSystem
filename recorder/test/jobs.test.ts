@@ -114,7 +114,7 @@ describe('buildJobs', () => {
     expect(paths).toEqual([`/onchain/networks/solana/tokens/${s}/pools`]);
     expect(meta(db, 'job:wideActive:pages')).toBe('1');
     expect(meta(db, 'wideActive:prev_complete_start')).toBe(String(T));
-    expect(logs).toEqual(['wideActive: 1 tokens, 1 pages, 0 pools, complete']);
+    expect(logs).toEqual(['wideActive: 1 of 1 tokens read to their end, 1 pages, 0 pools, 0 refresh calls, complete']);
   });
 
   it('the stock token jobs read the planets\' and the stars\' mints, and stop when aborted', async () => {

@@ -7,7 +7,17 @@ import { AbortedError } from '../src/aborted.js';
 import { AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
 import { getMeta } from '../src/meta.js';
-import { WIDE_MAX_CALLS_PER_PASS, WIDE_MAX_PAGES_PER_TOKEN, parseTokenPools, wideActive, wideTargets } from '../src/wide.js';
+import { POOLS_PER_CALL } from '../src/onchain.js';
+import { SOLANA_MINT } from '../src/rwa.js';
+import {
+  MAIN_LISTING_MIN_POOLS,
+  MOON_REFRESH_MAX_CALLS,
+  WIDE_MAX_CALLS_PER_PASS,
+  WIDE_MAX_PAGES_PER_TOKEN,
+  parseTokenPools,
+  wideActive,
+  wideTargets,
+} from '../src/wide.js';
 
 const T = Date.parse('2026-12-05T10:00:00Z') / 1000;
 const DAY = 86400;
@@ -163,16 +173,20 @@ function seedStocks(db: Db, ns: number[], liquidity = 1000): void {
 }
 
 describe('wideTargets', () => {
-  it('targets are stock tokens with on-chain liquidity that the main listing never returned as a quote', () => {
+  it('targets are stock tokens with on-chain liquidity that the main listing has not returned as the quote of enough pools', () => {
     const db = openDb(':memory:');
-    seedStocks(db, [3, 1, 2, 4, 5]);
+    seedStocks(db, [3, 1, 2, 4, 5, 7]);
     db.prepare('update stock_tokens set liquidity_usd = 0 where mint = ?').run(stock(4));
     db.prepare('update stock_tokens set liquidity_usd = null where mint = ?').run(stock(5));
     db.prepare('insert into company_tokens (mint, company_id, symbol) values (?, ?, ?)').run(stock(6), 'c6', 'S6'); // no on-chain figures
     const pool = db.prepare('insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, source) values (?, ?, ?, 1, 1, ?)');
-    pool.run(poolAddr('m'), meme('m'), stock(2), null); // the main listing returns stock 2
-    pool.run(poolAddr('w'), meme('w'), stock(3), 'wide'); // a wider pool keeps stock 3 a target
-    expect(wideTargets(db)).toEqual([stock(1), stock(3)].sort());
+    // the main listing returns stock 2 as the quote of MAIN_LISTING_MIN_POOLS pools, stock 7 of one fewer
+    for (let i = 0; i < MAIN_LISTING_MIN_POOLS; i++) pool.run(poolAddr(`m2${letters(i)}`), meme(`m2${letters(i)}`), stock(2), null);
+    for (let i = 0; i < MAIN_LISTING_MIN_POOLS - 1; i++) pool.run(poolAddr(`m7${letters(i)}`), meme(`m7${letters(i)}`), stock(7), null);
+    // wider pools never take a token out
+    for (let i = 0; i < MAIN_LISTING_MIN_POOLS; i++) pool.run(poolAddr(`w3${letters(i)}`), meme(`w3${letters(i)}`), stock(3), 'wide');
+    expect(MAIN_LISTING_MIN_POOLS).toBe(10);
+    expect(wideTargets(db)).toEqual([stock(1), stock(3), stock(7)].sort());
   });
 });
 
@@ -180,13 +194,30 @@ interface FakeCg {
   cg: CgClient;
   calls: Array<{ mint: string; page: number }>;
   params: Array<Record<string, string | number> | undefined>;
+  multi: string[][];
 }
-/** A token-pools endpoint whose pages come from `pages`; a thrown value is thrown by the call. */
-function fakeCg(pages: (mint: string, page: number) => Spec[] | Error | unknown, onGet?: (mint: string, page: number) => void): FakeCg {
+/**
+ * A token-pools endpoint whose pages come from `pages` (an Error is thrown), and a pools-multi endpoint answered by
+ * `multi` (default: every asked pool, memecoin first, with no volume).
+ */
+function fakeCg(
+  pages: (mint: string, page: number) => Spec[] | Error | unknown,
+  onGet?: (mint: string, page: number) => void,
+  multi?: (addresses: string[]) => Spec[] | Error | unknown,
+): FakeCg {
   const calls: Array<{ mint: string; page: number }> = [];
   const params: Array<Record<string, string | number> | undefined> = [];
+  const multiCalls: string[][] = [];
   const cg: CgClient = {
     async get(path, p) {
+      const mm = /^\/onchain\/networks\/solana\/pools\/multi\/([^/]+)$/.exec(path);
+      if (mm) {
+        const addresses = mm[1]!.split(',');
+        multiCalls.push(addresses);
+        const out = multi ? multi(addresses) : [];
+        if (out instanceof Error) throw out;
+        return Array.isArray(out) ? body(out as Spec[]) : out;
+      }
       const m = /^\/onchain\/networks\/solana\/tokens\/([^/]+)\/pools$/.exec(path);
       if (!m) throw new Error(`unexpected ${path}`);
       const page = Number(p?.page);
@@ -198,7 +229,7 @@ function fakeCg(pages: (mint: string, page: number) => Spec[] | Error | unknown,
       return Array.isArray(out) ? body(out as Spec[]) : out;
     },
   };
-  return { cg, calls, params };
+  return { cg, calls, params, multi: multiCalls };
 }
 /** `n` memecoin-first pools for a stock, named by a prefix, all with the same volume. */
 const full = (mintOf: string, prefix: string, n: number, volume = 100): Spec[] =>
@@ -209,6 +240,9 @@ function run(cg: CgClient, db: Db, at: number, extra: { log?: (l: string) => voi
   return wideActive(cg, db, { now: () => at, sleep: noSleep, ...extra });
 }
 const vol = (db: Db, a: string) => (db.prepare('select volume_24h_usd v from pools where address = ?').get(a) as { v: number } | undefined)?.v;
+const ends = (db: Db, m: string) => db.prepare('select last_complete_start l, prev_complete_start p from wide_tokens where mint = ?').get(m);
+const tier = (db: Db, m: string) => (db.prepare('select tier from memecoins where mint = ?').get(m) as { tier: string } | undefined)?.tier;
+const PASS = 7200;
 
 describe('wideActive', () => {
   it('asks for the traded pools of each target, volume first, with the tokens and the DEX, pausing 150 ms between calls', async () => {
@@ -217,11 +251,12 @@ describe('wideActive', () => {
     const f = fakeCg((m) => full(m, m.slice(2, 8), 3));
     const sleeps: number[] = [];
     const r = await run(f.cg, db, T, { sleep: async (ms) => void sleeps.push(ms) });
-    expect(r).toEqual({ tokens: 2, pages: 2, complete: true });
+    expect(r).toEqual({ tokens: 2, ended: 2, pages: 2, refreshCalls: 0, complete: true });
     expect(f.params[0]).toEqual({ include: 'base_token,quote_token,dex', sort: 'h24_volume_usd_desc', page: 1 });
     expect(sleeps).toEqual([150]);
     const stored = db.prepare("select count(*) n from pools where source = 'wide'").get() as { n: number };
     expect(stored.n).toBe(6);
+    expect(ends(db, stock(1))).toEqual({ l: T, p: null });
   });
 
   it('stops a token at the first page that ends under the active bar, and at the page cap', async () => {
@@ -235,27 +270,30 @@ describe('wideActive', () => {
     const r = await run(f.cg, db, T, { log: (l) => logs.push(l) });
     expect(f.calls.filter((c) => c.mint === stock(1)).map((c) => c.page)).toEqual([1, 2]);
     expect(f.calls.filter((c) => c.mint === stock(2))).toHaveLength(WIDE_MAX_PAGES_PER_TOKEN);
-    expect(r).toEqual({ tokens: 2, pages: 2 + WIDE_MAX_PAGES_PER_TOKEN, complete: false });
+    expect(r).toEqual({ tokens: 2, ended: 1, pages: 2 + WIDE_MAX_PAGES_PER_TOKEN, refreshCalls: 0, complete: false });
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatch(/^wideActive: 2 tokens, 12 pages, \d+ pools, incomplete: .*S2/);
-    expect(getMeta(db, 'wideActive:prev_complete_start')).toBeUndefined();
+    expect(logs[0]).toMatch(/^wideActive: 1 of 2 tokens read to their end, 12 pages, \d+ pools, 0 refresh calls, incomplete: .*S2/);
+    // only the token read to its end records it
+    expect(ends(db, stock(1))).toEqual({ l: T, p: null });
+    expect(ends(db, stock(2))).toBeUndefined();
+    expect(getMeta(db, 'job:wideActive:incomplete')).toBe(1);
   });
 
-  it('a page cap reached on a page that ends under the active bar is still complete', async () => {
+  it('a page cap reached on a page that ends under the active bar is still an end', async () => {
     const db = openDb(':memory:');
     seedStocks(db, [1]);
     const f = fakeCg((m, page) =>
       page < WIDE_MAX_PAGES_PER_TOKEN ? full(m, `c${letters(page)}`, 20) : [...full(m, 'cend', 19), { address: poolAddr('cz'), base: meme('cz'), quote: m, volume: 0 }],
     );
-    const r = await run(f.cg, db, T);
-    expect(r).toEqual({ tokens: 1, pages: WIDE_MAX_PAGES_PER_TOKEN, complete: true });
+    expect(await run(f.cg, db, T)).toEqual({ tokens: 1, ended: 1, pages: WIDE_MAX_PAGES_PER_TOKEN, refreshCalls: 0, complete: true });
+    expect(getMeta(db, 'job:wideActive:incomplete')).toBe(0);
   });
 
   it('a page with fewer than 20 rows ends a token, whatever its volume', async () => {
     const db = openDb(':memory:');
     seedStocks(db, [1]);
     const f = fakeCg((m, page) => (page === 1 ? full(m, 'd', 20) : full(m, 'e', 19)));
-    expect(await run(f.cg, db, T)).toEqual({ tokens: 1, pages: 2, complete: true });
+    expect(await run(f.cg, db, T)).toMatchObject({ tokens: 1, ended: 1, pages: 2, complete: true });
   });
 
   it('a missing volume on the last row means another page', async () => {
@@ -275,18 +313,19 @@ describe('wideActive', () => {
     const logs: string[] = [];
     const r = await run(f.cg, db, T, { log: (l) => logs.push(l) });
     expect(f.calls).toHaveLength(106);
-    expect(r).toEqual({ tokens: 106, pages: 106, complete: true });
-    expect(logs).toEqual(['wideActive: 106 tokens, 106 pages, 424 pools, complete']);
+    expect(r).toEqual({ tokens: 106, ended: 106, pages: 106, refreshCalls: 0, complete: true });
+    expect(logs).toEqual(['wideActive: 106 of 106 tokens read to their end, 106 pages, 424 pools, 0 refresh calls, complete']);
   });
 
-  it(`never makes more than ${WIDE_MAX_CALLS_PER_PASS} calls in a pass, and says so`, async () => {
+  it(`never makes more than ${WIDE_MAX_CALLS_PER_PASS} calls in a pass, keeping room for the moon refresh, and says so`, async () => {
+    expect(WIDE_MAX_CALLS_PER_PASS).toBe(200);
     const db = openDb(':memory:');
     const n = Math.ceil(WIDE_MAX_CALLS_PER_PASS / WIDE_MAX_PAGES_PER_TOKEN) + 5;
     seedStocks(db, Array.from({ length: n }, (_, i) => i + 1));
     const f = fakeCg((m, page) => full(m, `${m.slice(2, 8)}${letters(page)}`, 20));
     const logs: string[] = [];
     const r = await run(f.cg, db, T, { log: (l) => logs.push(l) });
-    expect(f.calls).toHaveLength(WIDE_MAX_CALLS_PER_PASS);
+    expect(f.calls).toHaveLength(WIDE_MAX_CALLS_PER_PASS - MOON_REFRESH_MAX_CALLS);
     expect(r.complete).toBe(false);
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatch(/incomplete: .*call limit/);
@@ -299,6 +338,8 @@ describe('wideActive', () => {
     await expect(run(f.cg, db, T)).rejects.toThrow(/no data array/);
     expect(f.calls.map((c) => c.mint)).toEqual([stock(1), stock(2)]);
     expect(vol(db, poolAddr(`f${letters(0)}`))).toBe(100);
+    expect(ends(db, stock(1))).toBeUndefined();
+    expect(ends(db, stock(2))).toEqual({ l: T, p: null });
   });
 
   it('one failing token does not stop the pass; two in a row do; the first error is rethrown; the pass is incomplete', async () => {
@@ -308,15 +349,17 @@ describe('wideActive', () => {
     const f = fakeCg((m) => (m === stock(2) ? new Error('first') : full(m, m.slice(2, 8), 3)));
     await expect(run(f.cg, db, T, { log: (l) => logs.push(l) })).rejects.toThrow('first');
     expect(f.calls.map((c) => c.mint)).toEqual([1, 2, 3, 4, 5].map(stock));
-    expect(logs[0]).toMatch(/incomplete/);
-    expect(getMeta(db, 'wideActive:prev_complete_start')).toBeUndefined();
+    expect(logs[0]).toMatch(/^wideActive: 4 of 5 tokens read to their end.*incomplete/);
+    expect(ends(db, stock(2))).toBeUndefined();
+    expect(getMeta(db, 'job:wideActive:incomplete')).toBe(1);
 
     const g = fakeCg((m) => (m === stock(2) ? new Error('first') : m === stock(3) ? new Error('second') : full(m, m.slice(2, 8), 3)));
     await expect(run(g.cg, db, T + 1)).rejects.toThrow('first');
     expect(g.calls.map((c) => c.mint)).toEqual([1, 2, 3].map(stock));
+    expect(getMeta(db, 'job:wideActive:incomplete')).toBe(2);
   });
 
-  /** Two complete passes that store and then keep a wide pool, so that a third complete pass that misses it would zero it. */
+  /** Two passes that read stock 1 to its end: the first stores a wide pool, the second misses it. */
   async function armed(db: Db): Promise<string> {
     seedStocks(db, [1]);
     const kept = poolAddr('keep');
@@ -325,13 +368,14 @@ describe('wideActive', () => {
     const g = fakeCg(() => []);
     await run(g.cg, db, T - 2 * DAY);
     expect(vol(db, kept)).toBe(500);
+    expect(ends(db, stock(1))).toEqual({ l: T - 2 * DAY, p: T - 3 * DAY });
     return kept;
   }
 
-  it('a complete pass zeroes a wide pool it missed twice', async () => {
+  it('zeroes a wide pool missed by two reads of its token to their end', async () => {
     const db = openDb(':memory:');
     const kept = await armed(db);
-    expect(await run(fakeCg(() => []).cg, db, T)).toMatchObject({ complete: true });
+    await run(fakeCg(() => []).cg, db, T);
     expect(vol(db, kept)).toBe(0);
   });
 
@@ -352,8 +396,10 @@ describe('wideActive', () => {
       );
       await expect(run(f.cg, db, T, { signal: ac.signal })).rejects.toBeInstanceOf(how === 'refused' ? AccessEndedError : AbortedError);
       expect(f.calls).toHaveLength(1);
+      expect(f.multi).toHaveLength(0);
       expect(vol(db, kept)).toBe(500);
       expect(getMeta(db, 'wideActive:prev_complete_start')).toBe(before);
+      expect(ends(db, stock(1))).toEqual({ l: T - 2 * DAY, p: T - 3 * DAY });
     }
   });
 
@@ -364,6 +410,25 @@ describe('wideActive', () => {
     const f = fakeCg((m) => full(m, m.slice(2, 8), 2), () => ac.abort());
     await expect(run(f.cg, db, T, { signal: ac.signal })).rejects.toBeInstanceOf(AbortedError);
     expect(f.calls).toHaveLength(1);
+  });
+
+  it('a pass with no target zeroes nothing and moves no key', async () => {
+    const db = openDb(':memory:');
+    const kept = await armed(db);
+    db.prepare('update stock_tokens set liquidity_usd = 0').run();
+    const before = getMeta(db, 'wideActive:prev_complete_start');
+    for (const at of [T, T + PASS, T + 2 * PASS]) expect(await run(fakeCg(() => []).cg, db, at)).toMatchObject({ tokens: 0, complete: true });
+    expect(vol(db, kept)).toBe(500);
+    expect(getMeta(db, 'wideActive:prev_complete_start')).toBe(before);
+  });
+
+  it('zeroes a wide pool of a token that is no longer a target, once a second pass with targets has gone by', async () => {
+    const db = openDb(':memory:');
+    const kept = await armed(db); // passes at T - 3 days and T - 2 days
+    seedStocks(db, [2]);
+    db.prepare('update stock_tokens set liquidity_usd = 0 where mint = ?').run(stock(1));
+    await run(fakeCg(() => []).cg, db, T - 1 * DAY);
+    expect(vol(db, kept)).toBe(0); // not refreshed since the pass at T - 2 days began
   });
 
   it('stores a stock-first pool against the stock\'s company, and leaves out a listed stock token on the other side', async () => {
@@ -388,5 +453,117 @@ describe('wideActive', () => {
       { mint: meme('sf'), company_id: 'c1', name: 'Gta Meme', price_usd: 0.002 },
       { mint: meme('t2'), company_id: 'c2', name: expect.any(String), price_usd: 1.5 },
     ]);
+  });
+});
+
+describe('wideActive: a token that never ends cannot hold the others back', () => {
+  const MOON = poolAddr('moon');
+  const capped = (m: string, page: number): Spec[] => full(m, `b${letters(page)}`, 20);
+  /** Stock 1 behaves as `s1`; stock 2 lists its moon pool only while `listed`. The direct refresh finds the moon pool without volume. */
+  function cgFor(s1: (m: string, page: number) => Spec[] | Error, listed: () => boolean) {
+    return fakeCg(
+      (m, page) => (m === stock(1) ? s1(m, page) : listed() ? [{ address: MOON, base: meme('moon'), quote: m, volume: 6000 }] : []),
+      undefined,
+      (addresses) => addresses.filter((a) => a === MOON).map((a) => ({ address: a, base: meme('moon'), quote: stock(2), volume: 0 })),
+    );
+  }
+
+  for (const [name, s1] of [
+    ['always capped while trading', capped],
+    ['failing every pass', () => new Error('stock 1 down')],
+  ] as const) {
+    it(`a moon whose pool stops being listed is refreshed directly and loses the title for silence, stock 1 ${name}`, async () => {
+      const SILENT = RULES.moonSilentDays.value;
+      const db = openDb(':memory:');
+      seedStocks(db, [1, 2]);
+      let listed = true;
+      const f = cgFor(s1 as (m: string, page: number) => Spec[] | Error, () => listed);
+      const pass = (at: number) => (name === 'failing every pass' ? expect(run(f.cg, db, at)).rejects.toThrow('stock 1 down') : run(f.cg, db, at));
+      await pass(T);
+      expect(tier(db, meme('moon'))).toBe('moon');
+      expect(f.multi).toHaveLength(0); // seen in the listing: nothing to refresh
+      listed = false;
+      await pass(T + PASS);
+      expect(f.multi).toEqual([[MOON]]);
+      expect(vol(db, MOON)).toBe(0); // its real volume, within one pass
+      expect(tier(db, meme('moon'))).toBe('moon'); // a quiet day costs nothing
+      await pass(T + (SILENT + 1) * DAY);
+      expect(tier(db, meme('moon'))).not.toBe('moon');
+      const demoted = db.prepare("select rule_id from events where kind = 'demoted' and mint = ?").all(meme('moon'));
+      expect(demoted).toEqual([{ rule_id: 'moonSilentDays' }]);
+      expect(ends(db, stock(1))).toBeUndefined();
+    });
+  }
+
+  it('a wide pool of stock 2 that drops out is zeroed after two reads of stock 2 to their end, though stock 1 never ends', async () => {
+    const db = openDb(':memory:');
+    seedStocks(db, [1, 2]);
+    const P = poolAddr('drop');
+    let listed = true;
+    const f = fakeCg((m, page) => (m === stock(1) ? capped(m, page) : listed ? [{ address: P, base: meme('drop'), quote: m, volume: 100 }] : []));
+    await run(f.cg, db, T);
+    listed = false;
+    await run(f.cg, db, T + PASS);
+    expect(vol(db, P)).toBe(100);
+    await run(f.cg, db, T + 2 * PASS);
+    expect(vol(db, P)).toBe(0);
+    expect(tier(db, meme('drop'))).not.toBe('moon');
+  });
+
+  it('a wide pool of a capped token is not zeroed by the listing rule', async () => {
+    const db = openDb(':memory:');
+    seedStocks(db, [1]);
+    let n = 0;
+    // the first pass lists pool "first"; later passes list other pools, always to the cap
+    const f = fakeCg((m, page) => (n === 0 && page === 1 ? [{ address: poolAddr('first'), base: meme('first'), quote: m, volume: 100 }, ...full(m, 'g', 19)] : capped(m, page)));
+    for (const at of [T, T + PASS, T + 2 * PASS, T + 3 * PASS]) {
+      await run(f.cg, db, at);
+      n++;
+    }
+    expect(vol(db, poolAddr('first'))).toBe(100);
+  });
+
+  it('the direct refresh asks at most 40 valid addresses a call and at most 3 calls, zeroes a pool it does not get back, and says what is left', async () => {
+    const db = openDb(':memory:');
+    seedStocks(db, [1]);
+    const ins = db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, volume_24h_usd, liquidity_usd, source) values (?, ?, ?, 1, 1, 6000, 30000, 'wide')");
+    const moon = db.prepare("insert into memecoins (mint, company_id, tier, tier_since) values (?, 'c1', 'moon', 1)");
+    const total = POOLS_PER_CALL * MOON_REFRESH_MAX_CALLS + 10;
+    for (let i = 0; i < total; i++) {
+      ins.run(poolAddr(`r${letters(i)}`), meme(`r${letters(i)}`), stock(1));
+      moon.run(meme(`r${letters(i)}`));
+    }
+    ins.run('bad/address', meme('bad'), stock(1));
+    moon.run(meme('bad'));
+    const missing = poolAddr(`r${letters(0)}`);
+    const logs: string[] = [];
+    const f = fakeCg(
+      () => [],
+      undefined,
+      (addresses) => addresses.filter((a) => a !== missing).map((a) => ({ address: a, base: meme(a.slice(2, 9)), quote: stock(1), volume: 0 })),
+    );
+    const r = await run(f.cg, db, T, { log: (l) => logs.push(l) });
+    expect(f.multi).toHaveLength(MOON_REFRESH_MAX_CALLS);
+    for (const batch of f.multi) {
+      expect(batch.length).toBeLessThanOrEqual(POOLS_PER_CALL);
+      for (const a of batch) expect(SOLANA_MINT.test(a)).toBe(true);
+    }
+    expect(r.refreshCalls).toBe(MOON_REFRESH_MAX_CALLS);
+    expect(vol(db, missing)).toBe(0);
+    expect(vol(db, poolAddr(`r${letters(1)}`))).toBe(0);
+    expect(vol(db, poolAddr(`r${letters(total - 1)}`))).toBe(6000); // left for a later pass
+    expect(logs[0]).toMatch(/10 moon pools left for the next pass/);
+  });
+
+  it('a failed direct refresh does not undo the token reads; the pass rethrows its first error at the end', async () => {
+    const db = openDb(':memory:');
+    seedStocks(db, [1]);
+    db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, volume_24h_usd, source) values (?, ?, ?, 1, 1, 6000, 'wide')").run(poolAddr('mx'), meme('mx'), stock(1));
+    db.prepare("insert into memecoins (mint, company_id, tier, tier_since) values (?, 'c1', 'moon', 1)").run(meme('mx'));
+    const f = fakeCg((m) => [{ address: poolAddr('new'), base: meme('new'), quote: m }], undefined, () => new Error('multi down'));
+    await expect(run(f.cg, db, T)).rejects.toThrow('multi down');
+    expect(vol(db, poolAddr('new'))).toBe(6000);
+    expect(vol(db, poolAddr('mx'))).toBe(6000);
+    expect(ends(db, stock(1))).toEqual({ l: T, p: null });
   });
 });

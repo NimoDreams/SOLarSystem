@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AbortedError } from '../src/aborted.js';
 import { AccessEndedError, type CgClient } from '../src/cg.js';
-import { POOLS_PER_CALL, TOKENS_PER_CALL, fetchPoolsMulti, fetchTokenInfo, fetchTokensMulti, parsePoolsMulti, parseTokenInfo, parseTokensMulti } from '../src/onchain.js';
+import { POOLS_PER_CALL, TOKENS_PER_CALL, fetchPoolsMulti, fetchPoolsMultiDetailed, fetchTokenInfo, fetchTokensMulti, parsePoolsMulti, parseTokenInfo, parseTokensMulti } from '../src/onchain.js';
 import { SOLANA_MINT } from '../src/rwa.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/tokens-multi.json', import.meta.url), 'utf8')) as unknown;
@@ -213,5 +213,22 @@ describe('fetchPoolsMulti', () => {
     await expect(fetchPoolsMulti(cg, Array(41).fill(MINT))).rejects.toThrow();
     await expect(fetchPoolsMulti(cg, [MINT, 'a/b'])).rejects.toThrow();
     await expect(fetchPoolsMulti(cg, [])).rejects.toThrow();
+  });
+});
+
+describe('fetchPoolsMultiDetailed', () => {
+  it('makes one call with the addresses joined, asking for the tokens and the DEX, and returns the body', async () => {
+    const calls: Array<[string, unknown]> = [];
+    const answer = { data: [{ id: 'x' }] };
+    const cg: CgClient = { async get(path, params) { calls.push([path, params]); return answer; } };
+    expect(await fetchPoolsMultiDetailed(cg, [MINT, OTHER])).toBe(answer);
+    expect(calls).toEqual([[`/onchain/networks/solana/pools/multi/${MINT},${OTHER}`, { include: 'base_token,quote_token,dex' }]]);
+  });
+
+  it('refuses more than POOLS_PER_CALL addresses, none, and any that is not base58', async () => {
+    const cg: CgClient = { async get() { throw new Error('should not be called'); } };
+    await expect(fetchPoolsMultiDetailed(cg, Array(41).fill(MINT))).rejects.toThrow();
+    await expect(fetchPoolsMultiDetailed(cg, [MINT, 'a/b'])).rejects.toThrow();
+    await expect(fetchPoolsMultiDetailed(cg, [])).rejects.toThrow();
   });
 });

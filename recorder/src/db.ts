@@ -57,6 +57,10 @@ function setupSchema(db: Db): void {
       mint TEXT PRIMARY KEY, holders INTEGER, top10_pct REAL, mint_authority INTEGER, freeze_authority INTEGER,
       fetched_at INTEGER, checked_at INTEGER NOT NULL
     );
+    -- The wider collection, per stock token: the starts of its last two passes that read the token to its natural end.
+    CREATE TABLE IF NOT EXISTS wide_tokens (
+      mint TEXT PRIMARY KEY, last_complete_start INTEGER, prev_complete_start INTEGER
+    );
     CREATE TABLE IF NOT EXISTS pool_details (
       address TEXT PRIMARY KEY, locked_liquidity_pct REAL, fetched_at INTEGER, checked_at INTEGER NOT NULL
     );

@@ -8,7 +8,7 @@ const T = Date.parse('2026-12-04T10:00:00Z') / 1000;
 describe('collectStatus', () => {
   it('reports zeros on an empty database', () => {
     const s = collectStatus(openDb(':memory:'), { now: T, dailyCap: 22000 });
-    expect(s).toMatchObject({ pools: 0, memecoinsByTier: {}, companiesWithSolanaToken: 0, planets: 0, unlistedStandIns: 0, accessRefusedSince: null, incompleteInARow: { activeSweep: 0, fullSweep: 0 }, eventsByKind: {}, callsToday: 0, dailyCap: 22000, dbBytes: null, recordingEndedAt: null });
+    expect(s).toMatchObject({ pools: 0, memecoinsByTier: {}, companiesWithSolanaToken: 0, planets: 0, unlistedStandIns: 0, accessRefusedSince: null, incompleteInARow: { activeSweep: 0, fullSweep: 0, wideActive: 0 }, eventsByKind: {}, callsToday: 0, dailyCap: 22000, dbBytes: null, recordingEndedAt: null });
     expect(Object.keys(s.jobLastRun).sort()).toEqual([...JOB_NAMES].sort());
     expect(Object.keys(s.jobFailures).sort()).toEqual([...JOB_NAMES].sort());
     expect(Object.keys(s.jobNextRetry).sort()).toEqual([...JOB_NAMES].sort());
@@ -27,7 +27,7 @@ describe('collectStatus', () => {
     const ev = db.prepare("insert into events (at, kind, mint, company_id) values (1, ?, 'm1', 'a')");
     ev.run('launch'); ev.run('launch'); ev.run('fade');
     db.prepare("insert into api_calls (day, calls) values ('2026-12-04', 123), ('2026-12-03', 999)").run();
-    db.prepare("insert into meta (key, value) values ('job:newLaunches:last', ?), ('recording_ended_at', '77'), ('access_refused_since', '70'), ('job:activeSweep:incomplete', '3'), ('job:mostActive:failures', '2'), ('job:mostActive:retry_at', '900')").run(String(T));
+    db.prepare("insert into meta (key, value) values ('job:newLaunches:last', ?), ('recording_ended_at', '77'), ('access_refused_since', '70'), ('job:activeSweep:incomplete', '3'), ('job:wideActive:incomplete', '4'), ('job:mostActive:failures', '2'), ('job:mostActive:retry_at', '900')").run(String(T));
     const s = collectStatus(db, { now: T, dailyCap: 1000 });
     expect(s.pools).toBe(2);
     expect(s.memecoinsByTier).toEqual({ dust: 2, moon: 1 });
@@ -44,7 +44,8 @@ describe('collectStatus', () => {
     expect(formatStatus(s)).toMatch(/Last success mostActive:.*2 failures, next retry/);
     db.prepare("update meta set value = '1' where key = 'job:mostActive:failures'").run();
     expect(formatStatus(collectStatus(db, { now: T, dailyCap: 1000 }))).toMatch(/\(1 failure, next retry/);
-    expect(s.incompleteInARow).toEqual({ activeSweep: 3, fullSweep: 0 });
+    expect(s.incompleteInARow).toEqual({ activeSweep: 3, fullSweep: 0, wideActive: 4 });
+    expect(formatStatus(s)).toMatch(/Incomplete sweeps in a row: *activeSweep 3, fullSweep 0, wideActive 4/);
     expect(formatStatus(s)).toContain('RECORDING ENDED AT');
     expect(formatStatus(s)).toContain('ACCESS REFUSED SINCE');
   });

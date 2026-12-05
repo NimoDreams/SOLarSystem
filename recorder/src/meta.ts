@@ -6,6 +6,10 @@ export const ENDED_KEY = 'recording_ended_at';
 export const REFUSED_KEY = 'access_refused_since';
 /** Start time of a job's last successful run; failures never touch it. */
 export const lastKey = (name: string): string => `job:${name}:last`;
+/** Page count of a job's last complete run. */
+export const pagesKey = (name: string): string => `job:${name}:pages`;
+/** Runs in a row that ended incomplete or failed; reset by a complete one. */
+export const incompleteKey = (name: string): string => `job:${name}:incomplete`;
 export const JOB_NAMES: readonly JobName[] = ['newLaunches', 'mostActive', 'stockMarkets', 'activeSweep', 'fullSweep', 'companyList', 'stockTokensPlanets', 'stockTokensStars', 'tokenDetails', 'wideActive'];
 
 export function getMeta(db: Db, key: string): number | undefined {

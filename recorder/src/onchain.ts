@@ -173,3 +173,13 @@ export async function fetchPoolsMulti(cg: CgClient, addresses: string[]): Promis
   if (!addresses.every((a) => SOLANA_MINT.test(a))) throw new Error('fetchPoolsMulti: an address is not a Solana address');
   return parsePoolsMulti(await cg.get(`/onchain/networks/solana/pools/multi/${addresses.join(',')}`));
 }
+
+/**
+ * The full records of at most POOLS_PER_CALL pools, with their tokens and DEX, as the body came: the caller knows
+ * which stock token each pool belongs to and turns it into rows. Each address is base58-checked before the path.
+ */
+export async function fetchPoolsMultiDetailed(cg: CgClient, addresses: string[]): Promise<unknown> {
+  if (addresses.length === 0 || addresses.length > POOLS_PER_CALL) throw new Error(`fetchPoolsMultiDetailed takes 1 to ${POOLS_PER_CALL} addresses, got ${addresses.length}`);
+  if (!addresses.every((a) => SOLANA_MINT.test(a))) throw new Error('fetchPoolsMultiDetailed: an address is not a Solana address');
+  return cg.get(`/onchain/networks/solana/pools/multi/${addresses.join(',')}`, { include: 'base_token,quote_token,dex' });
+}
