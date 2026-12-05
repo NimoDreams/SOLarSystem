@@ -40,7 +40,7 @@ What it costs, about $21 to $24 a month in `us-east-1`:
 What it deliberately does not include yet (a later plan adds them):
 
 - No custom domain. The site lives on the `cloudfront.net` address the stack prints.
-- No sky yet: from `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15). Until then it showed a one-page placeholder with a live status line. The drawn solar system comes in a later plan.
+- No replay, constellations or search yet. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17). Before `site-v1` it showed a one-page placeholder with a live status line.
 - No replay files: the publisher writes the current state, not the history for replay.
 
 ## 1. Before you start
@@ -1513,6 +1513,7 @@ The site and the server are released separately, and a site release can be rolle
 |---|---|
 | `site-v1` | `recorder-v5` only. On `recorder-v6` it misstates the moon rule and words the new demotions as low-liquidity ones (16.6). |
 | `site-v2` | `recorder-v5` and `recorder-v6` |
+| `site-v3` | `recorder-v5` and `recorder-v6` |
 
 So before going back to a site release, check in the table that it reads the server release that is running (`readlink /opt/solarsystem/current` on the server shows it). If it does not, roll the server back first. From `recorder-v6` on, going back to `site-v1` therefore means rolling the server back to `recorder-v5` first (16.6).
 
@@ -1680,3 +1681,157 @@ Tell the agents what went wrong. To go forward again later, run `sudo solarsyste
 **The site.** Only if `site-v2` itself misbehaves: first make sure the server is back on `recorder-v5` (above), then upload `site-v1` again as 15.7 describes (check out `site-v1`, build as in 15.4, upload as in 15.5).
 
 **If `site-v1` is ever up while the server runs `recorder-v6`,** its moon badges and "How it works" state the moon rule as liquidity of at least $25,000 with no volume requirement, and it words the demotions from the rule change and after 7 days without trading as low-liquidity demotions in the "New arrivals" column. That is the old site's wording, not a fault in the data. The fix is to upload `site-v2` again (16.2).
+
+## 17. The sky (release site-v3)
+
+`site-v3` makes the drawn sky the page: the planets with their belts and moons, the stars and the factories, as an engraved star atlas that fills the window. The tables are still there, in a drawer that the "Tables" switch raises over the sky. This release is the page only. 17.1 says what changes, 17.2 and 17.3 build and upload it, 17.4 is what to check in the browser, and 17.5 how to go back. About 15 minutes in all.
+
+### 17.1 What changes and what does not
+
+- **The page only.** No server update, no `solarsystem-update` command, no `cdk deploy`, nothing to run on the server. The server stays on the release it runs (`recorder-v6`, or `recorder-v5` after a rollback); `site-v3` reads both (the table in 15.7).
+- **On a window at least 900 pixels wide, the sky is the page.** Over it sit the name and the `LIVE` label (top left), "New arrivals" (left), a switch with two halves, "Sky" and "Tables" (top centre), a ruled compass strip (bottom centre), and "How it works" and "Data by CoinGecko API" (bottom right). Clicking a planet opens the same panel as before; the tables, panels, cards and "How it works" all work as in `site-v2`.
+- **Under 900 pixels wide** (a phone, or a narrow browser window), the page is exactly the tables page of `site-v2`: no sky.
+- **A browser that cannot draw the sky** gets the tables page with a one-line notice saying why (17.4, "The notice").
+- **More and larger files.** The sky and the drawing library it uses (three.js) come in two script files of their own, fetched after the rest of the page is drawn, so the tables never wait for them. The site is about twice the size of `site-v2`.
+- **Old links still work.** A link from before this release, such as one ending `/?tab=moons`, opens the sky with that tab chosen in the drawer. A link ending `view=tables` opens with the drawer raised.
+- **Not in this release:** constellations, the replay and search come in later plans. When a memecoin becomes a moon, loses the title, or a star becomes a planet, the sky simply redraws it in its new form at the next update, without an animation.
+
+### 17.2 Build the site on the Mac
+
+**On the Mac**, in the repository folder (if you are in `infra/`, type `cd ..`):
+
+```
+git fetch --tags
+git ls-remote --tags origin site-v3
+git checkout site-v3
+source ~/.nvm/nvm.sh && nvm use
+npm ci
+npm run build
+```
+
+What to expect, command by command:
+
+- `git ls-remote` prints one or two lines ending in `refs/tags/site-v3`. If it prints nothing, the tag is not on GitHub yet: stop and ask the agents.
+- `git checkout` prints `HEAD is now at ...` (git also explains "detached HEAD"; that is fine). If it refuses because of "local changes", you have edited a file in the folder: tell the agents which file `git status` names, and do not go on.
+- `nvm use` prints `Now using node v24...`.
+- `npm ci` takes a minute or two and ends with a line like `added <n> packages`, perhaps followed by a note about funding or vulnerabilities (those notes are fine). If it ends with `npm error` instead, tell the agents the last ten lines, with any `/Users/...` path replaced by `<path>`.
+- `npm run build` takes well under a minute. Its last lines are the web app's: a list of files under `dist/`, then `✓ built in <n>ms`. If it ends with `error` or `npm error` instead, tell the agents the last twenty lines, with any path replaced as above.
+
+Then check what was built:
+
+```
+ls web/dist web/dist/assets
+```
+
+Expect, under `web/dist`, the same four names as before: `404.css`, `404.html`, `assets` and `index.html`. Under `web/dist/assets`, now **17** files (`site-v2` had 14):
+
+- three ending in `.js`, whose names start `index-`, `SkyView-` and `renderer-` (the last one holds the drawing library and is the largest file);
+- two ending in `.css`, starting `index-` and `SkyView-`;
+- twelve fonts ending in `.woff2`, the same names as in `site-v2`.
+
+About 1.15 MB in all for `site-v3` (`site-v2` was about 570 KB). If `web/dist` is missing, or `web/dist/assets` holds a different number of files, do not upload: tell the agents what `ls` printed.
+
+Stay on this tag until 17.3 is done.
+
+### 17.3 Upload the site
+
+The same two uploads as in 15.5, each with a dry run first. **First the asset files, then the pages**, so the page never points at a file that is not there yet. Old asset files from `site-v2` stay in the bucket on purpose: a visitor who still has the old page open needs them, and 17.5 can use them.
+
+**On the Mac**, in the repository folder, with `site-v3` still checked out. Put the bucket name into a variable, without printing it:
+
+```
+BUCKET=$(aws cloudformation describe-stacks --region us-east-1 --stack-name SolarSystemStack --query "Stacks[0].Outputs[?OutputKey=='BucketName'].OutputValue" --output text)
+case "$BUCKET" in "" | None) echo "BucketName is NOT set";; *) echo "BucketName is set";; esac
+```
+
+Expect `BucketName is set`. If it says `BucketName is NOT set`, do not go on: check your profile and region as in section 1, then run the two lines again.
+
+**Upload 1: the assets.** Dry run (changes nothing):
+
+```
+aws s3 sync web/dist/assets "s3://$BUCKET/site/assets/" --cache-control "public, max-age=31536000, immutable" --region us-east-1 --dryrun
+```
+
+Expect only lines starting `(dryrun) upload: web/dist/assets/`, each going to a path ending in `/site/assets/<the same name>`. Among them must be the three new `.js` files (`index-`, `SkyView-`, `renderer-`) and the two `.css` files. The fonts may be listed too (their names are unchanged; `aws s3 sync` sends them again because the build is newer). No `delete` line (this command has no `--delete`). If any line names a path not under `/site/assets/`, stop and ask the agents.
+
+Then the same command without `--dryrun`:
+
+```
+aws s3 sync web/dist/assets "s3://$BUCKET/site/assets/" --cache-control "public, max-age=31536000, immutable" --region us-east-1
+```
+
+Expect the same lines without `(dryrun)`.
+
+**Upload 2: the pages.** Dry run:
+
+```
+aws s3 sync web/dist "s3://$BUCKET/site/" --exclude "assets/*" --delete --cache-control "max-age=60" --region us-east-1 --dryrun
+```
+
+Expect lines starting `(dryrun) upload: web/dist/`, usually for all three pages (`index.html`, `404.html`, `404.css`), and **no `delete` line at all**. If `index.html` is not among them, use the check under "If the dry run lists fewer uploads than you expect" in 15.5 before going on. If there is any `delete` line, or any line whose path is not under `/site/`, do not run the upload: stop and ask the agents. (The same warning as in 9.4: `--delete` pointed at the whole bucket would delete the data files and the backups. Check that the command says `/site/` after the bucket.)
+
+If the dry run matches, the same command without `--dryrun`:
+
+```
+aws s3 sync web/dist "s3://$BUCKET/site/" --exclude "assets/*" --delete --cache-control "max-age=60" --region us-east-1
+```
+
+Expect the same lines as the dry run, without `(dryrun)`. The new page shows within about a minute; no other step is needed.
+
+**Check the sky's two script files are served.** The page itself names only the first script; the sky's two are fetched later, so check them by name. Put the site address into a variable as in section 9.6:
+
+```
+SITE=$(aws cloudformation describe-stacks --region us-east-1 --stack-name SolarSystemStack --query "Stacks[0].Outputs[?OutputKey=='SiteUrl'].OutputValue" --output text)
+case "$SITE" in https://*.cloudfront.net) echo "SiteUrl is set";; *) echo "SiteUrl is NOT set";; esac
+ls web/dist/assets | grep -E '^(SkyView|renderer)-.*\.js$'
+```
+
+Expect `SiteUrl is set`, then two names, like `SkyView-AbC123xY.js` and `renderer-AbC123xY.js`. For each of the two, in place of `<that name>`:
+
+```
+curl -sI "$SITE/assets/<that name>" | head -n 1
+```
+
+Expect `HTTP/2 200` both times. A `404` means upload 1 did not finish: do it again, then check again.
+
+Now go back to the main branch (`git checkout main`) and run checks 1 to 4 of 15.6, which are unchanged. Check 2 still prints one line, now the new `index-` script's name.
+
+### 17.4 Checks in the browser
+
+Wait a minute after 17.3. Use a browser window at least 900 pixels wide (a laptop screen with the browser filling it is fine):
+
+```
+open "$SITE"
+```
+
+The address is in the address bar; keep it out of screenshots you share. Expect, within a few seconds:
+
+1. **The sky opens.** A night-blue paper background with faint ruled lines. Planets drawn as engraved globes, in **three loose rows** around the middle of the window: scattered, not in one straight line. Each has its ticker below it, most have a belt of small glowing points around them, and some have small moons on thin ruled orbits. Small glowing points above and below are stars. Below the planets, a little right of centre, a small drawing of a factory labelled `pump.fun`. Over the sky: the name and `LIVE` at the top left, "New arrivals" on the left, the "Sky" and "Tables" switch at the top centre with "Sky" filled in, and a ruled strip near the bottom with `HOTTEST NOW` in the middle and `QUIET` at both ends.
+2. **Dragging turns it.** Press on empty sky and drag sideways: the sky turns left or right, all the way round if you keep going. Drag up or down: it tilts a little, and stops at a limit. The white brackets on the compass strip move with the view.
+3. **A planet.** Hover over a planet: a small label shows its ticker and number of bodies. Click it: the sky turns and zooms so the planet sits left of centre, the other planets dim, and its panel opens on the right (the same panel as in `site-v2`). Click a moon of that planet: its card opens. Press Esc once to close the card, again to step back to the opening view (clicking empty sky also steps back).
+4. **The drawer.** Click "Tables" at the top centre. A drawer rises over the lower part of the window with the four tabs, Planets, Moons, Asteroids and Stars. Click a row in the Planets tab: the drawer closes, the sky turns to that planet and its panel opens. Click "Sky" to lower the drawer without choosing a row.
+5. **The compass strip.** Click anywhere on the strip at the bottom: the sky turns to that direction. The dots on it are the planets, all the way round.
+6. **"How it works".** Click it at the bottom right. Besides the rules and sources of `site-v2`, it now has a section **"Reading the sky"**, with entries such as "Planet size", "Where a planet sits", "Moons", "Stars" and "Factories and launches". Close it with Esc or its close button.
+7. **A narrow window shows the tables.** Make the browser window narrower than 900 pixels (drag its right edge to about half the screen width). The page becomes the tables page of `site-v2`: four tabs filling the page, no sky, no "Sky" and "Tables" switch. Widen the window again and the sky comes back. If it does not change, reload the page.
+8. **"Data by CoinGecko API"** is visible at the bottom right, on the sky, with the drawer raised, and on the narrow tables page.
+9. **A launch flies.** Leave the page open and in front for a few minutes. When a new launch appears at the top of "New arrivals" while you watch, a gold point flies from its factory to its planet's belt, drawing a dashed gold line behind it, and a thin gold ring grows where it lands; at the same moment a gold ring spreads from that planet's dot on the compass strip, so a launch behind you shows there. Three things to know:
+   - This needs a launch to happen while you watch. Launches come often on most days, but there may be none for a while. Seeing no flight is not a failure; try again another time. Launches already in the list when the page opened do not fly.
+   - Only launches from the five factories (pump.fun, StonkFun, LetsBonk, Raydium LaunchLab and Meteora) fly. A launch from any other launchpad appears with the gold ring alone, no flight. The feed row says which launchpad.
+   - If your Mac has "Reduce motion" turned on (System Settings, Accessibility, Display), every launch shows its ring without the flight, and the belts do not drift. That is intended.
+
+**The notice.** If a wide window shows the tables page with one of these sentences at the top, the sky could not be drawn in this browser, and the tables hold the same data:
+
+- `Your browser cannot show the sky (WebGL is unavailable). The tables hold the same data.` The browser cannot draw the sky at all: an old browser, or one with graphics acceleration turned off. Try the page in Chrome or Safari. This is not a fault of the site.
+- `The sky could not be shown this time. Reloading the page will try again; the tables hold the same data.` The sky's script could not be fetched, or the browser took its drawing away (this can happen when a laptop wakes from sleep). Reload the page. If it stays after a reload, do the "Check the sky's two script files" step of 17.3; if both answer `HTTP/2 200`, open the browser's console as in 15.6 ("If not") and tell the agents the first red line, with the site address replaced by `<site>`.
+
+If not:
+
+- **The old page** (on a wide window, the tables fill the page and there is no "Sky" and "Tables" switch): wait a minute and reload. Then compare script names as in 16.3: `grep -o 'assets/[^"]*\.js' web/dist/index.html` (with `site-v3` still built) and `curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'` must print the same path. If they differ, do 17.3 again.
+- **The page is blank**, or the sky stays empty with no planets while the tables in the drawer have rows: open the browser's console as in 15.6 ("If not") and tell the agents the first red line, with the site address replaced by `<site>`.
+- Anything else that is wrong: as under "If not" in 15.6.
+
+### 17.5 Going back
+
+If `site-v3` misbehaves, upload `site-v2` again, as 15.7 describes: check out `site-v2`, build as in 15.4 and upload as in 15.5, with `site-v2` in place of `site-v1` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then `git checkout main`.
+
+This is safe because the server did not change for `site-v3`: `site-v2` reads both `recorder-v5` and `recorder-v6` (the table in 15.7), so nothing on the server needs to go back with it. A link shared in the meantime that ends `view=tables` simply opens the tables page of `site-v2`. To go forward again later, do 17.2 and 17.3 once more.

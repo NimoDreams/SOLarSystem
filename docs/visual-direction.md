@@ -35,6 +35,8 @@ What the owner valued, in their words: the atlas is "easy to look at for extende
 
 Everything selectable must sit inside the reachable tilt range.
 
+*Note, 5 Dec 2026 (owner's first look):* planets now sit in three loose rows, from about −10° to +16°, not in one band within ±9° (2.3). Factories stay at −15°, below the lower row. When constellations are built, their place at about +19° to +20° must be checked against the upper row.
+
 ### 2.3 Planet placement: two separate signals
 
 The original rule "active planets are bigger and nearer the centre" is split in two.
@@ -49,6 +51,10 @@ Spacing: each planet claims an arc proportional to `radius × 3.4 + 34`, and all
 A planet's on-screen scale is `zoom × (0.55 + 0.45 / z)` where `z` is its depth along the view axis (1 at screen centre). This damps the edge stretch of the projection.
 
 Draw planets smallest first so large ones overlap small ones.
+
+*Superseded on 5 Dec 2026 by the owner's first look:* the radius range of 7 px to 46 px and the single band with its spacing and elevation rule above. With about 100 planets the band was too crowded to use. The owner asked for smaller planets, at least one more row above and one below, not the whole sphere, and planets that do not look lined up. The text above stays as the history of what was approved on 3 Dec.
+
+*As built, 5 Dec 2026 (three loose rows):* planets are taken in heat order (unlisted stand-ins last), and the planet at order k goes to row k mod 3: the middle row at +3°, the upper at +13°, the lower at −7°. So the three hottest sit together in front. Within each row the first planet sits at the row's start, the next to its right, the next to its left, alternating outward; each claims an arc of `radius × 3.4 + 34`, and each row's arcs are normalised to fill its own 360°. The upper row's start is shifted a third of the row's average arc to the right, the lower row's a third to the left, so nothing stacks in columns. Every planet is then nudged by fixed amounts from its id: up to 22% of its arc sideways (except the hottest, which stays at 0°) and up to 3.3° up or down. Base radius runs from 6 px to 30 px. A planet over 22 px (not 28 px) gets the 16 px label (4) and the wider belt, to 2.7 r (5.4). All of these numbers are in `SCENE` in `web/src/scene/legend.ts`. The owner's note for the long term: sizes may need to follow the size of the screen.
 
 ### 2.4 Re-ranking **(call)**
 
@@ -147,8 +153,8 @@ Glowing particles, drawn additively, on a tilted ellipse around the planet. This
 
 - Extent: 1.55 r to about 2.45 r (2.7 r for planets over 30 px). Squash 0.34–0.42, tilt within ±0.35 rad, both fixed per planet.
 - Radial structure: about 70% of pieces cluster into four ringlets at 12%, 38%, 60% and 86% of the belt's width (spread about 5%), the rest are uniform. This is what makes a dense belt read as one continuous ringed structure from afar.
-- **Asteroids** (trading): squares 0.6–2.5 px in `#dfe6f2`, opacity 30–100% by activity. The brightest fifth also get a soft glow about 3.3× their size.
-- **Dust** (no recent trading): 0.9 px, `rgba(150, 165, 190, 0.32)`, no glow. Fades to nothing over its final days before the 30-day cut-off.
+- **Asteroids** (trading): squares 0.6–2.5 px in `#dfe6f2`, opacity 30–100% by activity. The brightest fifth also get a soft glow about 3.3× their size. *Note, 5 Dec 2026: built as 1.2–2.5 px, by the liquidity of the deepest pool, so that the weakest asteroid is still larger than dust.*
+- **Dust** (no recent trading): 0.9 px, `rgba(150, 165, 190, 0.32)`, no glow. Fades to nothing over its final days before the 30-day cut-off. *Note, 5 Dec 2026: the fade is not built; the published data has no last-active time per body. Dust is drawn at one brightness until it is faded, then not at all.*
 - **Fresh arrivals**: gold `#f3cf86` with a gold glow, concentrated in the outer 14% of the belt. New tokens arrive at the outer edge and drift inward with age.
 - Motion: slow orbital drift, 0.045 rad/s at the inner edge falling off with radius to the power −1.5.
 - Draw the far half before the planet and the near half after it.
@@ -158,6 +164,8 @@ Glowing particles, drawn additively, on a tilted ellipse around the planet. This
 ### 5.5 Promotion and demotion **(call, not mocked)**
 
 When an asteroid crosses the moon bar it brightens, leaves the belt outward along a short spiral over about 2.5 seconds, and its new ruled orbit draws itself in behind it. It then swaps to the moon glyph. Demotion is the reverse: the orbit line fades and the body spirals back into the outer belt as an asteroid.
+
+*Note, 5 Dec 2026:* not built; the owner cut it from plan 4. A promotion, a demotion and a star becoming a planet (5.6) are redrawn in their new form at the next update, without animation.
 
 ### 5.6 Stars
 
@@ -226,6 +234,11 @@ One per launchpad: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora.
 | Click empty sky, or Esc | Step back to the landing zoom, keeping the current direction. |
 
 Pick priority on click: moon of the selected planet, then planet, then star, then constellation.
+
+*Settled while building, 5 Dec 2026:*
+
+- **Drag:** sideways movement turns the sky (azimuth only) and vertical movement tilts it (tilt only), each at the rate that is exact at the screen centre, so a sideways drag never slides the tilt to its limit. Near the screen edges the grabbed point slips a little under the pointer.
+- **Esc** steps back one level at a time: an open token card first, then the selected planet. Clicking empty sky still steps straight back to the landing zoom.
 
 All camera moves ease exponentially at a rate of about 4.2 per second (most of the move done in half a second). Turning always takes the shorter way round.
 
@@ -349,3 +362,13 @@ The whole look was prototyped in plain 2D canvas with about 5,000 belt pieces an
 - Final web fonts, subject to licence and tabular figures.
 - Behaviour on narrow and touch screens. Suggested **(call)**: below about 900 px wide, open on the tables with the sky as a draggable strip on top; pinch is not needed because there is no free zoom.
 - Brand hue per company for the 44 planets.
+
+*Where these stand on 5 Dec 2026, after plan 4:*
+
+- **Settled: web fonts.** Bodoni Moda for display and Source Serif 4 for text, self-hosted, Latin subsets only. Libre Baskerville was not used: its digits have no tabular figures.
+- **Settled: brand hues.** A hand-made file, `web/src/content/planet-colours.json`. In the 5 Dec sample 51 of the 99 planets are coloured and the rest are grey, as are companies whose brand colour is gold, since gold is for events. Each colour keeps its brand hue at saturation 30–50% and lightness 42–58%. The owner approved the colours on 5 Dec 2026; more corrections are possible later, and a company that becomes a planet later is grey until the file is edited.
+- **Settled: the heat and size formulas** are in the design document (section 5).
+- **Still open: constellations,** their final shapes and the stocks at each vertex (not built in plan 4).
+- **Still open: narrow and touch screens.** As built, under 900 px wide the page shows only the tables, with no sky strip.
+- **Still open: sizes following the screen size.** Everything scales with `min(width / 1600, height / 900)`; the owner noted on 5 Dec that planet sizes may need to follow the size of the screen in the long term.
+- **Still open: the re-rank glide when many ranks move at once.** Under three rows, one planet moving up a rank moves every planet after it to another slot, row and side, so during the 3-second glide planets pass through each other. It is left for the owner to judge.
