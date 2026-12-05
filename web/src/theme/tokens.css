@@ -22,9 +22,12 @@
   --down: #dc8c80;
   --focus: #ffffff; /* selection and focus rings */
 
-  /* Ink at the opacities sections 4 and 7.1 use */
+  /* Ink at the opacities sections 4, 5.1 and 7 use */
+  --ink-70: rgba(233, 223, 198, 0.7); /* panel border */
   --ink-60: rgba(233, 223, 198, 0.6); /* attribution */
   --ink-55: rgba(233, 223, 198, 0.55); /* small caps labels */
+  --ink-35: rgba(233, 223, 198, 0.35); /* page frame, panel inset rule */
+  --ink-18: rgba(233, 223, 198, 0.18); /* row hairlines */
 
   /* Background treatment: the vignette darkens the corners to 60% */
   --vignette: rgba(0, 0, 0, 0.4);

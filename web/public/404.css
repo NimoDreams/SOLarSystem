@@ -8,11 +8,28 @@ body {
 }
 
 .frame {
-  margin: 12px;
-  padding: 16px 20px;
-  border: 1px solid rgba(233, 223, 198, 0.55); /* --ink-55 */
-  outline: 1px solid rgba(233, 223, 198, 0.55);
-  outline-offset: 3px;
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 32px 36px;
+}
+
+/* The double ruled frame: 1.2 px inset 14 px and 0.6 px inset 20 px, ink at 35% (--ink-35). */
+.frame::before,
+.frame::after {
+  content: '';
+  position: fixed;
+  pointer-events: none;
+  border: solid rgba(233, 223, 198, 0.35);
+}
+
+.frame::before {
+  inset: 14px;
+  border-width: 1.2px;
+}
+
+.frame::after {
+  inset: 20px;
+  border-width: 0.6px;
 }
 
 .wordmark {

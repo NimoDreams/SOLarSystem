@@ -13,15 +13,20 @@ function stackPolicy(): string {
   return directives.join('; ');
 }
 
-const SINKS = [
-  'dangerouslySetInnerHTML',
-  'innerHTML',
-  'outerHTML',
-  'insertAdjacentHTML',
-  'document.write',
-  'eval(',
-  'new Function',
+const SINKS: readonly RegExp[] = [
+  /dangerouslySetInnerHTML/,
+  /innerHTML/,
+  /outerHTML/,
+  /insertAdjacentHTML/,
+  /document\.write/,
+  /\beval\s*\(/, // not an identifier that merely ends in "eval", such as retrieval(
+  /\bnew\s+Function\b/,
 ];
+
+/** The HTML sinks a source text uses. */
+function sinksIn(text: string): string[] {
+  return SINKS.filter((sink) => sink.test(text)).map((sink) => sink.source);
+}
 
 describe('policy', () => {
   it('the preview policy is the one the stack sends', () => {
@@ -33,9 +38,16 @@ describe('policy', () => {
     const files = walk(path.join(WEB, 'src'));
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
-      const text = read(file);
-      for (const sink of SINKS) expect(text.includes(sink), `${sink} in ${file}`).toBe(false);
+      expect(sinksIn(read(file)), file).toEqual([]);
     }
+  });
+
+  it('the sink check finds eval( and new Function, but not a name ending in eval', () => {
+    expect(sinksIn('eval(x)')).toHaveLength(1);
+    expect(sinksIn('window.eval (x)')).toHaveLength(1);
+    expect(sinksIn('new Function("x")')).toHaveLength(1);
+    expect(sinksIn('el.innerHTML = x')).toHaveLength(1);
+    expect(sinksIn('const r = retrieval(x); doEval(y);')).toEqual([]);
   });
 
   it('index.html and 404.html have no inline script, no style element, no style attribute and no URL with a host', () => {

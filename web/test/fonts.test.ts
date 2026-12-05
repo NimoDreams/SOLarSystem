@@ -89,6 +89,7 @@ describe('fonts', () => {
     const withDigits = files.filter((f) => covers(f.unicodeRange, 0x30, 0x39));
     expect([...new Set(withDigits.map((f) => `${f.style} ${f.weight}`))].sort()).toEqual([
       'italic 400',
+      'italic 700',
       'normal 400',
       'normal 700',
     ]);
@@ -104,10 +105,10 @@ describe('fonts', () => {
     }
   });
 
-  it('the text face ships roman 400 and 700 and italic 400; the display face roman 400 and 700', () => {
+  it('the text face ships roman and italic 400 and 700; the display face roman 400 and 700', () => {
     const shipped = (family: string): string[] =>
       [...new Set(faces.filter((f) => f.family === family).map((f) => `${f.style} ${f.weight}`))].sort();
-    expect(shipped(textFamily)).toEqual(['italic 400', 'normal 400', 'normal 700']);
+    expect(shipped(textFamily)).toEqual(['italic 400', 'italic 700', 'normal 400', 'normal 700']);
     expect(shipped(displayFamily)).toEqual(['normal 400', 'normal 700']);
   });
 

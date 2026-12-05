@@ -33,10 +33,12 @@ export default defineConfig(({ command, isPreview, mode }) => {
   const define: Record<string, string> = {
     'import.meta.env.VITE_DATA_BASE': JSON.stringify(env['VITE_DATA_BASE'] ?? '/data/v1/'),
   };
-  // `vite dev` reads the sample; a build (and so the bundle `vite preview` serves) never says so.
+  // VITE_SAMPLE is '1' in `vite dev`; unset in any build, so also in what `vite preview` serves.
   if (command === 'serve' && isPreview !== true) define['import.meta.env.VITE_SAMPLE'] = JSON.stringify('1');
   return {
     root: here,
+    // No index.html fallback: production answers 404 for unknown paths, and app routes are query strings on `/`.
+    appType: 'mpa',
     plugins: [react(), sampleData(path.join(here, 'sample/data/v1'))],
     define,
     resolve: {

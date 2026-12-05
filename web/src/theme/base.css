@@ -30,16 +30,32 @@ a {
   outline-offset: 2px;
 }
 
-/* The double ruled frame: two ink hairlines a few pixels apart. */
+/* The double ruled frame fixed to the screen (visual direction 5.1): a 1.2 px line inset 14 px
+   and a 0.6 px line inset 20 px, ink at 35%. Content sits inside the inner line. */
 .frame {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 24px);
-  margin: 12px;
-  padding: 16px 20px;
-  border: 1px solid var(--ink-55);
-  outline: 1px solid var(--ink-55);
-  outline-offset: 3px;
+  min-height: 100vh;
+  padding: 32px 36px;
+}
+
+.frame::before,
+.frame::after {
+  content: '';
+  position: fixed;
+  pointer-events: none;
+  border-style: solid;
+  border-color: var(--ink-35);
+}
+
+.frame::before {
+  inset: 14px;
+  border-width: 1.2px;
+}
+
+.frame::after {
+  inset: 20px;
+  border-width: 0.6px;
 }
 
 .masthead {
