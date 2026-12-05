@@ -1,0 +1,271 @@
+/* The page around the sky (visual direction 7.1, 7.5 and 7.7): where each piece sits over the sky, the view switch,
+   the tables' drawer and the compass strip. Colours come from tokens.css only.
+
+   Sizes are for the 1600 x 900 reference frame and hold down to 900 px wide: the feed (232 px) at the top left, the
+   panel (300 px) at the right, the switch in the middle, and the compass under them all, narrowing with the window.
+   A container that only places its children never takes the pointer: the sky under it stays draggable. */
+
+.sky-page {
+  --edge: 36px;
+  --top: 28px;
+  /* The compass box: its foot on the attribution's strip, and its height (the strip and the room kept for the
+     replay scrubber of plan 5, which draws nothing yet). */
+  /* The strip along the foot of the window the attribution sits in: the drawer keeps it clear of its tables, and the
+     compass stands on it. */
+  --footer-strip: 48px;
+  --compass-foot: var(--footer-strip);
+  --compass-height: 104px;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--paper);
+}
+
+.sky-page > .sky-view {
+  z-index: 0;
+}
+
+/* The top left column: the wordmark, the freshness label under it, and the arrivals feed under them. */
+.sky-left {
+  position: absolute;
+  top: var(--top);
+  left: var(--edge);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 232px;
+  pointer-events: none;
+}
+
+.sky-page .sky-masthead {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.sky-left .freshness,
+.sky-left .feed {
+  pointer-events: auto;
+}
+
+/* ---- The view switch: two segments at the top centre, the active one filled with ink. */
+.view-switch {
+  position: absolute;
+  top: var(--top);
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  transform: translateX(-50%);
+  border: 1px solid var(--ink-70);
+  background-color: var(--panel);
+}
+
+.view-switch-segment {
+  padding: 5px 18px 4px;
+  border: 0;
+  background: none;
+  color: var(--ink-70);
+  font-family: var(--font-display);
+  font-size: var(--size-planet-label-small);
+  letter-spacing: var(--tracking-display);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.view-switch-segment + .view-switch-segment {
+  border-left: 1px solid var(--ink-70);
+}
+
+.view-switch-segment[aria-pressed='true'] {
+  background-color: var(--ink);
+  color: var(--paper);
+  cursor: default;
+}
+
+.view-switch-segment:focus-visible {
+  outline-offset: -4px;
+}
+
+.view-switch-segment[aria-pressed='true']:focus-visible {
+  outline-color: var(--paper);
+}
+
+/* ---- The selection's panel and card: a column at the right, above the compass; only the cards take the pointer. */
+.sky-side {
+  position: absolute;
+  top: 72px;
+  right: var(--edge);
+  bottom: calc(var(--compass-foot) + var(--compass-height) + 14px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  pointer-events: none;
+}
+
+.sky-side .side-panel {
+  max-height: 100%;
+}
+
+/* The panel is the scroll area: it takes the pointer, so its scrollbar can be dragged. It is only as tall as its
+   cards (and never taller than the column), so it never covers sky below them. */
+.sky-side .side-panel,
+.sky-side .panel-card {
+  pointer-events: auto;
+}
+
+/* ---- The attribution and How it works: bottom right, above the drawer and every panel. */
+.sky-colophon {
+  position: absolute;
+  right: var(--edge);
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  height: var(--footer-strip);
+  z-index: 5;
+  pointer-events: none;
+}
+
+.sky-colophon > * {
+  pointer-events: auto;
+}
+
+/* ---- The tables' drawer: the lower two-thirds, the double rule on three sides, rising over 0.5 s. */
+.drawer {
+  position: absolute;
+  top: calc(100% / 3);
+  right: 28px;
+  bottom: 0;
+  left: 28px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  /* The foot is the footer's own strip: the attribution sits there, above the drawer, never over a row. */
+  padding: 20px 26px var(--footer-strip);
+  border: 1px solid var(--ink-70);
+  border-bottom: 0;
+  /* The panel fill over solid paper: the feed and the sky under the drawer never show through its rows. */
+  background-color: var(--paper);
+  background-image: linear-gradient(var(--panel), var(--panel));
+  transform: translateY(calc(100% + 2px));
+  visibility: hidden;
+  transition:
+    transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1),
+    visibility 0s linear 0.5s;
+}
+
+/* The inner rule of the atlas double rule, 5 px inside the outer one, on the same three sides. */
+.drawer::before {
+  content: '';
+  position: absolute;
+  inset: 5px 5px 0;
+  border: 1px solid var(--ink-35);
+  border-bottom: 0;
+  pointer-events: none;
+}
+
+.drawer-open {
+  transform: none;
+  visibility: visible;
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.drawer .tables {
+  position: relative;
+  flex: 1;
+  /* The hairline that closes the tables off from the footer's strip. */
+  border-bottom: 1px solid var(--ink-18);
+}
+
+/* In the drawer the rows take what the tabs and filters leave: the page's 240 px floor would push them past the
+   footer's strip on a short window. */
+.drawer .table-scroll {
+  min-height: 0;
+}
+
+/* ---- The compass strip: bottom centre, 1,200 px wide at the reference size and never wider than the frame allows. */
+.compass {
+  position: absolute;
+  bottom: var(--compass-foot);
+  left: 50%;
+  width: min(1200px, calc(100% - 2 * var(--edge) - 16px));
+  height: var(--compass-height);
+  /* The foot of the box is kept for the replay scrubber (plan 5). */
+  padding: 12px 18px 0;
+  transform: translateX(-50%);
+  border: 1px solid var(--ink-70);
+  background-color: var(--panel);
+  box-shadow:
+    inset 0 0 0 4px var(--panel),
+    inset 0 0 0 5px var(--ink-35);
+}
+
+.compass-strip {
+  display: block;
+  overflow: visible;
+  cursor: pointer;
+}
+
+.compass-hot,
+.compass-quiet {
+  font-family: var(--font-text);
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+}
+
+.compass-hot {
+  fill: var(--gold);
+}
+
+.compass-quiet {
+  fill: var(--ink-55);
+}
+
+.compass-base,
+.compass-ticks {
+  fill: none;
+  stroke: var(--ink-35);
+  stroke-width: 0.7;
+}
+
+.compass-view-fill {
+  fill: var(--ink-07);
+}
+
+.compass-bracket {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 1.2;
+}
+
+.compass-selected {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 1.2;
+}
+
+.compass-glow-core {
+  stop-color: var(--gold-glow);
+  stop-opacity: 0.8;
+}
+
+.compass-glow-edge {
+  stop-color: var(--gold-glow);
+  stop-opacity: 0;
+}
+
+.compass-issuer-xstocks { fill: var(--issuer-xstocks); }
+.compass-issuer-ondo { fill: var(--issuer-ondo); }
+.compass-issuer-backpack { fill: var(--issuer-backpack); }
+.compass-issuer-4 { fill: var(--issuer-4); }
+.compass-issuer-5 { fill: var(--issuer-5); }
+.compass-issuer-6 { fill: var(--issuer-6); }
+.compass-issuer-unknown { fill: var(--issuer-unknown); }
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer,
+  .drawer-open {
+    transition: none;
+  }
+}

@@ -2,7 +2,12 @@ import { cleanText, isSolanaAddress, type Tier } from '@solarsystem/shared';
 
 export type Tab = 'planets' | 'moons' | 'asteroids' | 'stars';
 
+/** What the wide page shows: the sky alone, or the tables' drawer raised over it. */
+export type Mode = 'sky' | 'tables';
+
 export interface View {
+  /** `view=tables` in the URL; the sky is the default and is not written. The tables-only page ignores it. */
+  mode: Mode;
   tab: Tab;
   sort: { col: string; desc: boolean } | null;
   q: string;
@@ -19,6 +24,7 @@ export interface View {
 }
 
 export const DEFAULT_VIEW: View = {
+  mode: 'sky',
   tab: 'planets',
   sort: null,
   q: '',
@@ -69,6 +75,9 @@ export function parseView(search: string): View {
   }
   const view: View = { ...DEFAULT_VIEW };
 
+  // Anything but `tables` is the sky, as a URL from before the sky (no `view` at all) is.
+  if (p.get('view') === 'tables') view.mode = 'tables';
+
   const tab = p.get('tab');
   if (tab !== null && (TABS as readonly string[]).includes(tab)) view.tab = tab as Tab;
 
@@ -110,11 +119,12 @@ const enc = encodeURIComponent;
 
 /**
  * Writes a view as a query string: '' for the default view, else '?' and the parameters in a
- * fixed order: tab, sort, q, planet, tier, origin, age, liq, company, coin, how. A default value
- * is left out (tab=planets too); how '' is written as `how=` and how null is left out.
+ * fixed order: view, tab, sort, q, planet, tier, origin, age, liq, company, coin, how. A default value
+ * is left out (view=sky and tab=planets too); how '' is written as `how=` and how null is left out.
  */
 export function toSearch(v: View): string {
   const parts: string[] = [];
+  if (v.mode !== DEFAULT_VIEW.mode) parts.push(`view=${enc(v.mode)}`);
   if (v.tab !== DEFAULT_VIEW.tab) parts.push(`tab=${enc(v.tab)}`);
   if (v.sort) parts.push(`sort=${v.sort.desc ? '-' : ''}${enc(v.sort.col)}`);
   if (v.q !== '') parts.push(`q=${enc(v.q)}`);

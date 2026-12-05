@@ -10,24 +10,40 @@ import { StarCard } from './StarCard.js';
 import { TokenCard } from './TokenCard.js';
 import './cards.css';
 
-/** Focuses the heading `selector` finds inside `root` while `key` is set; gives the focus back when it is cleared or changes. */
+/** Whether the focus can go back to an element: still in the page, and not inside an inert or hidden part of it. */
+const canTakeFocus = (el: HTMLElement): boolean => el.isConnected && el.closest('[inert], [hidden]') === null;
+
+/**
+ * Focuses the heading `selector` finds inside `root` while `key` is set; gives the focus back when it is cleared or
+ * changes. An element marked `data-keeps-focus` (the sky) keeps it: a planet clicked in the sky opens its panel and
+ * the arrow keys still turn the sky. When the element the focus came from can no longer take it (a row of the tables'
+ * drawer, closed by that very choice), the focus goes to the sky, where the selection was shown.
+ */
 function useFocusOnOpen(root: RefObject<HTMLElement | null>, selector: string, key: string | null): void {
   useEffect(() => {
     if (key === null) return;
     const before = document.activeElement;
+    if (before instanceof HTMLElement && before.dataset['keepsFocus'] !== undefined) return;
     const heading = root.current?.querySelector(selector);
     if (heading instanceof HTMLElement) heading.focus();
     return () => {
       if (!(before instanceof HTMLElement) || before === document.body) return;
-      if (before.isConnected) {
+      if (canTakeFocus(before)) {
         before.focus();
         return;
       }
       // A table row left the window or the list meanwhile: the same row if it is back, else the table's current row.
       const key = before.matches('tr[data-key]') ? before.getAttribute('data-key') : null;
-      if (key === null) return;
-      const rows = [...document.querySelectorAll<HTMLElement>('.table-scroll tr[data-key]')];
-      (rows.find((r) => r.getAttribute('data-key') === key) ?? rows.find((r) => r.tabIndex === 0))?.focus();
+      if (key !== null) {
+        const rows = [...document.querySelectorAll<HTMLElement>('.table-scroll tr[data-key]')].filter(canTakeFocus);
+        const row = rows.find((r) => r.getAttribute('data-key') === key) ?? rows.find((r) => r.tabIndex === 0);
+        if (row !== undefined) {
+          row.focus();
+          return;
+        }
+      }
+      // Nothing to go back to: the sky, if the page has one.
+      document.querySelector<HTMLElement>('[data-keeps-focus]')?.focus();
     };
   }, [root, selector, key]);
 }

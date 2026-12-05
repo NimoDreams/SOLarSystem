@@ -14,6 +14,14 @@ function distFiles(): string[] {
 
 const isText = (buf: Buffer): boolean => !buf.subarray(0, 8000).includes(0);
 
+/** The script index.html loads: the entry. */
+function entryScript(): string {
+  const html = read(path.join(DIST, 'index.html'));
+  const src = /<script[^>]*\ssrc="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
+  if (src === undefined) throw new Error('index.html loads no script');
+  return path.join(DIST, src);
+}
+
 /** A mint address from the sample data, which must never reach a build. */
 function sampleMint(): string {
   const moons = gunzipSync(readFileSync(path.join(WEB, 'sample/data/v1/moons.json.gz'))).toString('utf8');
@@ -96,32 +104,65 @@ describe('the built site', () => {
     }
   });
 
-  it('the built script names no host but the fixed link patterns, and opens no other kind of connection', () => {
-    // React's error-page link and the SVG namespace are inert strings; the rest are the patterns in shared/src/links.ts.
+  it('the entry script names no host but the fixed link patterns, the scene chunks only what three.js ships, and none opens another kind of connection', () => {
+    // React's error-page link and the SVG and MathML namespaces are inert strings; the rest are the patterns in
+    // shared/src/links.ts.
     const allowed = ['pump.fun', 'raydium.io', 'react.dev', 'solscan.io', 'www.geckoterminal.com', 'www.w3.org'];
+    // three.js names one URL, the XHTML namespace it creates its canvas in: allowed by exact string, nothing else.
+    const threeShips = ['http://www.w3.org/1999/xhtml'];
+    const entry = entryScript();
     const scripts = distFiles().filter((f) => f.endsWith('.js'));
-    expect(scripts.length).toBe(1);
+    expect(scripts).toContain(entry);
     for (const file of scripts) {
       const js = read(file);
-      const hosts = new Set([...js.matchAll(/[a-z][a-z0-9+.-]*:\/\/([a-z0-9.-]+)/gi)].map((m) => (m[1] ?? '').toLowerCase()));
-      expect([...hosts].filter((h) => !allowed.includes(h)), file).toEqual([]);
+      if (file === entry) {
+        const hosts = new Set([...js.matchAll(/[a-z][a-z0-9+.-]*:\/\/([a-z0-9.-]+)/gi)].map((m) => (m[1] ?? '').toLowerCase()));
+        expect([...hosts].filter((h) => !allowed.includes(h)), file).toEqual([]);
+      } else {
+        const urls = new Set([...js.matchAll(/[a-z][a-z0-9+.-]*:\/\/[^\s"'`)\\]*/gi)].map((m) => m[0]));
+        expect([...urls].filter((u) => !threeShips.includes(u)), file).toEqual([]);
+      }
       for (const api of ['XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'localStorage']) expect(js.includes(api), `${file}: ${api}`).toBe(false);
-      // No dynamic import and no Function constructor at all (React's bundle needs neither).
-      expect(js, `${file}: import(`).not.toMatch(/\bimport\s*\(/);
+      // No Function constructor anywhere (neither React nor three.js needs one).
       expect(js, `${file}: Function(`).not.toMatch(/\bFunction\s*\(/);
     }
   });
 
-  it('keeps three.js out of the entry script', () => {
-    // The sky is mounted only in a dev build for now (web/src/main.tsx), so no built file may hold three.js at all.
-    // When the gate goes (plan 4, task 5) this becomes: the entry script does not, another chunk under assets/ does.
+  it('loads the sky on demand: the entry imports one chunk, which imports one more, and nothing else is imported at run time', () => {
+    const entry = entryScript();
+    const scripts = distFiles().filter((f) => f.endsWith('.js'));
+    const dynamic = (file: string): string[] => [...read(file).matchAll(/\bimport\s*\(\s*([^)]*)\)/g)].map((m) => m[1]!.trim());
+    const target = (spec: string): string => path.join(path.dirname(entry), spec.replace(/^[`'"]\.\/|[`'"]$/g, ''));
+    // The entry's one dynamic import is the sky's chunk; the sky's one is the renderer's (three.js); that has none.
+    const fromEntry = dynamic(entry);
+    expect(fromEntry).toHaveLength(1);
+    const sky = target(fromEntry[0]!);
+    expect(path.basename(sky)).toMatch(/^SkyView-[A-Za-z0-9_-]{8}\.js$/);
+    const fromSky = dynamic(sky);
+    expect(fromSky).toHaveLength(1);
+    const renderer = target(fromSky[0]!);
+    expect(path.basename(renderer)).toMatch(/^renderer-[A-Za-z0-9_-]{8}\.js$/);
+    expect(dynamic(renderer)).toEqual([]);
+    expect([...scripts].sort()).toEqual([entry, sky, renderer].sort());
+  });
+
+  it('keeps three.js out of the entry script and its stylesheet, in a chunk of its own under assets/', () => {
+    const entry = entryScript();
     const html = read(path.join(DIST, 'index.html'));
-    const entry = /<script[^>]*\ssrc="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
-    expect(entry).toBeDefined();
-    expect(read(path.join(DIST, entry!)).includes('WebGLRenderer')).toBe(false);
-    for (const file of distFiles()) {
-      const text = readFileSync(file).toString('latin1');
-      for (const mark of ['WebGLRenderer', 'gl_PointSize', 'sky-layer']) expect(text.includes(mark), `${file}: ${mark}`).toBe(false);
+    const sheet = /<link[^>]*rel="stylesheet"[^>]*href="(\/assets\/[^"]+\.css)"/.exec(html)?.[1];
+    expect(sheet).toBeDefined();
+    for (const file of [entry, path.join(DIST, sheet!)]) {
+      for (const mark of ['WebGLRenderer', 'gl_PointSize', 'sky-layer']) expect(read(file).includes(mark), `${file}: ${mark}`).toBe(false);
+    }
+    const others = distFiles().filter((f) => f.endsWith('.js') && f !== entry);
+    expect(others.some((f) => path.dirname(f) === path.join(DIST, 'assets') && read(f).includes('WebGLRenderer'))).toBe(true);
+  });
+
+  it('holds no trace of the dev-only stress switch or its label', () => {
+    for (const file of distFiles().filter((f) => isText(readFileSync(f)))) {
+      const text = read(file);
+      expect(text.toLowerCase().includes('stress'), file).toBe(false);
+      expect(text.includes('sample bodies repeated'), file).toBe(false);
     }
   });
 
@@ -141,11 +182,13 @@ describe('the built site', () => {
     const outside = sources.filter((f) => !rel(f).startsWith('scene/render/') && reach(f).length > 0);
     expect(outside.map(rel)).toEqual(['scene/SkyView.tsx']);
     expect(reach(outside[0]!)).toEqual(['dynamic ./render/renderer.js']);
-    // SkyView itself is reached only by a dynamic import behind the dev-build gate.
+    // SkyView itself is reached only by the page's one dynamic import of it, never statically.
     const users = sources.filter((f) => /SkyView\.js'/.test(read(f)));
-    expect(users.map(rel)).toEqual(['main.tsx']);
-    expect(read(users[0]!)).toMatch(/import\.meta\.env\.DEV\s*&&[^;{]*\)\s*\{?\s*(?:void\s+)?import\('\.\/scene\/SkyView\.js'\)/);
-    expect(read(users[0]!)).not.toMatch(/from\s+'\.\/scene\/SkyView\.js'/);
+    expect(users.map(rel)).toEqual(['App.tsx']);
+    expect([...read(users[0]!).matchAll(/SkyView\.js'/g)]).toHaveLength(1);
+    expect(read(users[0]!)).toMatch(/=>\s*import\('\.\/scene\/SkyView\.js'\)/);
+    // The compass strip is drawn by the sky alone, so it is in the sky's chunk.
+    expect(sources.filter((f) => /Compass\.js'/.test(read(f))).map(rel)).toEqual(['scene/SkyView.tsx']);
   });
 
   it('no text file has a raw control, bidi or zero-width character', () => {

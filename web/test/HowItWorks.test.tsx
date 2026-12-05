@@ -25,6 +25,9 @@ import { readMeta, readRulesInForce } from '../src/data/validate.js';
 import { company, meta } from './data-fixtures.js';
 import { read, WEB, walk } from './helpers.js';
 
+// The tables page: these tests are about it, and jsdom has no WebGL to ask for.
+const NO_WEBGL = (): boolean => false;
+
 beforeEach(() => at(''));
 afterEach(() => {
   cleanup();
@@ -35,7 +38,7 @@ const RULE_IDS = Object.keys(RULE_VALUES) as RuleId[];
 
 const open = (search = '?how=', data = dataFrom({ companies: [company()] })) => {
   at(search);
-  return renderWith(fakeStore(data), <App />);
+  return renderWith(fakeStore(data), <App webgl={NO_WEBGL} />);
 };
 const page = (): HTMLElement => screen.getByRole('dialog', { name: 'How it works' });
 const section = (id: string): HTMLElement => {
@@ -48,7 +51,7 @@ const text = (el: Element): string => (el.textContent ?? '').replace(/\s+/g, ' '
 describe('the How it works page', () => {
   it('is closed without how in the URL and opens as a modal dialog over an inert app with how=', () => {
     at('');
-    const { unmount } = renderWith(fakeStore(dataFrom({ companies: [company()] })), <App />);
+    const { unmount } = renderWith(fakeStore(dataFrom({ companies: [company()] })), <App webgl={NO_WEBGL} />);
     expect(screen.queryByRole('dialog')).toBeNull();
     unmount();
     open();
@@ -77,7 +80,7 @@ describe('the How it works page', () => {
   it('puts the sections in order, each with an id and a heading', () => {
     open();
     const ids = [...page().querySelectorAll('section[id]')].map((s) => s.id);
-    expect(ids).toEqual(['bodies', ...RULE_IDS.map((id) => `rule-${id}`), 'heat', 'sources', 'details', 'limits', 'not', 'live']);
+    expect(ids).toEqual(['bodies', ...RULE_IDS.map((id) => `rule-${id}`), 'heat', 'sky', 'sources', 'details', 'limits', 'not', 'live']);
     for (const id of ids) expect(section(id).querySelector('h2'), id).not.toBeNull();
     const toc = within(screen.getByRole('navigation', { name: 'Contents' }));
     for (const id of ids) expect(toc.getAllByRole('link').some((a) => a.getAttribute('href') === `?how=${id}`), id).toBe(true);
@@ -120,7 +123,8 @@ describe('the How it works page', () => {
   });
 
   it('shows only tables-era entries while the sky is off', () => {
-    open();
+    at('?how=');
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ ...FEATURES, sky: false }} />);
     const bodies = within(section('bodies'));
     const headings = bodies.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual(GLOSSARY.filter((g) => g.shownIn === 'tables').map((g) => g.title));
@@ -266,7 +270,7 @@ describe('the How it works page', () => {
   });
 
   it('opens from the How it works link in the app and gives the focus back when it closes', () => {
-    renderWith(fakeStore(dataFrom({ companies: [company()] })), <App />);
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <App webgl={NO_WEBGL} />);
     const link = screen.getByRole('link', { name: 'How it works' });
     expect(link.getAttribute('href')).toBe('?how=');
     link.focus();
@@ -411,7 +415,7 @@ describe('the How it works page', () => {
     it('prints no rule before meta has loaded, and goes to the section asked for once it has', () => {
       at('?how=rule-fadeAfterDays');
       const store = fakeStore({ ...dataFrom({ companies: [company()] }), meta: null, rulesInForce: new Set() });
-      renderWith(store, <App />);
+      renderWith(store, <App webgl={NO_WEBGL} />);
       expect(ruleSections()).toEqual([]);
       expect(page().querySelector('#bodies')).toBeNull();
       expect(page().querySelector('#heat')).toBeNull();

@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react';
 import { closeOpenDisclosure } from '../cards/disclosure.js';
 import { issuerName } from '../cards/IssuerChip.js';
 import { useData, useStore } from '../data/store.js';
 import { count, money } from '../format.js';
 import { useMediaQuery } from '../state/media.js';
 import { useView } from '../state/useView.js';
+import { Compass, type CompassPlanet, type FollowCamera } from '../shell/Compass.js';
 import { issuerColour, orderIssuers, otherIssuerOrder } from '../table/issuers.js';
 import { createController, type Controller, type ControllerKey } from './controller.js';
 import { pick } from './pick.js';
 import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
-import type { BeltPieces, Hit, RendererFactory, Selection, SkyModel, SkyRenderer, Viewport } from './types.js';
+import { repeatBodies, STRESS_LABEL, stressTarget } from './stress.js';
+import type { BeltPieces, Camera, Hit, RendererFactory, Selection, SkyModel, SkyRenderer, Viewport } from './types.js';
 import '../cards/cards.css';
 import './scene.css';
 
@@ -48,23 +50,52 @@ interface Tip {
 /** The renderer of this build, fetched when a sky is first shown: three.js is in its chunk and nowhere else. */
 const loadRenderer = (): Promise<RendererFactory> => import('./render/renderer.js').then((m) => m.createRenderer);
 
+/** What the page gives the sky: a renderer for tests, and whom to tell when the sky cannot draw any more. */
+export interface SkyViewProps {
+  createRenderer?: RendererFactory;
+  /** Called once when the WebGL context is lost or no renderer can be made: the page falls back to the tables. */
+  onContextLost?: () => void;
+}
+
 /**
  * The sky: a host element the renderer draws into, which the visitor turns by dragging or with the arrow keys and
- * picks from by clicking. A selection is the URL's `company` and `coin`, as the tables use them: the sky writes them
- * when something is clicked and turns to whatever they name when they change from elsewhere. The picture is
- * described by its label; the tables hold everything in it as text.
+ * picks from by clicking, and the compass strip under it. A selection is the URL's `company` and `coin`, as the
+ * tables use them: the sky writes them when something is clicked and turns to whatever they name when they change
+ * from elsewhere. The picture is described by its label; the tables hold everything in it as text.
  */
-export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
+export function SkyView(p: SkyViewProps): JSX.Element {
   const data = useData();
-  const { companies, moons, meta } = data;
+  const { moons, meta } = data;
   const store = useStore();
   const { view, set } = useView();
+  // Dev only: `?stress=N` repeats the belt bodies until N exist (a production build drops this and the label).
+  const [stress] = useState(() => (import.meta.env.DEV ? stressTarget(window.location.search) : null));
+  const companies = useMemo(() => (import.meta.env.DEV && stress !== null ? repeatBodies(data.companies, stress) : data.companies), [data.companies, stress]);
   // The data's own time, so the same files give the same picture; read only when the arrays change.
   const generatedAt = meta?.generatedAt ?? null;
   const at = useRef(generatedAt);
   at.current = generatedAt;
   const model = useMemo(() => buildSky({ companies, moons, nowSec: at.current ?? Math.floor(Date.now() / 1000) }), [companies, moons]);
   const others = useMemo(() => otherIssuerOrder(companies), [companies]);
+  // The compass's dots: each planet in its first issuer's colour, named by its ticker.
+  const dots = useMemo((): CompassPlanet[] => {
+    const byId = new Map(companies.map((c) => [c.id, c]));
+    return model.planets.map((pl) => {
+      const first = orderIssuers(byId.get(pl.id)?.issuers ?? [], others)[0];
+      return {
+        id: pl.id,
+        az: pl.place.dir.az,
+        radius: pl.place.radius,
+        colour: first === undefined ? '--issuer-unknown' : issuerColour(first, others.get(first.id) ?? -1),
+        surging: pl.surging,
+        label: planetLabel(pl.ticker, pl.name) || sceneLabel(pl.id),
+      };
+    });
+  }, [model, companies, others]);
+  // Whom each frame tells where the camera is: the compass's brackets, moved without React.
+  const followers = useRef(new Set<(camera: Camera, vp: Viewport | null) => void>());
+  const lostRef = useRef(p.onContextLost);
+  lostRef.current = p.onContextLost;
 
   // Followed while the page is open: a change of the setting makes a renderer for the new one.
   const still = useMediaQuery(REDUCED_MOTION, false);
@@ -108,6 +139,17 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
     let lastMs: number | null = null;
 
     const drawing = (): boolean => !gone && !lost && state.renderer !== null && state.vp !== null && !document.hidden;
+    const tell = (): void => {
+      const camera = controller.state().camera;
+      for (const fn of followers.current) fn(camera, state.vp);
+    };
+    /** The sky can draw no more: nothing more is drawn here, and the page is told once. */
+    const loseSky = (): void => {
+      if (lost || gone) return;
+      lost = true;
+      sync();
+      lostRef.current?.();
+    };
     state.push = () => {
       if (state.renderer === null) return;
       const s = controller.state();
@@ -128,6 +170,7 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
       controller.tick(dt);
       state.push();
       state.renderer!.frame(sceneSec);
+      tell();
       request = requestAnimationFrame(frame);
     };
     /** Starts the loop when there is something to draw and stops it when there is not. */
@@ -146,6 +189,7 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
     const size = (w: number, h: number): void => {
       if (gone) return;
       state.vp = viewportOf(w, h);
+      if (state.vp === null) tell();
       if (state.vp !== null) {
         controller.setModel(state.model, state.vp);
         if (state.renderer !== null) {
@@ -160,14 +204,11 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
       try {
         state.renderer = make(el, {
           reducedMotion: still,
-          onContextLost: () => {
-            lost = true;
-            sync();
-          },
+          onContextLost: loseSky,
         });
       } catch {
-        // No WebGL after all: nothing is drawn, and the page around the sky stays usable.
-        lost = true;
+        // No WebGL after all: nothing is drawn, and the page falls back to the tables.
+        loseSky();
         return;
       }
       state.shown = null;
@@ -178,7 +219,7 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
     };
 
     if (createRenderer !== undefined) start(createRenderer);
-    else void loadRenderer().then(start, () => void (lost = true));
+    else void loadRenderer().then(start, loseSky);
 
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver === 'undefined') {
@@ -266,6 +307,16 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
       current = false;
     };
   }, [selectedPlanet, planetHash, store]);
+
+  const follow = useCallback<FollowCamera>(
+    (fn) => {
+      followers.current.add(fn);
+      fn(controller.state().camera, live.current.vp);
+      return () => void followers.current.delete(fn);
+    },
+    [controller],
+  );
+  const turnTo = useCallback((az: number) => controller.turnTo(az), [controller]);
 
   /** The point in the host's own css px. */
   const local = (e: PointerEvent): { x: number; y: number } => {
@@ -408,6 +459,8 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
         role="img"
         aria-label={label}
         tabIndex={0}
+        // A planet clicked here opens its panel without taking the focus: the arrow keys keep turning the sky.
+        data-keeps-focus=""
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => release(e, true)}
@@ -436,6 +489,7 @@ export function SkyView(p: { createRenderer?: RendererFactory }): JSX.Element {
           {tip.sub !== null && <span className="sky-tip-sub">{tip.sub}</span>}
         </div>
       )}
+      <Compass planets={dots} selected={view.company} turnTo={turnTo} follow={follow} note={import.meta.env.DEV && stress !== null ? STRESS_LABEL : null} />
     </div>
   );
 }

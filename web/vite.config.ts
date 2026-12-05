@@ -52,6 +52,10 @@ export default defineConfig(({ command, isPreview, mode }) => {
       assetsInlineLimit: 0,
       // No preload polyfill: the entry is one module, and the polyfill must never become inline script.
       modulePreload: { polyfill: false },
+      // The sky's renderer chunk is three.js (about 550 kB, 140 kB gzipped). It is loaded on demand after the page
+      // is drawn, never by the entry, so its size is expected: the limit sits above it rather than splitting three.js
+      // by hand. The entry script stays far under it.
+      chunkSizeWarningLimit: 600,
     },
     preview: { headers: SECURITY_HEADERS },
   };

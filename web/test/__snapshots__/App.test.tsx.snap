@@ -1,0 +1,150 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the page under 900 px > is the tables page of before the sky, unchanged 1`] = `
+"link "Skip to the tables"
+banner ""
+  heading1 "SOLarSystem"
+group ""
+  summary "New arrivals"
+  list ""
+    listitem ""
+      button "Newcomer"
+      button "NVDA"
+      button "Why: Newcomer launched" [expanded=false]
+main "Tables"
+  tablist "Tables"
+    tab "Planets" [selected]
+    tab "Moons"
+    tab "Asteroids"
+    tab "Stars"
+  tabpanel "Planets"
+    textbox "Filter"
+    table ""
+      row "NameTickerTypeIssuersHeat rank▲Solana priceSolana 24h volumeMarket cap (all chains)Paired memecoinsMoonsLaunches in 24h"
+        columnheader "Name"
+          button "Name"
+        columnheader "Ticker"
+          button "Ticker"
+        columnheader "Type"
+          button "Type"
+        columnheader "Issuers"
+          button "Issuers"
+        columnheader "Heat rank▲" [sort=ascending]
+          button "Heat rank▲"
+        columnheader "Solana price"
+          button "Solana price"
+        columnheader "Solana 24h volume"
+          button "Solana 24h volume"
+        columnheader "Market cap (all chains)"
+          button "Market cap (all chains)"
+        columnheader "Paired memecoins"
+          button "Paired memecoins"
+        columnheader "Moons"
+          button "Moons"
+        columnheader "Launches in 24h"
+          button "Launches in 24h"
+      row "NVIDIANVDAstockxStocks1$180.00$9,000$4.00T102"
+        cell "NVIDIA"
+        cell "NVDA"
+        cell "stock"
+        cell "xStocks"
+        cell "1"
+        cell "$180.00"
+        cell "$9,000"
+        cell "$4.00T"
+        cell "1"
+        cell "0"
+        cell "2"
+contentinfo ""
+  link "How it works""
+`;
+
+exports[`the page under 900 px > is the tables page of before the sky, unchanged 2`] = `"Skip to the tablesSOLarSystemLoadingNew arrivalsNewcomer → launched on NVDApump-fun, 2 min agoWhy: Newcomer launchedPlanetsMoonsAsteroidsStarsFilterPlanets: 1 of 1NameTickerTypeIssuersHeat rank▲Solana priceSolana 24h volumeMarket cap (all chains)Paired memecoinsMoonsLaunches in 24hNVIDIANVDAstockxStocks1$180.00$9,000$4.00T102How it worksData by CoinGecko API"`;
+
+exports[`the page under 900 px > with a panel open is the tables page of before the sky, unchanged 1`] = `
+"link "Skip to the tables"
+banner ""
+  heading1 "SOLarSystem"
+group "" [inert]
+  summary "New arrivals"
+  list ""
+    listitem ""
+      button "Newcomer"
+      button "NVDA"
+      button "Why: Newcomer launched" [expanded=false]
+main "Tables" [inert]
+  tablist "Tables"
+    tab "Planets"
+    tab "Moons" [selected]
+    tab "Asteroids"
+    tab "Stars"
+  tabpanel "Moons"
+    textbox "Filter"
+    table ""
+      row "NamePlanetLiquidity▼24h volume24h changeAgeOriginMoon since"
+        columnheader "Name"
+          button "Name"
+        columnheader "Planet"
+          button "Planet"
+        columnheader "Liquidity▼" [sort=descending]
+          button "Liquidity▼"
+        columnheader "24h volume"
+          button "24h volume"
+        columnheader "24h change"
+          button "24h change"
+        columnheader "Age"
+          button "Age"
+        columnheader "Origin"
+          button "Origin"
+        columnheader "Moon since"
+          button "Moon since"
+      row "Moonish COINNVDA$3,000$500.00+1.50%1 dpump-fun5 Dec 00:10 UTC"
+        cell "Moonish COIN"
+        cell "NVDA"
+        cell "$3,000"
+        cell "$500.00"
+        cell "+1.50%"
+        cell "1 d"
+        cell "pump-fun"
+        cell "5 Dec 00:10 UTC"
+complementary "Selection"
+  region "NVDA"
+    banner ""
+      heading2 "NVDA"
+      button "Close"
+    button "Heat rank 1 of 1" [expanded=false]
+    list ""
+      listitem ""
+        list ""
+          listitem ""
+            button "Copy address"
+            status ""
+            link "Solscan"
+    button "Solana price $180.00" [expanded=false]
+    button "Solana 24h change -1.00%" [expanded=false]
+    button "Solana liquidity $50,000" [expanded=false]
+    button "Solana 24h volume $9,000" [expanded=false]
+    button "Market cap (all chains) $4.00T" [expanded=false]
+    heading3 "Paired memecoins"
+    button "Moons 0" [expanded=false]
+    button "Asteroids 1" [expanded=false]
+    button "Dust 0" [expanded=false]
+    button "Faded 0" [expanded=false]
+    button "Combined 24h volume $20,000" [expanded=false]
+    button "Launches in 24h 2" [expanded=false]
+    table ""
+      row "NameLiquidity24h volume"
+        columnheader "Name"
+        columnheader "Liquidity"
+        columnheader "24h volume"
+      row "Moonish$3,000$500.00"
+        cell "Moonish"
+          button "Moonish"
+        cell "$3,000"
+        cell "$500.00"
+    button "See all in table"
+contentinfo ""
+  link "How it works""
+`;
+
+exports[`the page under 900 px > with a panel open is the tables page of before the sky, unchanged 2`] = `"Skip to the tablesSOLarSystemLoadingNew arrivalsNewcomer → launched on NVDApump-fun, 2 min agoWhy: Newcomer launchedPlanetsMoonsAsteroidsStarsFilterMoons: 1 of 1NamePlanetLiquidity▼24h volume24h changeAgeOriginMoon sinceMoonish COINNVDA$3,000$500.00+1.50%1 dpump-fun5 Dec 00:10 UTCNVDACloseNVIDIATokenized stock, a planetHeat rank 1 of 1xStocksnvdaxstoc…xxxxCopy addressSolscanSolana price$180.00Solana 24h change-1.00%Solana liquidity$50,000Solana 24h volume$9,000Market cap (all chains)$4.00TPaired memecoinsMoons0Asteroids1Dust0Faded0Combined 24h volume$20,000Launches in 24h2Moons of NVDANameLiquidity24h volumeMoonish$3,000$500.00See all in tableHow it worksData by CoinGecko API"`;

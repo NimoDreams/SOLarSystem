@@ -3,6 +3,7 @@ import { coinKey } from '../../data/merge.js';
 import { useData, useStore } from '../../data/store.js';
 import { hasMoonsFile } from '../../data/validate.js';
 import { useNow } from '../../state/now.js';
+import { useChooseRow } from '../../shell/Drawer.js';
 import { useView } from '../../state/useView.js';
 import { DEFAULT_VIEW } from '../../state/url.js';
 import { coinRows, filterCoins, MOON_COLUMNS, resolveSort, type CoinRow } from '../columns.js';
@@ -15,6 +16,7 @@ const rowKey = (r: CoinRow): string => coinKey(r);
 /** Every moon, from moons.json at once; a server that publishes none gives them through the full tables. */
 export function MoonsTab() {
   const { view, set } = useView();
+  const choose = useChooseRow();
   const { meta, moons, companies, tablesState } = useData();
   const store = useStore();
   const now = useNow();
@@ -43,7 +45,7 @@ export function MoonsTab() {
         rowKey={rowKey}
         sort={{ col: sort.col.id, desc: sort.desc }}
         onSort={(s) => set({ sort: s })}
-        onOpen={(r) => set({ company: r.companyId, coin: r.mint })}
+        onOpen={(r) => choose({ company: r.companyId, coin: r.mint })}
         now={now}
         empty={NO_MATCH}
       />

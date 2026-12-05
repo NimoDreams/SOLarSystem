@@ -8,6 +8,9 @@ import { TierBadge } from '../src/cards/TierBadge.js';
 import { at, dataFrom, fakeStore, renderWith } from './cards-helpers.js';
 import { company, T0 } from './data-fixtures.js';
 
+// The tables page: these tests are about it, and jsdom has no WebGL to ask for.
+const NO_WEBGL = (): boolean => false;
+
 afterEach(() => {
   cleanup();
   closeOpenDisclosure();
@@ -201,7 +204,7 @@ describe('Popover', () => {
 
   it('a popover in the side panel sits in document.body, outside anything the app makes inert', () => {
     at('?company=nvidia');
-    renderWith(fakeStore(dataFrom({ companies: [company()] })), <App />);
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <App webgl={NO_WEBGL} />);
     const heat = document.querySelector<HTMLButtonElement>('.heat-rank')!;
     fireEvent.click(heat);
     const pop = controlled(heat);

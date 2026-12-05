@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { CompanyView } from '../../data/merge.js';
 import { useData } from '../../data/store.js';
 import { useNow } from '../../state/now.js';
+import { useChooseRow } from '../../shell/Drawer.js';
 import { useView } from '../../state/useView.js';
 import { filterCompanies, PLANET_COLUMNS, resolveSort } from '../columns.js';
 import { DataTable } from '../DataTable.js';
@@ -12,6 +13,7 @@ const companyKey = (c: CompanyView): string => c.id;
 
 export function PlanetsTab() {
   const { view, set } = useView();
+  const choose = useChooseRow();
   const { companies } = useData();
   const now = useNow();
   const all = useMemo(() => companies.filter((c) => c.kind === 'planet'), [companies]);
@@ -30,7 +32,7 @@ export function PlanetsTab() {
         rowKey={companyKey}
         sort={{ col: sort.col.id, desc: sort.desc }}
         onSort={(s) => set({ sort: s })}
-        onOpen={(c) => set({ company: c.id })}
+        onOpen={(c) => choose({ company: c.id })}
         now={now}
         empty={NO_MATCH}
       />

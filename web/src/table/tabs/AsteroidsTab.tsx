@@ -4,6 +4,7 @@ import { coinKey } from '../../data/merge.js';
 import { useData, useStore } from '../../data/store.js';
 import { every, when } from '../../format.js';
 import { useNow } from '../../state/now.js';
+import { useChooseRow } from '../../shell/Drawer.js';
 import { useView } from '../../state/useView.js';
 import { ASTEROID_COLUMNS, coinRows, filterCoins, planetLabel, resolveSort, type CoinRow } from '../columns.js';
 import { DataTable } from '../DataTable.js';
@@ -16,6 +17,7 @@ const byText = (a: string, b: string): number => (a.toLowerCase() < b.toLowerCas
 /** Every memecoin that is not a moon, from the full tables with this minute's figures over them. */
 export function AsteroidsTab() {
   const { view, set } = useView();
+  const choose = useChooseRow();
   const { coins, companies, tablesState, tablesAsOf } = useData();
   const store = useStore();
   const now = useNow();
@@ -54,7 +56,7 @@ export function AsteroidsTab() {
         rowKey={rowKey}
         sort={{ col: sort.col.id, desc: sort.desc }}
         onSort={(s) => set({ sort: s })}
-        onOpen={(r) => set({ company: r.companyId, coin: r.mint })}
+        onOpen={(r) => choose({ company: r.companyId, coin: r.mint })}
         now={now}
         empty={NO_MATCH}
       />
