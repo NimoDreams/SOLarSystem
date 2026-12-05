@@ -1209,7 +1209,7 @@ From now on use the new image id on every deploy. If the new server's first boot
 | `solarsystem-update` says the data disk is not mounted | The disk was detached or did not mount at boot (`nofail` lets the server boot without it). | `lsblk` to see whether the disk is there. If it is: `sudo mount /var/lib/solarsystem`, then `sudo systemctl start solarsystem-recorder solarsystem-publisher`. If it is not: check in the EC2 console that the volume is attached to the instance. |
 | `solarsystem-status` says `Publisher: inactive`, `failed` or `activating`, or the page says "Delayed" (the placeholder said "Stale") ("Publisher not active") | The publisher stopped, keeps crashing, or was never installed on this server. | Restarting the publisher never affects the recorder, so the steps below are always safe. `sudo systemctl status solarsystem-publisher --no-pager` and `sudo journalctl -u solarsystem-publisher -n 50 --no-pager`. `Unit solarsystem-publisher.service could not be found`: the second update run of section 9.3 was not done; run `sudo solarsystem-update recorder-v4` once. `inactive` and `disabled` right after a rollback to a `recorder-v3-...` release: expected (section 9.8). `activating (auto-restart)` with `fatal: ...` in the log: it crashes and restarts every 30 seconds; tell the agents what it says, replacing any ids, names or addresses with placeholders. `publish cycle failed: ...` every minute: the uploads fail (for example `AccessDenied`); tell the agents what it says, replacing any ids, names or addresses with placeholders. After 10 failed minutes in a row the publisher exits by itself and systemd starts it again 30 seconds later; that is intended. Otherwise: `sudo systemctl restart solarsystem-publisher`, wait two minutes and look at the log again; if it stopped again, tell the agents. |
 | An alarm email | See the table under "Alarm emails" in section 7. | Section 7. |
-| The page shows `Status unavailable`, or `curl` on `/data/v1/meta.json` answers 404 | `meta.json` has not been published yet, or cannot be read. | Run section 9.6 check 1. If it answers 404, check the publisher (row above). If it answers 200 but the page still says `Status unavailable`, tell the agents. |
+| The page still says "Loading the latest data." after a minute, or the label beside the name stays `Loading` or `Delayed`, or `curl` on `/data/v1/meta.json` answers 404 (on the old placeholder page: `Status unavailable`) | `meta.json` has not been published yet, or cannot be read. | Run section 9.6 check 1. If it answers 404, check the publisher (row above). If it answers 200 but the page still says so, tell the agents (with the first red line of the browser's console, 15.6). |
 | A "not found" answer comes back as a short XML text (`AccessDenied`) instead of the not-found page | `404.html` is missing from the bucket's `site/` folder. | Upload the page again: section 15.5 for the web app (section 9.4 only for the placeholder). |
 | `curl` reaches anything under `/backups/` (an answer `200`) | It must never happen: the bucket policy should allow CloudFront `site/*` and `data/*` only. | Stop and tell the agents at once. |
 | `cdk diff` shows a replacement (`requires replacement`, `[-/+]`) or a removal (`[-] AWS::...`) | Something in the change would recreate or delete a resource. | Do not deploy. Tell the agents what you saw, with account ids, instance ids and names replaced by placeholders (section 9.2). |
@@ -1375,7 +1375,9 @@ Stay on this tag until 15.5 is done.
 
 Two uploads, each with a dry run first. **First the asset files, then the pages**, so the page never points at a file that is not there yet. Old asset files from an earlier release are left in place on purpose: a visitor who still has the old page open needs them, and they are small.
 
-**On the Mac**, in the repository folder, with `site-v1` still checked out. Put the bucket name into `BUCKET` exactly as in section 9.4 (the two lines starting `BUCKET=` and `case`), and expect `BucketName is set`.
+**On the Mac**, in the repository folder, with `site-v1` still checked out. Put the bucket name into `BUCKET` exactly as in section 9.4 (the two lines starting `BUCKET=` and `case`), and expect `BucketName is set`. If it says `BucketName is NOT set`, do not go on: check your profile and region as in section 1, then set `BUCKET` again.
+
+**Running this section again** (a later site release, or a retry): `aws s3 sync` only sends what is new or changed. A dry run that prints nothing, or lists only some of the files, is fine; the real run then does the same.
 
 **Upload 1: the assets.** Dry run (changes nothing):
 
@@ -1439,10 +1441,12 @@ curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'
 Expect one line like `assets/index-AbC123xY.js`. Use it in the next command in place of `<that path>`:
 
 ```
-curl -sI "$SITE/<that path>" | grep -i '^cache-control\|^content-type'
+curl -sI "$SITE/<that path>" | grep -i '^HTTP\|^cache-control\|^content-type'
 ```
 
-Expect `cache-control: public, max-age=31536000, immutable` and a `content-type` of `text/javascript` or `application/javascript`. If the first command prints nothing, the old placeholder page is probably still being served: wait a minute and try again; if it stays, do 15.5 again. If the second command prints nothing, the script file is missing from the bucket: do upload 1 of 15.5 again.
+Expect three lines, in any order: `HTTP/2 200`, `cache-control: public, max-age=31536000, immutable`, and a `content-type` of `text/javascript` or `application/javascript`.
+
+If the first command prints nothing, the old placeholder page is probably still being served: wait a minute and try again; if it stays, do 15.5 again. If the second command shows `HTTP/2 404` with `content-type: text/html` (the "not found" page, with `cache-control: max-age=60`), the script file is missing from the bucket: do upload 1 of 15.5 again.
 
 **3. The "not found" page:**
 
@@ -1469,7 +1473,7 @@ open "$SITE"
 The address is in the address bar; keep it out of screenshots you share. Expect, within a few seconds:
 
 - the name SOLarSystem at the top left, with SOL in gold;
-- beside it, `LIVE`. If the recorder is behind, it says `Delayed: data is <n> minutes old` instead; `Paused` or `Recording ended on <date>` mean CoinGecko is refusing the key (section 7);
+- beside it, `LIVE`. If the published data is more than five minutes old, or the page cannot fetch it, it says `Delayed: data is <n> minutes old` instead: that is the publisher or the connection, not the page (see the last point under "If not" below); `Paused` or `Recording ended on <date>` mean CoinGecko is refusing the key (section 7);
 - four tabs, Planets, Moons, Asteroids and Stars, with rows under the open one;
 - on a wide window, a "New arrivals" column on the left;
 - at the bottom right, "How it works" and "Data by CoinGecko API".
@@ -1484,7 +1488,7 @@ If not:
 
 - The page is blank, or still says "Loading the latest data." after a minute: open the browser's console (Chrome: View, Developer, JavaScript Console; Safari: first Settings, Advanced, "Show features for web developers", then Develop, Show JavaScript Console) and tell the agents the first red line, with the site address replaced by `<site>`.
 - You see the old placeholder (`LIVE, updated <n> seconds ago` and a line of counts): wait a minute and reload. If it is still the old page, do 15.5 again.
-- `Delayed` stays for more than ten minutes: the publisher has stopped publishing; see "Publisher not active" in section 12.
+- `Delayed` stays after a reload: either the publisher has stopped publishing (the published data is more than five minutes old) or the page cannot fetch the data files. Run section 9.6 check 2; if `generatedAt` does not move, see "Publisher not active" in section 12; if it moves, tell the agents.
 
 ### 15.7 Going back
 

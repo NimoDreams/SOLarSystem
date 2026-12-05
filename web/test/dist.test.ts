@@ -106,6 +106,9 @@ describe('the built site', () => {
       const hosts = new Set([...js.matchAll(/[a-z][a-z0-9+.-]*:\/\/([a-z0-9.-]+)/gi)].map((m) => (m[1] ?? '').toLowerCase()));
       expect([...hosts].filter((h) => !allowed.includes(h)), file).toEqual([]);
       for (const api of ['XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'localStorage']) expect(js.includes(api), `${file}: ${api}`).toBe(false);
+      // No dynamic import and no Function constructor at all (React's bundle needs neither).
+      expect(js, `${file}: import(`).not.toMatch(/\bimport\s*\(/);
+      expect(js, `${file}: Function(`).not.toMatch(/\bFunction\s*\(/);
     }
   });
 
