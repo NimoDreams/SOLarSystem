@@ -4,6 +4,8 @@
 
 export type RuleId =
   | 'moonLiquidityUsd'
+  | 'moonVolumeUsd'
+  | 'moonSilentDays'
   | 'moonDemoteLiquidityUsd'
   | 'moonDemoteChecks'
   | 'moonDemoteMinGapSec'
@@ -42,9 +44,14 @@ export const span = (sec: number): string => {
   return `${n} ${hours ? 'hour' : 'minute'}${n === 1 ? '' : 's'}`;
 };
 
+/** Raised whenever a rule change must be applied to stored tiers once. */
+export const RULES_EPOCH = 2;
+
 export const RULE_VALUES: Readonly<Record<RuleId, number>> = Object.freeze({
-  moonLiquidityUsd: 50000,
-  moonDemoteLiquidityUsd: 25000,
+  moonLiquidityUsd: 25000,
+  moonVolumeUsd: 5000,
+  moonSilentDays: 7,
+  moonDemoteLiquidityUsd: 15000,
   moonDemoteChecks: 2,
   moonDemoteMinGapSec: 86400,
   activeVolumeUsd: 1,
@@ -69,9 +76,24 @@ export function buildRules(values: Partial<Record<RuleId, number>> = {}): Record
       id: 'moonLiquidityUsd',
       value: V.moonLiquidityUsd,
       unit: 'usd',
-      statement: `A memecoin is a moon when the liquidity of its deepest pool against the company's token is at least ${usd(V.moonLiquidityUsd)}.`,
+      statement: `A memecoin becomes a moon when the liquidity of its deepest pool is at least ${usd(V.moonLiquidityUsd)} and its 24 hour volume is at least ${usd(V.moonVolumeUsd)}.`,
       reason:
-        'Liquidity decides a moon, not market cap, because market cap is missing on almost all pools and fully diluted value is misleading.',
+        'Liquidity decides a moon, not market cap, because market cap is missing on almost all pools and fully diluted value is misleading. ' +
+        'Volume is needed too, because liquidity alone crowned setup and test tokens that nobody trades.',
+    },
+    moonVolumeUsd: {
+      id: 'moonVolumeUsd',
+      value: V.moonVolumeUsd,
+      unit: 'usd',
+      statement: `A memecoin needs at least ${usd(V.moonVolumeUsd)} of 24 hour volume, as well as the liquidity, to become a moon. It is needed to become a moon, not to stay one: a moon keeps the title on a quiet day.`,
+      reason: 'Liquidity alone crowned setup and test tokens that nobody trades.',
+    },
+    moonSilentDays: {
+      id: 'moonSilentDays',
+      value: V.moonSilentDays,
+      unit: 'days',
+      statement: `A moon that has not traded for ${V.moonSilentDays} days loses the title.`,
+      reason: 'A moon is a memecoin people trade.',
     },
     moonDemoteLiquidityUsd: {
       id: 'moonDemoteLiquidityUsd',

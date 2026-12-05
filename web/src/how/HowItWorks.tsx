@@ -32,6 +32,8 @@ const RULE_IDS = Object.keys(RULE_VALUES) as RuleId[];
 /** A short name for each rule, for its heading and the links to it. */
 const RULE_TITLES: Readonly<Record<RuleId, string>> = {
   moonLiquidityUsd: 'The moon bar',
+  moonVolumeUsd: 'The moon volume bar',
+  moonSilentDays: 'The silence limit',
   moonDemoteLiquidityUsd: 'The demotion bar',
   moonDemoteChecks: 'Demotion readings',
   moonDemoteMinGapSec: 'The demotion wait',

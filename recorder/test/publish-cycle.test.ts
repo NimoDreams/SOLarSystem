@@ -172,7 +172,7 @@ describe('cycle', () => {
 
   it('moons.json goes up before meta.json, is skipped while unchanged, and goes up again when a moon changes', async () => {
     const { publisher, sink } = setup();
-    ingestPools(db, [pool({ address: 'PM', baseMint: 'MM', liquidityUsd: RULES.moonLiquidityUsd.value + 10000 })], { now: T - 5, sweep: 'active', sweepStartedAt: T - 5 });
+    ingestPools(db, [pool({ address: 'PM', baseMint: 'MM', liquidityUsd: RULES.moonLiquidityUsd.value + 10000, volume24hUsd: RULES.moonVolumeUsd.value })], { now: T - 5, sweep: 'active', sweepStartedAt: T - 5 });
     await publisher.cycle(T);
     const keys = keysOf(sink.puts);
     expect(keys.indexOf('moons.json')).toBeGreaterThan(-1);
@@ -184,7 +184,7 @@ describe('cycle', () => {
     const before = sink.puts.length;
     await publisher.cycle(T + 60);
     expect(keysOf(sink.puts.slice(before))).toEqual(['meta.json']);
-    ingestPools(db, [pool({ address: 'PM', baseMint: 'MM', liquidityUsd: RULES.moonLiquidityUsd.value + 20000 })], { now: T + 70, sweep: 'active', sweepStartedAt: T + 70 });
+    ingestPools(db, [pool({ address: 'PM', baseMint: 'MM', liquidityUsd: RULES.moonLiquidityUsd.value + 20000, volume24hUsd: RULES.moonVolumeUsd.value })], { now: T + 70, sweep: 'active', sweepStartedAt: T + 70 });
     const mid = sink.puts.length;
     await publisher.cycle(T + 120);
     expect(keysOf(sink.puts.slice(mid))).toContain('moons.json');

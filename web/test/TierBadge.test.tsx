@@ -33,7 +33,9 @@ describe('TierBadge', () => {
     expect(badge.getAttribute('aria-expanded')).toBe('true');
     const reason = reasonOf(badge);
     expect(reason.hidden).toBe(false);
-    expect(reason.textContent).toContain(`Moon: liquidity $61,200, at or above the $50,000 bar since ${when(T0 - 86400)}.`);
+    expect(reason.textContent).toContain(
+      `Moon since ${when(T0 - 86400)}: it had at least $25,000 of liquidity and $5,000 of 24 hour volume. Now: liquidity $61,200, 24 hour volume $9,000.`,
+    );
     const link = within(reason).getByRole('link', { name: 'How this works' });
     expect(link.getAttribute('href')).toBe('?how=rule-moonLiquidityUsd');
     fireEvent.keyDown(badge, { key: 'Escape' });
@@ -41,10 +43,10 @@ describe('TierBadge', () => {
   });
 
   it('a moon under the demotion bar shows the pending line', () => {
-    render(<TierBadge facts={facts({ liquidityUsd: 21900, lowSince: T0 - 3600 })} rules={RULES} now={T0} />);
+    render(<TierBadge facts={facts({ liquidityUsd: 12900, lowSince: T0 - 3600 })} rules={RULES} now={T0} />);
     fireEvent.click(screen.getByRole('button', { name: /moon/i }));
     const reason = reasonOf(screen.getByRole('button', { name: /moon/i }));
-    expect(reason.textContent).toContain(`Liquidity has been under $25,000 since ${when(T0 - 3600)}`);
+    expect(reason.textContent).toContain(`Liquidity has been under $15,000 since ${when(T0 - 3600)}`);
   });
 
   it('a different bar in meta.rules changes the badge text', () => {
@@ -52,13 +54,15 @@ describe('TierBadge', () => {
     fireEvent.click(screen.getByRole('button', { name: /moon/i }));
     const reason = reasonOf(screen.getByRole('button', { name: /moon/i }));
     expect(reason.textContent).toContain('$75,000');
-    expect(reason.textContent).not.toContain('$50,000');
+    expect(reason.textContent).not.toContain('$25,000');
   });
 
   it('says no time when the tier start is not known', () => {
     render(<TierBadge facts={facts({ tierSince: null })} rules={RULES} now={T0} />);
     fireEvent.click(screen.getByRole('button', { name: /moon/i }));
-    expect(reasonOf(screen.getByRole('button', { name: /moon/i })).textContent).toContain('Moon: liquidity $61,200, at or above the $50,000 bar.');
+    expect(reasonOf(screen.getByRole('button', { name: /moon/i })).textContent).toContain(
+      'Moon: it had at least $25,000 of liquidity and $5,000 of 24 hour volume. Now: liquidity $61,200, 24 hour volume $9,000.',
+    );
   });
 
   it('one badge is open at a time, and opening one inside a table row does not open the row', () => {

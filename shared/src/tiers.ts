@@ -31,37 +31,44 @@ export function decideTier(i: TierInput): TierResult {
   const streakIn = Math.floor(clean(i.lowLiquidityStreak));
 
   const moonBar = RULES.moonLiquidityUsd.value;
+  const volumeBar = RULES.moonVolumeUsd.value;
   const demoteBar = RULES.moonDemoteLiquidityUsd.value;
   const demoteChecks = RULES.moonDemoteChecks.value;
+  const silentDays = RULES.moonSilentDays.value;
+  const idleSeconds = clean(i.now) - clean(i.lastActiveAt);
   const demoteReason: TierResult['reason'] = {
     ruleId: 'moonDemoteLiquidityUsd',
     values: { liquidityUsd, threshold: demoteBar, checks: demoteChecks },
   };
 
-  if (liquidityUsd >= moonBar) {
+  // Entry: deep and traded.
+  if (liquidityUsd >= moonBar && volume24hUsd >= volumeBar) {
     return {
       tier: 'moon',
       lowLiquidityStreak: 0,
       pendingDemotion: false,
-      reason: { ruleId: 'moonLiquidityUsd', values: { liquidityUsd, threshold: moonBar } },
+      reason: { ruleId: 'moonLiquidityUsd', values: { liquidityUsd, threshold: moonBar, volume24hUsd, volumeThreshold: volumeBar } },
     };
   }
 
-  let demoted = false;
+  // A moon stays one unless silence or sustained low liquidity removes it. Silence is checked first.
+  let demotedFor: TierResult['reason'] | null = null;
   if (i.previousTier === 'moon') {
-    if (liquidityUsd >= demoteBar) {
+    if (idleSeconds > silentDays * DAY) {
+      demotedFor = { ruleId: 'moonSilentDays', values: { daysSinceActive: Math.floor(idleSeconds / DAY), threshold: silentDays } };
+    } else if (liquidityUsd >= demoteBar) {
       return { tier: 'moon', lowLiquidityStreak: 0, pendingDemotion: false, reason: demoteReason };
+    } else {
+      const streak = i.countsAsCheck ? streakIn + 1 : streakIn;
+      if (streak < demoteChecks) {
+        return { tier: 'moon', lowLiquidityStreak: streak, pendingDemotion: true, reason: demoteReason };
+      }
+      demotedFor = demoteReason;
     }
-    const streak = i.countsAsCheck ? streakIn + 1 : streakIn;
-    if (streak < demoteChecks) {
-      return { tier: 'moon', lowLiquidityStreak: streak, pendingDemotion: true, reason: demoteReason };
-    }
-    demoted = true;
   }
 
   const activeBar = RULES.activeVolumeUsd.value;
   const fadeBar = RULES.fadeAfterDays.value;
-  const idleSeconds = clean(i.now) - clean(i.lastActiveAt);
   let tier: Tier;
   let reason: TierResult['reason'];
   if (volume24hUsd >= activeBar) {
@@ -74,5 +81,5 @@ export function decideTier(i: TierInput): TierResult {
     tier = 'dust';
     reason = { ruleId: 'activeVolumeUsd', values: { volume24hUsd, threshold: activeBar } };
   }
-  return { tier, lowLiquidityStreak: 0, pendingDemotion: false, reason: demoted ? demoteReason : reason };
+  return { tier, lowLiquidityStreak: 0, pendingDemotion: false, reason: demotedFor ?? reason };
 }

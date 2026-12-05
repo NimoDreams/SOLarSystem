@@ -124,7 +124,7 @@ describe('takeSnapshot', () => {
     const rw = track(openDb(file));
     const high = RULES.moonLiquidityUsd.value + 10000;
     const low = RULES.moonDemoteLiquidityUsd.value - 1000;
-    ingestPools(rw, [pool({ liquidityUsd: high })], { now: T, sweep: 'active', sweepStartedAt: T });
+    ingestPools(rw, [pool({ liquidityUsd: high, volume24hUsd: RULES.moonVolumeUsd.value })], { now: T, sweep: 'active', sweepStartedAt: T });
     ingestPools(rw, [pool({ address: 'PA', baseMint: 'MA', liquidityUsd: 3000 })], { now: T, sweep: 'partial' });
     let s = takeSnapshot(rw, T);
     expect(s.memecoins.find((m) => m.mint === 'M1')).toMatchObject({ tier: 'moon', lowLiquidityStreak: 0, lowSince: null });

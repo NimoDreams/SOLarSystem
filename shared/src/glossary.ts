@@ -38,12 +38,16 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     id: 'moon',
     title: 'Moon',
     shownIn: 'tables',
-    ruleIds: ['moonLiquidityUsd', 'moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'],
+    ruleIds: ['moonLiquidityUsd', 'moonVolumeUsd', 'moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec', 'moonSilentDays'],
     text: (r) =>
-      `A moon is a memecoin whose deepest pool against the company's token holds at least ${usd(r.moonLiquidityUsd.value)} of liquidity. ` +
-      `A moon is demoted only when a full or active sweep has seen its liquidity under ${usd(r.moonDemoteLiquidityUsd.value)} ` +
+      `A memecoin becomes a moon when its deepest pool holds at least ${usd(r.moonLiquidityUsd.value)} of liquidity ` +
+      `and it has traded at least ${usd(r.moonVolumeUsd.value)} in ${ROLLING_WINDOW}. ` +
+      'A moon loses the title in two ways only. ' +
+      `One: a full or active sweep sees its liquidity under ${usd(r.moonDemoteLiquidityUsd.value)} ` +
       `and a fresh reading at least ${span(r.moonDemoteMinGapSec.value)} after that still shows it under: ${r.moonDemoteChecks.value} readings in all. ` +
-      `If it recovers in between, the wait starts again. Between ${usd(r.moonDemoteLiquidityUsd.value)} and ${usd(r.moonLiquidityUsd.value)} a moon stays a moon.`,
+      'If it recovers in between, the wait starts again. ' +
+      `Two: it has not traded for ${r.moonSilentDays.value} days. ` +
+      `A moon keeps the title on a quiet day, and between ${usd(r.moonDemoteLiquidityUsd.value)} and ${usd(r.moonLiquidityUsd.value)} of liquidity a moon stays a moon.`,
   },
   {
     id: 'asteroid',
@@ -104,6 +108,12 @@ export const LIMITS: ReadonlyArray<{ id: string; text: (rules: Rules) => string;
       "Token details (holders, authorities, locked liquidity) are read in turn: moons first, then asteroids, never for dust or faded tokens. " +
       "A moon's details can be hours old and an asteroid's days old; the token details section says how often each is read. Every token's details say how old they are, and a token with no details yet says so. " +
       `A moon is demoted only on readings ${span(r.moonDemoteMinGapSec.value)} apart, so a drop can take that long to show.`,
+  },
+  {
+    id: 'not-memecoins',
+    shownIn: 'tables',
+    text: () =>
+      'A token that is itself a listed tokenized asset, or one of the currencies stocks are quoted in, is not counted as a memecoin, even when it is pooled against a company\'s token.',
   },
   { id: 'pool-listing', shownIn: 'tables', text: () => "CoinGecko's pool listing may omit pools, so a memecoin can have more liquidity or volume than shown." },
   {

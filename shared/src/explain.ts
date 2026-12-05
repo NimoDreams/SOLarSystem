@@ -32,46 +32,38 @@ export function utc(t: number): string {
 
 const money = (n: number | null | undefined): string => (typeof n === 'number' && Number.isFinite(n) ? usd(n) : NA);
 const when = (t: number | null): string => (t === null ? NA : utc(t));
-/** " A moon since <time>." when the start is known, else nothing: an unknown start is left unsaid, never guessed. */
-const moonSince = (t: number | null): string => (t === null ? '' : ` A moon since ${utc(t)}.`);
+const DAY = 86400;
 
 /** Why a coin is in its tier, in words, from the facts and the rule values only. */
 export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: number): Explanation {
-  void now;
   const B = usd(rules.moonLiquidityUsd.value);
+  const V = usd(rules.moonVolumeUsd.value);
   const D = usd(rules.moonDemoteLiquidityUsd.value);
   const G = span(rules.moonDemoteMinGapSec.value);
   const A = usd(rules.activeVolumeUsd.value);
   const F = rules.fadeAfterDays.value;
-  const liq = f.liquidityUsd;
   switch (f.tier) {
     case 'moon': {
-      if (liq !== null && liq >= rules.moonLiquidityUsd.value) {
-        return {
-          text: `Moon: liquidity ${usd(liq)}, at or above the ${B} bar${f.tierSince === null ? '' : ` since ${utc(f.tierSince)}`}.`,
-          pending: null,
-          ruleIds: ['moonLiquidityUsd'],
-        };
-      }
-      if (liq === null) {
-        return {
-          text: `Moon: liquidity ${NA}.${moonSince(f.tierSince)}`,
-          pending: null,
-          ruleIds: ['moonLiquidityUsd', 'moonDemoteLiquidityUsd'],
-        };
-      }
-      const underDemote = liq < rules.moonDemoteLiquidityUsd.value;
-      const text = underDemote
-        ? `Moon: liquidity ${usd(liq)} is under the ${B} entry bar and under ${D}, but it has not been demoted yet.${moonSince(f.tierSince)}`
-        : `Moon: liquidity ${usd(liq)} is under the ${B} entry bar but not under ${D}, so it keeps the title.${moonSince(f.tierSince)}`;
-      if (underDemote && f.lowSince !== null) {
+      // An unknown start is left unsaid, never guessed.
+      const head = f.tierSince === null ? 'Moon' : `Moon since ${utc(f.tierSince)}`;
+      const text = `${head}: it had at least ${B} of liquidity and ${V} of 24 hour volume. Now: liquidity ${money(f.liquidityUsd)}, 24 hour volume ${money(f.volume24hUsd)}.`;
+      const ruleIds: RuleId[] = ['moonLiquidityUsd', 'moonVolumeUsd'];
+      const liq = f.liquidityUsd;
+      if (liq !== null && liq < rules.moonDemoteLiquidityUsd.value && f.lowSince !== null) {
         return {
           text,
           pending: `Liquidity has been under ${D} since ${utc(f.lowSince)}; it will be demoted if a fresh sweep reading at least ${G} after that is still under.`,
-          ruleIds: ['moonLiquidityUsd', 'moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'],
+          ruleIds: [...ruleIds, 'moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'],
         };
       }
-      return { text, pending: null, ruleIds: ['moonLiquidityUsd', 'moonDemoteLiquidityUsd'] };
+      if (f.lastActiveAt !== null && now - f.lastActiveAt > DAY) {
+        return {
+          text,
+          pending: `No trading since ${utc(f.lastActiveAt)}; it loses the title after ${rules.moonSilentDays.value} days without trading.`,
+          ruleIds: [...ruleIds, 'moonSilentDays'],
+        };
+      }
+      return { text, pending: null, ruleIds };
     }
     case 'asteroid':
       return {
@@ -119,13 +111,40 @@ export function explainEvent(
       const launched = origin === null ? 'Launched' : `Launched on ${origin}`;
       return { text: l === null ? `${launched}; liquidity ${NA}.` : `${launched} with ${usd(l)} of liquidity.`, pending: null, ruleIds: [] };
     }
-    case 'promoted':
+    case 'promoted': {
+      const bar = usd(num('threshold') ?? rules.moonLiquidityUsd.value);
+      const volume = num('volume24hUsd');
+      // An event written before the volume bar holds liquidity only, and is explained by liquidity only.
+      if (volume === null) {
+        return { text: `Became a moon: liquidity ${money(num('liquidityUsd'))}, at or above the ${bar} bar.`, pending: null, ruleIds: ['moonLiquidityUsd'] };
+      }
       return {
-        text: `Became a moon: liquidity ${money(num('liquidityUsd'))}, at or above the ${usd(num('threshold') ?? rules.moonLiquidityUsd.value)} bar.`,
+        text: `Became a moon: liquidity ${money(num('liquidityUsd'))} and 24 hour volume ${usd(volume)}, at or above ${bar} and ${usd(num('volumeThreshold') ?? rules.moonVolumeUsd.value)}.`,
         pending: null,
-        ruleIds: ['moonLiquidityUsd'],
+        ruleIds: ['moonLiquidityUsd', 'moonVolumeUsd'],
       };
+    }
     case 'demoted':
+      if (e.ruleId === 'moonSilentDays') {
+        return { text: `Demoted: no trading for ${count('threshold') ?? rules.moonSilentDays.value} days.`, pending: null, ruleIds: ['moonSilentDays'] };
+      }
+      if (e.ruleId === 'moonVolumeUsd' || e.ruleId === 'moonLiquidityUsd') {
+        // The one-time pass when the rule changed: say which half failed, from the event's own values.
+        const B = num('threshold') ?? rules.moonLiquidityUsd.value;
+        const V = num('volumeThreshold') ?? rules.moonVolumeUsd.value;
+        const liq = num('liquidityUsd');
+        const vol = num('volume24hUsd');
+        const ruleIds: RuleId[] = ['moonLiquidityUsd', 'moonVolumeUsd'];
+        // Name only the half that failed; with nothing known to have failed, name no figure.
+        const failed: string[] = [];
+        if (liq !== null && liq < B) failed.push(`liquidity ${usd(liq)} is under ${usd(B)}`);
+        if (vol !== null && vol < V) failed.push(`24 hour volume ${usd(vol)} is under ${usd(V)}`);
+        return {
+          text: failed.length === 0 ? 'Demoted when the rule changed.' : `Demoted when the rule changed: ${failed.join(' and ')}.`,
+          pending: null,
+          ruleIds,
+        };
+      }
       return {
         text: `Demoted: liquidity ${money(num('liquidityUsd'))}, still under ${usd(num('threshold') ?? rules.moonDemoteLiquidityUsd.value)} on ${count('checks') ?? rules.moonDemoteChecks.value} sweep readings at least ${span(rules.moonDemoteMinGapSec.value)} apart.`,
         pending: null,
