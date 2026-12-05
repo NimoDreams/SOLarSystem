@@ -1,5 +1,5 @@
 // The wider collection: the traded pools of every stock token the main listing does not cover, the pair either way round.
-import { RULES, isBaseCurrency } from '@solarsystem/shared';
+import { RULES, isNeverMemecoin } from '@solarsystem/shared';
 import { AbortedError } from './aborted.js';
 import { AccessEndedError, type CgClient } from './cg.js';
 import type { Db } from './db.js';
@@ -87,7 +87,7 @@ const volumeOf = (item: unknown): number | null =>
  * One page of a stock token's pools, as rows with the memecoin as base and the stock as quote, whichever way round
  * the pool lists them. The memecoin's name, symbol and price are its own; the 24h change is kept only when the
  * memecoin is the pool's base (the pool's change is the base token's). A pool the stock is not in, one whose other
- * side is not a Solana address, and one paired with a currency are skipped. Never throws.
+ * side is not a Solana address, and one paired with a currency or an excluded token are skipped. Never throws.
  * `rawCount` is the length of `data` (null when there is none); `lastVolume` the 24h volume of its last item.
  */
 export function parseTokenPools(
@@ -122,7 +122,7 @@ export function parseTokenPools(
         const memeIsBase = quote === stockMint;
         if (!memeIsBase && base !== stockMint) continue;
         const memeMint = memeIsBase ? base : quote;
-        if (memeMint === stockMint || !SOLANA_MINT.test(memeMint) || isBaseCurrency(memeMint)) continue;
+        if (memeMint === stockMint || !SOLANA_MINT.test(memeMint) || isNeverMemecoin(memeMint)) continue;
         seen.add(address);
         const meme = tokens.get(memeMint);
         rows.push({
@@ -177,13 +177,16 @@ export function wideTiers(db: Db): { hot: string[]; cold: string[] } {
     (
       db
         .prepare(
-          `SELECT DISTINCT p.quote_mint AS mint FROM pools p
+          `SELECT DISTINCT p.quote_mint AS mint, p.base_mint AS base FROM pools p
            LEFT JOIN company_tokens ct ON ct.mint = p.quote_mint
            LEFT JOIN memecoins m ON m.mint = p.base_mint AND m.company_id = COALESCE(ct.company_id, ? || p.quote_mint) AND m.tier = 'moon'
            WHERE p.source = 'wide' AND (p.volume_24h_usd >= ? OR m.mint IS NOT NULL)`,
         )
-        .all(UNLISTED, RULES.activeVolumeUsd.value) as Array<{ mint: string }>
-    ).map((r) => r.mint),
+        .all(UNLISTED, RULES.activeVolumeUsd.value) as Array<{ mint: string; base: string }>
+    )
+      // a row an earlier release stored for a token that can never be a memecoin makes nothing hot
+      .filter((r) => !isNeverMemecoin(r.base))
+      .map((r) => r.mint),
   );
   const targets = wideTargets(db);
   return { hot: targets.filter((m) => traded.has(m)), cold: targets.filter((m) => !traded.has(m)) };
@@ -198,6 +201,7 @@ function fromStart(tier: string[], start: string | undefined): string[] {
 
 interface DuePool {
   address: string;
+  base_mint: string;
   quote_mint: string;
   symbol: string | null;
 }
@@ -250,7 +254,7 @@ export async function wideActive(
      RETURNING prev_complete_start`,
   );
   const moonPools = db.prepare(
-    `SELECT p.address, p.quote_mint, COALESCE(ct.symbol, c.symbol, '') AS symbol FROM pools p
+    `SELECT p.address, p.base_mint, p.quote_mint, COALESCE(ct.symbol, c.symbol, '') AS symbol FROM pools p
      LEFT JOIN company_tokens ct ON ct.mint = p.quote_mint
      LEFT JOIN companies c ON c.id = ct.company_id
      JOIN memecoins m ON m.mint = p.base_mint AND m.company_id = COALESCE(ct.company_id, ? || p.quote_mint)
@@ -345,7 +349,7 @@ export async function wideActive(
 
     // Moons are never left to the listing alone: read directly every wide pool of a moon the listing did not show.
     const due = (moonPools.all(UNLISTED) as DuePool[]).filter(
-      (p) => !seen.has(p.address) && SOLANA_MINT.test(p.address) && SOLANA_MINT.test(p.quote_mint),
+      (p) => !seen.has(p.address) && SOLANA_MINT.test(p.address) && SOLANA_MINT.test(p.quote_mint) && !isNeverMemecoin(p.base_mint),
     );
     const calls = Math.min(MOON_REFRESH_MAX_CALLS, WIDE_MAX_CALLS_PER_PASS - pages);
     leftOver = Math.max(0, due.length - calls * POOLS_PER_CALL);

@@ -129,10 +129,11 @@ export const LIMITS: readonly Limit[] = [
   {
     id: 'not-memecoins',
     shownIn: 'tables',
-    // Listed assets and currencies are left out from recorder-v6 on, which ships with the volume bar.
+    // Listed assets, currencies and the owner's excluded tokens are left out from recorder-v6 on, which ships with the volume bar.
     requires: 'moonVolumeUsd',
     text: () =>
-      'A token that is itself a listed tokenized asset, or one of the currencies stocks are quoted in, is not counted as a memecoin, even when it is pooled against a company\'s token.',
+      'A token that is itself a listed tokenized asset, or one of the currencies stocks are quoted in, is not counted as a memecoin, even when it is pooled against a company\'s token. ' +
+      "A short fixed list of other tokenized assets that CoinGecko's stock list does not carry is left out too, currently one.",
   },
   {
     id: 'wide-collection',

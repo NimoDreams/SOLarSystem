@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BASE_CURRENCIES, RULES } from '@solarsystem/shared';
+import { BASE_CURRENCIES, EXCLUDED_TOKENS, RULES } from '@solarsystem/shared';
 import { AbortedError } from '../src/aborted.js';
 import { AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
@@ -126,6 +126,21 @@ describe('parseTokenPools', () => {
     );
     expect(rawCount).toBe(5);
     expect(rows.map((r) => r.address)).toEqual([poolAddr('h')]);
+  });
+
+  it('skips a token the owner excluded, listed either way round', () => {
+    const ANT = EXCLUDED_TOKENS.find((t) => t.symbol === 'ANT')!.mint;
+    const { rows, rawCount } = parseTokenPools(
+      body([
+        { address: poolAddr('xa'), base: ANT, quote: S },
+        { address: poolAddr('xb'), base: S, quote: ANT },
+        { address: poolAddr('xc'), base: meme('xc'), quote: S },
+      ]),
+      S,
+      'TTWO',
+    );
+    expect(rawCount).toBe(3);
+    expect(rows.map((r) => r.address)).toEqual([poolAddr('xc')]);
   });
 
   it('never throws on a malformed body or item', () => {
@@ -573,6 +588,18 @@ describe('wideActive: a token that never ends cannot hold the others back', () =
     expect(vol(db, poolAddr(`r${letters(1)}`))).toBe(0);
     expect(vol(db, poolAddr(`r${letters(total - 1)}`))).toBe(6000); // left for a later pass
     expect(logs[0]).toMatch(/10 moon pools left for the next pass/);
+  });
+
+  it('a stored moon of a token the owner excluded neither makes its stock hot nor is refreshed directly', async () => {
+    const ANT = EXCLUDED_TOKENS.find((t) => t.symbol === 'ANT')!.mint;
+    const db = openDb(':memory:');
+    seedStocks(db, [1]);
+    db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, volume_24h_usd, source) values (?, ?, ?, 1, 1, 9000, 'wide')").run(poolAddr('ant'), ANT, stock(1));
+    db.prepare("insert into memecoins (mint, company_id, tier, tier_since) values (?, 'c1', 'moon', 1)").run(ANT);
+    expect(wideTiers(db)).toEqual({ hot: [], cold: [stock(1)] });
+    const f = fakeCg(() => []);
+    await run(f.cg, db, T);
+    expect(f.multi).toHaveLength(0);
   });
 
   it('a failed direct refresh does not undo the token reads; the pass rethrows its first error at the end', async () => {

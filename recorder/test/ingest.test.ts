@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BASE_CURRENCIES, RULES } from '@solarsystem/shared';
+import { BASE_CURRENCIES, EXCLUDED_TOKENS, RULES } from '@solarsystem/shared';
 import { openDb, type Db } from '../src/db.js';
 import { canBeMemecoin, finishSweep, ingestPools, relinkUnlisted } from '../src/ingest.js';
 import { relinkPending } from '../src/relink.js';
@@ -1045,6 +1045,20 @@ describe('what cannot be a memecoin', () => {
     expect(canBeMemecoin(db, USDC)).toBe(false);
     expect(canBeMemecoin(db, 'STOCK1')).toBe(false);
     expect(canBeMemecoin(db, 'M1')).toBe(true);
+  });
+
+  it('a token the owner excluded is never a memecoin: its pool is not stored, its neighbours are', () => {
+    const ANT = EXCLUDED_TOKENS.find((t) => t.symbol === 'ANT')!.mint;
+    const db = openDb(':memory:');
+    expect(canBeMemecoin(db, ANT)).toBe(false);
+    const r = ingestPools(
+      db,
+      [pool({ address: 'PA', baseMint: 'M1' }), pool({ address: 'PX', baseMint: ANT, liquidityUsd: 900000, volume24hUsd: 90000 })],
+      { now: T, sweep: 'active', sweepStartedAt: T },
+    );
+    expect(r.newMemecoins).toBe(1);
+    expect((db.prepare('select address from pools order by address').all() as Array<{ address: string }>).map((p) => p.address)).toEqual(['PA']);
+    expect(memecoin(db, ANT)).toBeUndefined();
   });
 
   it('a pool whose base token is a listed stock token is not stored and makes no memecoin', () => {

@@ -153,6 +153,7 @@ describe('GLOSSARY and LIMITS', () => {
     const text = l.text(rules);
     expect(text).toMatch(/listed tokenized asset/);
     expect(text).toMatch(/currencies/);
+    expect(text).toMatch(/short fixed list of other tokenized assets that CoinGecko's stock list does not carry is left out too, currently one/);
     expect(text).not.toMatch(/\d/);
   });
   it('says in the tables, in words, that the dust of stocks the main listing does not cover is incomplete', () => {
