@@ -76,6 +76,9 @@ export const ALL_RULES: ReadonlySet<RuleId> = new Set(Object.keys(RULE_VALUES) a
  */
 export function buildRules(values: Partial<Record<RuleId, number>> = {}, inForce: ReadonlySet<RuleId> = ALL_RULES): Record<RuleId, Rule> {
   const volume = inForce.has('moonVolumeUsd');
+  const silence = inForce.has('moonSilentDays');
+  // the wider pass ships with the volume bar (recorder-v6); its readings count toward a demotion too
+  const lowSeenBy = volume ? 'a sweep or a wider pass' : 'a full or active sweep';
   const V = { ...RULE_VALUES };
   for (const id of Object.keys(RULE_VALUES) as RuleId[]) {
     const v = values?.[id];
@@ -111,7 +114,7 @@ export function buildRules(values: Partial<Record<RuleId, number>> = {}, inForce
       id: 'moonDemoteLiquidityUsd',
       value: V.moonDemoteLiquidityUsd,
       unit: 'usd',
-      statement: `A moon is demoted when its liquidity has been seen under ${usd(V.moonDemoteLiquidityUsd)} by a full or active sweep and a fresh reading at least ${span(V.moonDemoteMinGapSec)} after it first dropped still shows it under ${usd(V.moonDemoteLiquidityUsd)}.`,
+      statement: `A moon is demoted when its liquidity has been seen under ${usd(V.moonDemoteLiquidityUsd)} by ${lowSeenBy} and a fresh reading at least ${span(V.moonDemoteMinGapSec)} after it first dropped still shows it under ${usd(V.moonDemoteLiquidityUsd)}.`,
       reason:
         'Moons are meant to be the main memecoins of a company, so the title is hard to lose: the demotion bar is well below the promotion bar, and a token hovering near either line does not flip between moon and asteroid.',
     },
@@ -119,14 +122,16 @@ export function buildRules(values: Partial<Record<RuleId, number>> = {}, inForce
       id: 'moonDemoteChecks',
       value: V.moonDemoteChecks,
       unit: 'checks',
-      statement: `A moon is demoted after ${V.moonDemoteChecks} readings under ${usd(V.moonDemoteLiquidityUsd)}: the sweep reading (a full or active sweep) where its liquidity first dropped under it, and a fresh reading at least ${span(V.moonDemoteMinGapSec)} later that still shows it under.`,
+      statement: `A moon is demoted after ${V.moonDemoteChecks} readings under ${usd(V.moonDemoteLiquidityUsd)}: the reading (by ${lowSeenBy}) where its liquidity first dropped under it, and a fresh reading at least ${span(V.moonDemoteMinGapSec)} later that still shows it under.`,
       reason: 'Waiting for more than one low reading stops a single bad reading from making a moon flicker in and out.',
     },
     moonDemoteMinGapSec: {
       id: 'moonDemoteMinGapSec',
       value: V.moonDemoteMinGapSec,
       unit: 'seconds',
-      statement: `A moon is only demoted by a fresh reading at least ${span(V.moonDemoteMinGapSec)} after its liquidity first dropped under ${usd(V.moonDemoteLiquidityUsd)}, as seen by a full or active sweep. If it recovers in between, the clock starts again at the next drop.`,
+      statement:
+        `A moon is demoted for low liquidity only by a fresh reading at least ${span(V.moonDemoteMinGapSec)} after its liquidity first dropped under ${usd(V.moonDemoteLiquidityUsd)}, as seen by ${lowSeenBy}. If it recovers in between, the clock starts again at the next drop.` +
+        (silence ? ' A moon can also lose the title for not trading.' : ''),
       reason: `A brief dip in liquidity should not demote a moon: a moon loses the title for low liquidity only after staying low for ${span(V.moonDemoteMinGapSec)}.`,
     },
     activeVolumeUsd: {

@@ -1,15 +1,18 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BASE_CURRENCIES, RULES } from '@solarsystem/shared';
+import { BASE_CURRENCIES, EXCLUDED_TOKENS, RULES } from '@solarsystem/shared';
 import { AbortedError } from '../src/aborted.js';
 import { AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
-import { getMeta } from '../src/meta.js';
+import { getMeta, getMetaText, setMetaText } from '../src/meta.js';
 import { POOLS_PER_CALL } from '../src/onchain.js';
 import { SOLANA_MINT } from '../src/rwa.js';
 import {
+  COLD_NEXT_KEY,
+  HOT_NEXT_KEY,
   MAIN_LISTING_MIN_POOLS,
   MOON_REFRESH_MAX_CALLS,
   WIDE_MAX_CALLS_PER_PASS,
@@ -17,6 +20,7 @@ import {
   parseTokenPools,
   wideActive,
   wideTargets,
+  wideTiers,
 } from '../src/wide.js';
 
 const T = Date.parse('2026-12-05T10:00:00Z') / 1000;
@@ -124,6 +128,21 @@ describe('parseTokenPools', () => {
     expect(rows.map((r) => r.address)).toEqual([poolAddr('h')]);
   });
 
+  it('skips a token the owner excluded, listed either way round', () => {
+    const ANT = EXCLUDED_TOKENS.find((t) => t.symbol === 'ANT')!.mint;
+    const { rows, rawCount } = parseTokenPools(
+      body([
+        { address: poolAddr('xa'), base: ANT, quote: S },
+        { address: poolAddr('xb'), base: S, quote: ANT },
+        { address: poolAddr('xc'), base: meme('xc'), quote: S },
+      ]),
+      S,
+      'TTWO',
+    );
+    expect(rawCount).toBe(3);
+    expect(rows.map((r) => r.address)).toEqual([poolAddr('xc')]);
+  });
+
   it('never throws on a malformed body or item', () => {
     expect(parseTokenPools(null, S, 'X')).toEqual({ rows: [], rawCount: null, lastVolume: null });
     expect(parseTokenPools({ data: 'x' }, S, 'X')).toEqual({ rows: [], rawCount: null, lastVolume: null });
@@ -187,6 +206,21 @@ describe('wideTargets', () => {
     for (let i = 0; i < MAIN_LISTING_MIN_POOLS; i++) pool.run(poolAddr(`w3${letters(i)}`), meme(`w3${letters(i)}`), stock(3), 'wide');
     expect(MAIN_LISTING_MIN_POOLS).toBe(10);
     expect(wideTargets(db)).toEqual([stock(1), stock(3), stock(7)].sort());
+  });
+
+  it('a token with a wider pool stays a target whatever its count of main pools, and that pool is not zeroed', async () => {
+    const db = openDb(':memory:');
+    seedStocks(db, [1, 2, 3]);
+    const pool = db.prepare('insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, volume_24h_usd, source) values (?, ?, ?, 1, 1, ?, ?)');
+    // the main listing returns stocks 1 and 2 as the quote of MAIN_LISTING_MIN_POOLS pools; only stock 1 has a wider pool
+    for (const n of [1, 2]) for (let i = 0; i < MAIN_LISTING_MIN_POOLS; i++) pool.run(poolAddr(`m${n}${letters(i)}`), meme(`m${n}${letters(i)}`), stock(n), 100, null);
+    const W = poolAddr('wone');
+    pool.run(W, meme('wone'), stock(1), 500, 'wide');
+    expect(wideTargets(db)).toEqual([stock(1), stock(3)].sort());
+    const f = fakeCg((m) => (m === stock(1) ? [{ address: W, base: meme('wone'), quote: m, volume: 500 }] : []));
+    for (const at of [T, T + PASS, T + 2 * PASS]) await run(f.cg, db, at);
+    expect(new Set(f.calls.map((c) => c.mint))).toEqual(new Set([stock(1), stock(3)]));
+    expect(vol(db, W)).toBe(500);
   });
 });
 
@@ -272,7 +306,7 @@ describe('wideActive', () => {
     expect(f.calls.filter((c) => c.mint === stock(2))).toHaveLength(WIDE_MAX_PAGES_PER_TOKEN);
     expect(r).toEqual({ tokens: 2, ended: 1, pages: 2 + WIDE_MAX_PAGES_PER_TOKEN, refreshCalls: 0, complete: false });
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatch(/^wideActive: 1 of 2 tokens read to their end, 12 pages, \d+ pools, 0 refresh calls, incomplete: .*S2/);
+    expect(logs[0]).toMatch(/^wideActive: hot 0\/0, cold 2\/2, 1 of 2 tokens read to their end, 12 pages, \d+ pools, 0 refresh calls, incomplete: .*S2/);
     // only the token read to its end records it
     expect(ends(db, stock(1))).toEqual({ l: T, p: null });
     expect(ends(db, stock(2))).toBeUndefined();
@@ -314,11 +348,11 @@ describe('wideActive', () => {
     const r = await run(f.cg, db, T, { log: (l) => logs.push(l) });
     expect(f.calls).toHaveLength(106);
     expect(r).toEqual({ tokens: 106, ended: 106, pages: 106, refreshCalls: 0, complete: true });
-    expect(logs).toEqual(['wideActive: 106 of 106 tokens read to their end, 106 pages, 424 pools, 0 refresh calls, complete']);
+    expect(logs).toEqual(['wideActive: hot 0/0, cold 106/106, 106 of 106 tokens read to their end, 106 pages, 424 pools, 0 refresh calls, complete']);
   });
 
   it(`never makes more than ${WIDE_MAX_CALLS_PER_PASS} calls in a pass, keeping room for the moon refresh, and says so`, async () => {
-    expect(WIDE_MAX_CALLS_PER_PASS).toBe(200);
+    expect(WIDE_MAX_CALLS_PER_PASS).toBe(150);
     const db = openDb(':memory:');
     const n = Math.ceil(WIDE_MAX_CALLS_PER_PASS / WIDE_MAX_PAGES_PER_TOKEN) + 5;
     seedStocks(db, Array.from({ length: n }, (_, i) => i + 1));
@@ -349,13 +383,14 @@ describe('wideActive', () => {
     const f = fakeCg((m) => (m === stock(2) ? new Error('first') : full(m, m.slice(2, 8), 3)));
     await expect(run(f.cg, db, T, { log: (l) => logs.push(l) })).rejects.toThrow('first');
     expect(f.calls.map((c) => c.mint)).toEqual([1, 2, 3, 4, 5].map(stock));
-    expect(logs[0]).toMatch(/^wideActive: 4 of 5 tokens read to their end.*incomplete/);
+    expect(logs[0]).toMatch(/^wideActive: hot 0\/0, cold 5\/5, 4 of 5 tokens read to their end.*incomplete/);
     expect(ends(db, stock(2))).toBeUndefined();
     expect(getMeta(db, 'job:wideActive:incomplete')).toBe(1);
 
-    const g = fakeCg((m) => (m === stock(2) ? new Error('first') : m === stock(3) ? new Error('second') : full(m, m.slice(2, 8), 3)));
+    // stocks 1, 3, 4 and 5 now hold traded wider pools: they are hot and read before stock 2
+    const g = fakeCg((m) => (m === stock(3) ? new Error('first') : m === stock(4) ? new Error('second') : full(m, m.slice(2, 8), 3)));
     await expect(run(g.cg, db, T + 1)).rejects.toThrow('first');
-    expect(g.calls.map((c) => c.mint)).toEqual([1, 2, 3].map(stock));
+    expect(g.calls.map((c) => c.mint)).toEqual([1, 3, 4].map(stock));
     expect(getMeta(db, 'job:wideActive:incomplete')).toBe(2);
   });
 
@@ -555,6 +590,18 @@ describe('wideActive: a token that never ends cannot hold the others back', () =
     expect(logs[0]).toMatch(/10 moon pools left for the next pass/);
   });
 
+  it('a stored moon of a token the owner excluded neither makes its stock hot nor is refreshed directly', async () => {
+    const ANT = EXCLUDED_TOKENS.find((t) => t.symbol === 'ANT')!.mint;
+    const db = openDb(':memory:');
+    seedStocks(db, [1]);
+    db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, volume_24h_usd, source) values (?, ?, ?, 1, 1, 9000, 'wide')").run(poolAddr('ant'), ANT, stock(1));
+    db.prepare("insert into memecoins (mint, company_id, tier, tier_since) values (?, 'c1', 'moon', 1)").run(ANT);
+    expect(wideTiers(db)).toEqual({ hot: [], cold: [stock(1)] });
+    const f = fakeCg(() => []);
+    await run(f.cg, db, T);
+    expect(f.multi).toHaveLength(0);
+  });
+
   it('a failed direct refresh does not undo the token reads; the pass rethrows its first error at the end', async () => {
     const db = openDb(':memory:');
     seedStocks(db, [1]);
@@ -565,5 +612,142 @@ describe('wideActive: a token that never ends cannot hold the others back', () =
     expect(vol(db, poolAddr('new'))).toBe(6000);
     expect(vol(db, poolAddr('mx'))).toBe(6000);
     expect(ends(db, stock(1))).toEqual({ l: T, p: null });
+  });
+});
+
+describe('wideActive: tokens known to trade are read every pass, the others in turn', () => {
+  const range = (a: number, b: number): number[] => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  const hotPool = (m: string): string => poolAddr(`h${m.slice(2, 8)}`);
+  /** A stored wider pool at the active bar: it makes its stock token hot. */
+  function markHot(db: Db, m: string): void {
+    db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, volume_24h_usd, source) values (?, ?, ?, 1, ?, ?, 'wide')").run(
+      hotPool(m),
+      meme(`h${m.slice(2, 8)}`),
+      m,
+      T - 60,
+      Math.max(BAR, 100),
+    );
+  }
+  /** One page per token: a hot token lists its traded pool again, a cold one nothing. */
+  const onePage = (hot: Set<string>) => (m: string): Spec[] => (hot.has(m) ? [{ address: hotPool(m), base: meme(`h${m.slice(2, 8)}`), quote: m, volume: 100 }] : []);
+  const callsOf = (f: FakeCg, from: { calls: number; multi: number }): number => f.calls.length - from.calls + f.multi.length - from.multi;
+
+  it('a token is hot when a wider pool of it trades at the active bar or its memecoin is a moon; cold otherwise', () => {
+    const db = openDb(':memory:');
+    seedStocks(db, [1, 2, 3, 4]);
+    markHot(db, stock(1));
+    const ins = db.prepare("insert into pools (address, base_mint, quote_mint, first_seen_at, updated_at, volume_24h_usd, source) values (?, ?, ?, 1, 1, ?, ?)");
+    ins.run(poolAddr('moonish'), meme('moonish'), stock(2), 0, 'wide');
+    db.prepare("insert into memecoins (mint, company_id, tier, tier_since) values (?, 'c2', 'moon', 1)").run(meme('moonish'));
+    ins.run(poolAddr('quiet'), meme('quiet'), stock(3), 0, 'wide'); // a wider pool that does not trade
+    ins.run(poolAddr('mainx'), meme('mainx'), stock(4), 100, null); // a traded pool from the main listing
+    expect(wideTiers(db)).toEqual({ hot: [stock(1), stock(2)], cold: [stock(3), stock(4)] });
+  });
+
+  it('with 80 hot and 150 cold one-page tokens every pass reads all hot ones first, and every cold one is read within 3 passes', async () => {
+    expect(WIDE_MAX_CALLS_PER_PASS).toBe(150);
+    const db = openDb(':memory:');
+    const all = range(1, 230);
+    const hot = new Set(all.filter((n) => n <= 160 && n % 2 === 0).map(stock));
+    expect(hot.size).toBe(80);
+    seedStocks(db, all);
+    for (const m of hot) markHot(db, m);
+    const f = fakeCg(onePage(hot));
+    const coldRead = new Set<string>();
+    for (let i = 0; i < 3; i++) {
+      const from = { calls: f.calls.length, multi: f.multi.length };
+      const logs: string[] = [];
+      await run(f.cg, db, T + i * PASS, { log: (l) => logs.push(l) });
+      expect(callsOf(f, from)).toBeLessThanOrEqual(WIDE_MAX_CALLS_PER_PASS);
+      const read = f.calls.slice(from.calls).map((c) => c.mint);
+      expect(new Set(read.slice(0, 80))).toEqual(hot);
+      for (const m of read.slice(80)) {
+        expect(hot.has(m)).toBe(false);
+        coldRead.add(m);
+      }
+      expect(logs[0]).toMatch(/^wideActive: hot 80\/80, cold 67\/150, 147 of 230 tokens read to their end, 147 pages, /);
+      expect(getMetaText(db, HOT_NEXT_KEY)).toBeUndefined(); // read through
+      expect(getMetaText(db, COLD_NEXT_KEY)).toBeDefined(); // cut short
+    }
+    expect(coldRead.size).toBe(150);
+  });
+
+  it('with more hot pages than the stop allows, the hot tier rotates too: every hot token is read within 2 passes', async () => {
+    const db = openDb(':memory:');
+    seedStocks(db, range(1, 25));
+    const hotList = range(1, 20).map(stock);
+    for (const m of hotList) markHot(db, m);
+    // every hot token trades past the page cap: 10 pages each, 200 in all
+    const f = fakeCg((m, page) => (hotList.includes(m) ? full(m, `${m.slice(2, 8)}${letters(page)}`, 20) : []));
+    const read = new Set<string>();
+    for (let i = 0; i < 2; i++) {
+      const from = { calls: f.calls.length, multi: f.multi.length };
+      await run(f.cg, db, T + i * PASS);
+      expect(callsOf(f, from)).toBeLessThanOrEqual(WIDE_MAX_CALLS_PER_PASS);
+      for (const c of f.calls.slice(from.calls)) read.add(c.mint);
+      // 147 pages: 14 tokens to the cap and the 15th cut short, where the next pass starts
+      if (i === 0) expect(getMetaText(db, HOT_NEXT_KEY)).toBe(hotList[14]);
+    }
+    expect(read).toEqual(new Set(hotList));
+  });
+
+  it('a pass with no hot token still reads cold ones; a token that turns hot is read in the next pass', async () => {
+    const db = openDb(':memory:');
+    const all = range(1, 200);
+    seedStocks(db, all);
+    const cold = all.map(stock);
+    const hot = new Set<string>();
+    const f = fakeCg(onePage(hot));
+    const logs: string[] = [];
+    await run(f.cg, db, T, { log: (l) => logs.push(l) });
+    expect(logs[0]).toMatch(/^wideActive: hot 0\/0, cold 147\/200, /);
+    expect(f.calls.map((c) => c.mint)).toEqual(cold.slice(0, 147));
+    expect(getMetaText(db, COLD_NEXT_KEY)).toBe(cold[147]);
+    // cold[120] would wait for the cold tier's turn (this pass reads cold[147..199] and cold[0..92]); found trading, it is hot now
+    const turned = cold[120]!;
+    hot.add(turned);
+    markHot(db, turned);
+    const from = f.calls.length;
+    await run(f.cg, db, T + PASS, { log: (l) => logs.push(l) });
+    const read = f.calls.slice(from).map((c) => c.mint);
+    expect(read[0]).toBe(turned);
+    expect(read.slice(1)).toEqual([...cold.slice(147), ...cold.slice(0, 93)]);
+    expect(logs[1]).toMatch(/^wideActive: hot 1\/1, cold 146\/199, /);
+  });
+
+  it('the start keys survive a restart; a stored start no longer in its tier starts at the next token in order', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wide-'));
+    try {
+      const path = join(dir, 'r.db');
+      const all = range(1, 200);
+      const cold = all.map(stock);
+      let db = openDb(path);
+      seedStocks(db, all);
+      const f = fakeCg(() => []);
+      await run(f.cg, db, T);
+      expect(getMetaText(db, COLD_NEXT_KEY)).toBe(cold[147]);
+      db.close();
+      db = openDb(path);
+      db.prepare('update stock_tokens set liquidity_usd = 0 where mint = ?').run(cold[147]); // no longer a target
+      const from = f.calls.length;
+      await run(f.cg, db, T + PASS);
+      expect(f.calls[from]!.mint).toBe(cold[148]);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('two failures in a row leave the start keys unchanged', async () => {
+    const db = openDb(':memory:');
+    seedStocks(db, range(1, 10));
+    markHot(db, stock(2));
+    setMetaText(db, HOT_NEXT_KEY, stock(2));
+    setMetaText(db, COLD_NEXT_KEY, stock(5));
+    const f = fakeCg(() => new Error('down'));
+    await expect(run(f.cg, db, T)).rejects.toThrow('down');
+    expect(f.calls).toHaveLength(2);
+    expect(getMetaText(db, HOT_NEXT_KEY)).toBe(stock(2));
+    expect(getMetaText(db, COLD_NEXT_KEY)).toBe(stock(5));
   });
 });

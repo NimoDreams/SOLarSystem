@@ -82,7 +82,8 @@ export const SOURCES: readonly Source[] = [
     job: 'wideActive',
     endpoint: '/onchain/networks/solana/tokens/{mint}/pools',
     supplies:
-      `The traded pools of the stock tokens the main listing does not return, paired either way round, read volume-first until the pools stop trading: their liquidity, volume over ${ROLLING_WINDOW}, price and creation time.`,
+      `The traded pools of the stock tokens the main listing covers thinly or not at all, paired either way round, read volume-first until the pools stop trading: their liquidity, volume over ${ROLLING_WINDOW}, price and creation time. ` +
+      'Stock tokens known to carry traded pools are read on every pass, the others in turn, so a token with nothing traded yet can wait several passes.',
     every: ['wideActiveSec'],
     // The wider collection ships together with the volume bar, in recorder-v6.
     requires: 'moonVolumeUsd',

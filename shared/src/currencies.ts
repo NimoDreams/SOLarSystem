@@ -18,3 +18,24 @@ const MINTS: ReadonlySet<string> = new Set(BASE_CURRENCIES.map((c) => c.mint));
 export function isBaseCurrency(mint: string): boolean {
   return MINTS.has(mint);
 }
+
+/**
+ * Tokens the owner excluded by hand: tokenized assets that CoinGecko's stock list does not carry, so the listed-asset
+ * rule cannot see them. Never a memecoin, whichever side of a pool they sit on. Matched by mint address only.
+ * Kept short on purpose: an owner-kept list of other established tokens is deferred.
+ */
+export const EXCLUDED_TOKENS: ReadonlyArray<{ mint: string; symbol: string; name: string; reason: string }> = Object.freeze([
+  {
+    mint: 'ANTBTZQ1EUuTxUs3tfeampxdqTWPHmwyJmcWj4xoAyNe',
+    symbol: 'ANT',
+    name: 'Anthropic - Backpack Securities',
+    reason: 'A tokenized asset that the stock list does not carry; excluded by the owner on 5 Dec 2026.',
+  },
+]);
+
+const NEVER: ReadonlySet<string> = new Set([...MINTS, ...EXCLUDED_TOKENS.map((t) => t.mint)]);
+
+/** Whether a mint can never be a memecoin by the fixed lists: a currency stocks are quoted in, or an excluded token. */
+export function isNeverMemecoin(mint: string): boolean {
+  return NEVER.has(mint);
+}

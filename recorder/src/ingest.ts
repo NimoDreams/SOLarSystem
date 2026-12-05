@@ -1,4 +1,4 @@
-import { RULES, decideTier, isBaseCurrency, type Tier } from '@solarsystem/shared';
+import { RULES, decideTier, isNeverMemecoin, type Tier } from '@solarsystem/shared';
 import type { Db } from './db.js';
 import type { PoolRow } from './megafilter.js';
 import { relinkPending } from './relink.js';
@@ -119,11 +119,12 @@ function stmts(db: Db): Stmts {
 }
 
 /**
- * Whether a token may be stored as a memecoin: not a currency stocks are quoted in, and not a listed stock token.
+ * Whether a token may be stored as a memecoin: not a currency stocks are quoted in or a token the owner excluded
+ * (isNeverMemecoin), and not a listed stock token.
  * A stock token stored as a memecoin before the company list knew it stays in the database; the publisher leaves it out.
  */
 export function canBeMemecoin(db: Db, mint: string): boolean {
-  return !isBaseCurrency(mint) && !stmts(db).companyOf.get(mint);
+  return !isNeverMemecoin(mint) && !stmts(db).companyOf.get(mint);
 }
 
 function companyIdFor(s: Stmts, row: PoolRow): string {

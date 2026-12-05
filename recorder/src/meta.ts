@@ -22,6 +22,16 @@ export function setMeta(db: Db, key: string, value: number): void {
   db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
 }
 
+/** A meta value kept as text (a mint, say); undefined when the key is unset or empty. */
+export function getMetaText(db: Db, key: string): string | undefined {
+  const row = db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string | null } | undefined;
+  return row?.value == null || row.value === '' ? undefined : row.value;
+}
+
+export function setMetaText(db: Db, key: string, value: string): void {
+  db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+}
+
 export function deleteMeta(db: Db, key: string): boolean {
   return db.prepare('DELETE FROM meta WHERE key = ?').run(key).changes > 0;
 }

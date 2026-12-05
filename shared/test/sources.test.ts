@@ -26,6 +26,11 @@ describe('SOURCES', () => {
     expect(s.every).toEqual(['wideActiveSec']);
     expect(s.supplies).toMatch(/either way round/);
   });
+  it('the wider collection reads tokens known to carry traded pools every pass and the others in turn', () => {
+    const s = SOURCES.find((x) => x.job === 'wideActive')!;
+    expect(s.supplies).toMatch(/covers thinly or not at all/);
+    expect(s.supplies).toMatch(/Stock tokens known to carry traded pools are read on every pass, the others in turn, so a token with nothing traded yet can wait several passes\./);
+  });
   it('the wider collection needs the volume bar in force: they ship together', () => {
     expect(SOURCES.filter((s) => s.requires !== undefined).map((s) => [s.job, s.requires])).toEqual([['wideActive', 'moonVolumeUsd']]);
   });
@@ -134,12 +139,21 @@ describe('GLOSSARY and LIMITS', () => {
     expect(moon.text(rules, new Set([...inForce, 'moonSilentDays']))).toContain('11 days');
     expect(moon.text(rules, new Set([...inForce, 'moonVolumeUsd']))).toContain('$6,789');
   });
+  it('the moon entry says the low reading comes from a sweep or a wider pass only where the wider pass exists', () => {
+    const moon = GLOSSARY.find((g) => g.id === 'moon')!;
+    expect(moon.text(rules)).toMatch(/a sweep or a wider pass sees its liquidity under \$31,234/);
+    expect(moon.text(rules)).not.toMatch(/full or active sweep/);
+    const v5 = new Set((Object.keys(altered) as RuleId[]).filter((id) => id !== 'moonVolumeUsd' && id !== 'moonSilentDays'));
+    expect(moon.text(rules, v5)).toMatch(/a full or active sweep sees its liquidity under \$31,234/);
+    expect(moon.text(rules, v5)).not.toMatch(/wider/);
+  });
   it('says in the tables, in words, that listed assets and quote currencies are not memecoins', () => {
     const l = LIMITS.find((x) => x.id === 'not-memecoins')!;
     expect(l.shownIn).toBe('tables');
     const text = l.text(rules);
     expect(text).toMatch(/listed tokenized asset/);
     expect(text).toMatch(/currencies/);
+    expect(text).toMatch(/short fixed list of other tokenized assets that CoinGecko's stock list does not carry is left out too\./);
     expect(text).not.toMatch(/\d/);
   });
   it('says in the tables, in words, that the dust of stocks the main listing does not cover is incomplete', () => {
