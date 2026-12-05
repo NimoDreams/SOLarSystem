@@ -11,6 +11,7 @@ export const SCHEDULE = {
   stockTokensPlanetsSec: 900,
   stockTokensStarsSec: 21600,
   tokenDetailsRunSec: 600,
+  wideActiveSec: 7200,
   tokenDetailsPerRun: 6,
   moonDetailsSec: 21600,
   asteroidDetailsSec: 86400,

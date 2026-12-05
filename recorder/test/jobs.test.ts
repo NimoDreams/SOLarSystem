@@ -4,6 +4,7 @@ import { AccessEndedError, type CgClient } from '../src/cg.js';
 import { openDb, type Db } from '../src/db.js';
 import * as ingest from '../src/ingest.js';
 import { buildJobs, buildProbe, sweepInterval, type Job } from '../src/jobs.js';
+import { SCHEDULE } from '@solarsystem/shared';
 
 vi.mock('../src/ingest.js', async (orig) => {
   const actual = await orig<typeof import('../src/ingest.js')>();
@@ -87,9 +88,33 @@ describe('buildJobs', () => {
   it('declares the intervals', () => {
     const jobs = buildJobs(fake(() => []).cg, db, o);
     expect(Object.fromEntries(jobs.map((j) => [j.name, typeof j.everySec === 'function' ? j.everySec() : j.everySec]))).toEqual({
-      newLaunches: 60, mostActive: 60, activeSweep: 1800, fullSweep: 43200, stockMarkets: 900, companyList: 86400, stockTokensPlanets: 900, stockTokensStars: 21600, tokenDetails: 600,
+      newLaunches: 60, mostActive: 60, activeSweep: 1800, fullSweep: 43200, stockMarkets: 900, companyList: 86400, stockTokensPlanets: 900, stockTokensStars: 21600, tokenDetails: 600, wideActive: 7200,
     });
-    expect(jobs.map((j) => j.name)).toHaveLength(9);
+    expect(jobs.map((j) => j.name)).toHaveLength(10);
+  });
+
+  it('buildJobs returns ten jobs; most active reads 2 pages; wideActive runs every SCHEDULE.wideActiveSec, last', async () => {
+    const jobs = buildJobs(fake(() => []).cg, db, o);
+    expect(jobs).toHaveLength(10);
+    expect(jobs.at(-1)!.name).toBe('wideActive');
+    expect(job(jobs, 'wideActive').everySec).toBe(SCHEDULE.wideActiveSec);
+    const f = fake((_s, page) => rows(`w${page}-`, 20));
+    await job(buildJobs(f.cg, db, o), 'mostActive').run(T);
+    expect(pageCalls(f, 'h24_volume_usd_desc')).toEqual([1, 2]);
+  });
+
+  it('the wideActive job reads the token pools of each target and records the pages of a complete pass', async () => {
+    const s = 'Sk'.padEnd(40, 'k');
+    db.prepare("insert into company_tokens (mint, company_id, symbol) values (?, 'c', 'SK')").run(s);
+    db.prepare('insert into stock_tokens (mint, liquidity_usd, fetched_at) values (?, 10, 1)').run(s);
+    const paths: string[] = [];
+    const logs: string[] = [];
+    const cg: CgClient = { async get(path) { paths.push(path); return { data: [] }; } };
+    await job(buildJobs(cg, db, { ...o, log: (l) => logs.push(l) }), 'wideActive').run(T);
+    expect(paths).toEqual([`/onchain/networks/solana/tokens/${s}/pools`]);
+    expect(meta(db, 'job:wideActive:pages')).toBe('1');
+    expect(meta(db, 'wideActive:prev_complete_start')).toBe(String(T));
+    expect(logs).toEqual(['wideActive: 1 tokens, 1 pages, 0 pools, complete']);
   });
 
   it('the stock token jobs read the planets\' and the stars\' mints, and stop when aborted', async () => {
@@ -168,10 +193,10 @@ describe('buildJobs', () => {
     expect(pageCalls(f, 'pool_created_at_desc')).toEqual([1, 2]);
   });
 
-  it('mostActive reads volume-sorted pages 1 to 3 as partial ingests', async () => {
+  it('mostActive reads volume-sorted pages 1 to 2 as partial ingests', async () => {
     const f = fake((_s, page) => rows(`v${page}-`, 5));
     await job(buildJobs(f.cg, db, o), 'mostActive').run(T);
-    expect(pageCalls(f, 'h24_volume_usd_desc')).toEqual([1, 2, 3]);
+    expect(pageCalls(f, 'h24_volume_usd_desc')).toEqual([1, 2]);
     expect(vi.mocked(ingest.ingestPools).mock.calls.every((c) => c[2].sweep === 'partial')).toBe(true);
   });
 

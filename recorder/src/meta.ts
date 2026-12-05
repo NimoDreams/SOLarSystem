@@ -6,7 +6,7 @@ export const ENDED_KEY = 'recording_ended_at';
 export const REFUSED_KEY = 'access_refused_since';
 /** Start time of a job's last successful run; failures never touch it. */
 export const lastKey = (name: string): string => `job:${name}:last`;
-export const JOB_NAMES: readonly JobName[] = ['newLaunches', 'mostActive', 'stockMarkets', 'activeSweep', 'fullSweep', 'companyList', 'stockTokensPlanets', 'stockTokensStars', 'tokenDetails'];
+export const JOB_NAMES: readonly JobName[] = ['newLaunches', 'mostActive', 'stockMarkets', 'activeSweep', 'fullSweep', 'companyList', 'stockTokensPlanets', 'stockTokensStars', 'tokenDetails', 'wideActive'];
 
 export function getMeta(db: Db, key: string): number | undefined {
   const row = db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string | null } | undefined;

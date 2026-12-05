@@ -3,7 +3,9 @@ import type { Db } from './db.js';
 import type { PoolRow } from './megafilter.js';
 import { relinkPending } from './relink.js';
 
-export type SweepKind = 'partial' | 'active' | 'full';
+export type SweepKind = 'partial' | 'active' | 'full' | 'wide';
+/** Which listing first stored a pool: undefined for the main listing, 'wide' for the wider collection. */
+export type PoolSource = 'wide';
 export interface IngestResult {
   newPools: number;
   newMemecoins: number;
@@ -51,8 +53,8 @@ function prepareAll(db: Db) {
     ),
     poolExists: db.prepare('SELECT 1 FROM pools WHERE address = ?'),
     insertPool: db.prepare(
-      `INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, price_usd, updated_at, liquidity_read_at, price_change_24h_pct)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO pools (address, base_mint, quote_mint, dex, created_at, first_seen_at, liquidity_usd, volume_24h_usd, price_usd, updated_at, liquidity_read_at, price_change_24h_pct, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     // The 24h change is written as read, null included: it has no age of its own, so a kept old one would pass for current.
     updatePool: db.prepare(
@@ -94,8 +96,12 @@ function prepareAll(db: Db) {
     starToEarlier: db.prepare(
       "UPDATE events SET at = ?, mint = ? WHERE kind = 'star_to_planet' AND company_id = ? AND at > ?",
     ),
+    // each listing zeroes only the pools it stored first: the main listing never sees a wider pool, and the reverse
     activePools: db.prepare(
-      `SELECT address, base_mint, quote_mint FROM pools WHERE volume_24h_usd >= ? AND updated_at < ?`,
+      `SELECT address, base_mint, quote_mint FROM pools WHERE volume_24h_usd >= ? AND updated_at < ? AND source IS NULL`,
+    ),
+    widePools: db.prepare(
+      `SELECT address, base_mint, quote_mint FROM pools WHERE volume_24h_usd >= ? AND updated_at < ? AND source = 'wide'`,
     ),
     zeroVolume: db.prepare('UPDATE pools SET volume_24h_usd = 0, updated_at = ? WHERE address = ?'),
     idleDust: db.prepare("SELECT mint, company_id FROM memecoins WHERE tier = 'dust' AND last_active_at < ?"),
@@ -265,7 +271,7 @@ function requireSweepStart(sweep: SweepKind, at: number | undefined): number | n
 export function ingestPools(
   db: Db,
   rows: PoolRow[],
-  o: { now: number; sweep: SweepKind; sweepStartedAt?: number },
+  o: { now: number; sweep: SweepKind; sweepStartedAt?: number; source?: PoolSource },
 ): IngestResult {
   const sweepId = requireSweepStart(o.sweep, o.sweepStartedAt);
   const s = stmts(db);
@@ -285,7 +291,7 @@ export function ingestPools(
       } else {
         s.insertPool.run(
           row.address, row.baseMint, row.quoteMint, row.dex, row.createdAt, o.now,
-          row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, readAt, row.change24hPct ?? null,
+          row.liquidityUsd, row.volume24hUsd, row.priceUsd, o.now, readAt, row.change24hPct ?? null, o.source ?? null,
         );
         out.newPools++;
       }
@@ -308,11 +314,11 @@ export function finishSweep(
   db: Db,
   o: {
     now: number;
-    sweep: 'active' | 'full';
+    sweep: 'active' | 'full' | 'wide';
     seen: Set<string>;
     sweepStartedAt: number;
     complete: boolean;
-    /** Start of the previous complete active sweep: only pools nothing refreshed since then may be zeroed. */
+    /** Start of the previous complete sweep of the same kind (active or wide): only pools nothing refreshed since then may be zeroed. */
     zeroOlderThan?: number;
   },
 ): IngestResult {
@@ -324,9 +330,11 @@ export function finishSweep(
     const add = (mint: string, companyId: string) => touched.set(groupKey(companyId, mint), { mint, companyId, counted: true });
     for (const r of relinkPending(db)) touched.set(groupKey(r.companyId, r.mint), { ...r, counted: false });
 
-    // Only a complete active sweep proves a pool fell off the list, and only pools nobody refreshed since the previous complete one began (the order shifts while a sweep reads).
-    if (o.sweep === 'active' && o.complete && typeof o.zeroOlderThan === 'number') {
-      const live = s.activePools.all(RULES.activeVolumeUsd.value, o.zeroOlderThan) as Array<{
+    // Only a complete active sweep or wider pass proves a pool fell off its list, and only pools nobody refreshed since the previous complete one began (the order shifts while a sweep reads).
+    // Each zeroes only its own pools: a stale volume left on a pool nobody reads would keep its memecoin active for ever.
+    if ((o.sweep === 'active' || o.sweep === 'wide') && o.complete && typeof o.zeroOlderThan === 'number') {
+      const query = o.sweep === 'active' ? s.activePools : s.widePools;
+      const live = query.all(RULES.activeVolumeUsd.value, o.zeroOlderThan) as Array<{
         address: string;
         base_mint: string;
         quote_mint: string;

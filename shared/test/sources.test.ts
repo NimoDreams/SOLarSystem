@@ -6,7 +6,7 @@ import { SOURCES } from '../src/sources.js';
 
 describe('SOURCES', () => {
   it('every job has a source and every source names real intervals', () => {
-    const jobs = ['newLaunches', 'mostActive', 'activeSweep', 'fullSweep', 'stockMarkets', 'companyList', 'stockTokensPlanets', 'stockTokensStars', 'tokenDetails'];
+    const jobs = ['newLaunches', 'mostActive', 'activeSweep', 'fullSweep', 'stockMarkets', 'companyList', 'stockTokensPlanets', 'stockTokensStars', 'tokenDetails', 'wideActive'];
     expect(SOURCES.map((s) => s.job).sort()).toEqual([...jobs].sort());
     for (const s of SOURCES) {
       expect(s.every.length).toBeGreaterThan(0);
@@ -19,6 +19,12 @@ describe('SOURCES', () => {
   });
   it('says what a source supplies, not how many calls it takes', () => {
     for (const s of SOURCES) expect(s.supplies, s.id).not.toMatch(/\bcalls?\b/i);
+  });
+  it('the wider collection reads the token pools of stock tokens the main listing does not return', () => {
+    const s = SOURCES.find((x) => x.job === 'wideActive')!;
+    expect(s.endpoint).toBe('/onchain/networks/solana/tokens/{mint}/pools');
+    expect(s.every).toEqual(['wideActiveSec']);
+    expect(s.supplies).toMatch(/either way round/);
   });
   it('says a rolling figure is over the last 24 hours, never daily', () => {
     for (const id of ['new-launches', 'most-active', 'active-sweep', 'stock-tokens-planets']) {
@@ -108,6 +114,14 @@ describe('GLOSSARY and LIMITS', () => {
     const text = l.text(rules);
     expect(text).toMatch(/listed tokenized asset/);
     expect(text).toMatch(/currencies/);
+    expect(text).not.toMatch(/\d/);
+  });
+  it('says in the tables, in words, that the dust of stocks the main listing does not cover is incomplete', () => {
+    const l = LIMITS.find((x) => x.id === 'wide-collection')!;
+    expect(l.shownIn).toBe('tables');
+    const text = l.text(rules);
+    expect(text).toMatch(/dust/);
+    expect(text).toMatch(/trade/);
     expect(text).not.toMatch(/\d/);
   });
   it('says in the tables that a zero liquidity or volume can mean the listing gave no value, in words', () => {

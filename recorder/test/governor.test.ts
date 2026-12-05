@@ -68,3 +68,13 @@ describe('governor: the stock token jobs', () => {
   });
 });
 
+describe('governor: the wider collection', () => {
+  it('wideActive stops at 80% of the cap', () => {
+    const { g } = setup();
+    g.record(79);
+    expect(g.allows('wideActive')).toBe(true);
+    g.record(1);
+    expect(g.allows('wideActive')).toBe(false);
+    expect(g.allows('fullSweep')).toBe(true);
+  });
+});

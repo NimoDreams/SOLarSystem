@@ -8,6 +8,7 @@ import { fetchPage, fetchPageDetailed, type Sort } from './megafilter.js';
 import { refreshCompanies, refreshMarkets } from './rwa.js';
 import { refreshStockTokens, planetMints, starMints } from './stock-tokens.js';
 import { refreshTokenDetails } from './token-details.js';
+import { wideActive } from './wide.js';
 import { RULES, SCHEDULE } from '@solarsystem/shared';
 
 export interface Job {
@@ -17,6 +18,8 @@ export interface Job {
 }
 
 const PAGE_PAUSE_MS = 150;
+/** Pages of "most active" read each minute: 2, not 3, which pays for the wider collection. */
+const MOST_ACTIVE_PAGES = 2;
 const ACTIVE_SWEEP_MAX_PAGES = 400;
 const FULL_SWEEP_MAX_PAGES = 2000;
 const FULL_REFRESH_AFTER_SEC = SCHEDULE.companyFullRefreshSec;
@@ -147,7 +150,7 @@ export function buildJobs(
 
   return [
     { name: 'newLaunches', everySec: SCHEDULE.newLaunchesSec, run: (now) => partial(now, 'pool_created_at_desc', 2, true) },
-    { name: 'mostActive', everySec: SCHEDULE.mostActiveSec, run: (now) => partial(now, 'h24_volume_usd_desc', 3, false) },
+    { name: 'mostActive', everySec: SCHEDULE.mostActiveSec, run: (now) => partial(now, 'h24_volume_usd_desc', MOST_ACTIVE_PAGES, false) },
     {
       name: 'activeSweep',
       everySec: sweepEvery('activeSweep'),
@@ -194,6 +197,14 @@ export function buildJobs(
       everySec: SCHEDULE.tokenDetailsRunSec,
       run: async (now, signal) => {
         await refreshTokenDetails(cg, db, { now, sleep, ...(signal ? { signal } : {}) });
+      },
+    },
+    {
+      name: 'wideActive',
+      everySec: SCHEDULE.wideActiveSec,
+      run: async (_now, signal) => {
+        const r = await wideActive(cg, db, { now: clock, sleep, log, ...(signal ? { signal } : {}) });
+        if (r.complete) setMeta(db, pagesKey('wideActive'), r.pages);
       },
     },
   ];
