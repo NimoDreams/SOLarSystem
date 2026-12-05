@@ -155,7 +155,7 @@ The agents' own 20-minute live run showed the figures below. Yours will be simil
 | Planets | 45 |
 | API calls today | 2,400 (the first 8 minutes are the one-time company list) |
 | Last success ... | a time for every job, no `failures` |
-| Incomplete sweeps in a row | `activeSweep 0, fullSweep 0` |
+| Incomplete sweeps in a row | `activeSweep 0, fullSweep 0, wideActive 0` (a small number for `wideActive` is also fine: section 12) |
 
 If a figure is far off (for example Pools in the hundreds, or Planets 0), keep the output and tell the agents.
 
@@ -597,21 +597,22 @@ The first shows the last 200 lines. The second shows only the lines worth readin
 | Job | Runs | What |
 |---|---|---|
 | `newLaunches` | every minute | newest pools; never paused by the budget |
-| `mostActive` | every minute | highest-volume pools, 3 pages |
+| `mostActive` | every minute | highest-volume pools, 2 pages (3 before `recorder-v6`) |
 | `stockMarkets` | every 15 minutes | prices and market caps of the stocks |
 | `activeSweep` | every 30 minutes or longer | every pool with volume; the interval grows as the universe grows, to keep to its share of the daily budget |
 | `fullSweep` | every 12 hours or longer | every pool, newest first; also grows |
 | `companyList` | daily (full refresh weekly) | the list of tokenized stocks; the very first run takes about 8 minutes |
+| `wideActive` | every 2 hours (from `recorder-v6`) | the wider collection: the traded pools of the stock tokens the main listing does not cover (section 16) |
 
 When a sweep's interval grows, the log says `activeSweep interval lengthened to <n>s (<pages> pages)`. That is expected.
 
-**Healthy after an hour:** `Last success newLaunches` and `mostActive` within the last two minutes, except while a sweep runs: the jobs run one at a time, so the one-minute jobs pause during a sweep (about 1.5 minutes for the active sweep and about 6 for the full sweep today, longer as the universe grows); `stockMarkets` within 15 minutes; `activeSweep` within its interval (30 minutes at first); `fullSweep` and `companyList` once, near the start; no `failures`; `Incomplete sweeps in a row: activeSweep 0, fullSweep 0`; API calls well under 22,000.
+**Healthy after an hour:** `Last success newLaunches` and `mostActive` within the last two minutes, except while a sweep runs: the jobs run one at a time, so the one-minute jobs pause during a sweep (about 1.5 minutes for the active sweep and about 6 for the full sweep today, longer as the universe grows); `stockMarkets` within 15 minutes; `activeSweep` within its interval (30 minutes at first); `fullSweep` and `companyList` once, near the start; no `failures`; `Incomplete sweeps in a row: activeSweep 0, fullSweep 0, wideActive 0` (from `recorder-v6`, `wideActive` may also show a small number: see below); API calls well under 22,000.
 
 **Healthy after a day:** the same, plus `fullSweep` within the last 12 hours and `companyList` within 24 hours. Pools and memecoins grow by several hundred a day. API calls stay under 22,000; the budget pauses the less urgent jobs before the cap (the log says `job <name> skipped: daily budget` once a day if it happens). Seeing that regularly means the universe has outgrown the budget: tell the agents.
 
 **"(n failures, next retry <time>)" after a job.** That job failed n times in a row and will try again at that time (after 5 minutes, then 10, 20, and so on, never later than its normal interval). One or two now and then are normal (a network hiccup or a busy API). A number that keeps rising over hours means it keeps failing: look at the log lines with `failed` and tell the agents.
 
-**"Incomplete sweeps in a row" above 0.** A sweep ended without reaching its end: a page came back unreadable, it hit its page cap, or it failed. A sweep stopped by a restart or an update does not count. If it keeps growing over several sweeps, tell the agents. Until then, nothing is lost: pools are only marked inactive after two complete sweeps missed them.
+**"Incomplete sweeps in a row" above 0.** A sweep ended without reaching its end: a page came back unreadable, it hit its page cap, or it failed. A sweep stopped by a restart or an update does not count. If it keeps growing over several sweeps, tell the agents. Until then, nothing is lost: pools are only marked inactive after two complete sweeps missed them. **`wideActive` is different:** it counts the wider passes in a row in which at least one stock token was not read to its end, and a busy stock token with more traded pools than one pass reads makes it grow by one every pass (about 12 a day) for as long as that token is that busy. That is normal and needs nothing; see the `wideActive` row in section 12.
 
 **"ACCESS REFUSED SINCE <time>" (probing).** CoinGecko refused the key (HTTP 401 or 403). The recorder stops all jobs and makes one test call every 10 minutes. If access comes back it resumes by itself and logs `access restored`.
 
@@ -1215,6 +1216,8 @@ From now on use the new image id on every deploy. If the new server's first boot
 | `cdk diff` shows a replacement (`requires replacement`, `[-/+]`) or a removal (`[-] AWS::...`) | Something in the change would recreate or delete a resource. | Do not deploy. Tell the agents what you saw, with account ids, instance ids and names replaced by placeholders (section 9.2). |
 | `cdk diff` says `may be replaced` | A preview's hedge. It is expected on the server when `UserData` is the only property changing, and on `DataVolumeAttachment` at the same time (section 9.2): that is a restart, not a replacement. Anywhere else it may be a real replacement. | For the two expected cases, carry on. For anything else, do not deploy; tell the agents what you saw, with ids and names replaced by placeholders. |
 | Logs do not reach CloudWatch ("Logs in CloudWatch" in section 7 shows nothing new) | The copying is not set up, or the agent cannot write. | On the server: `systemctl is-active solarsystem-logship` (must say `active`), `sudo tail -n 3 /var/log/solarsystem/services.log` (recent lines?), `sudo tail -n 20 /opt/aws/amazon-cloudwatch-agent/logs/amazon-cloudwatch-agent.log`. If the logship unit is not active, run `sudo solarsystem-update <tag>` with the running tag once, and read any `warning: log shipping:` line. If the agent log shows `AccessDenied`, tell the agents. The recorder and publisher are not affected either way. |
+| `solarsystem-status` shows a number above 0 for `wideActive` in `Incomplete sweeps in a row` (from `recorder-v6`) | Normal. A busy stock token has more traded pools than one pass of the wider collection reads, so that pass counts as incomplete; the number grows by one every pass (about 12 a day) while that token stays busy. Only that token's pools wait; nothing is lost. | Nothing. Look instead at `Last success wideActive`: tell the agents only if it is more than 6 hours old, with that line and the `wideActive` lines of the recorder's log (the command is in section 16.2), replacing any ids, names or addresses with placeholders. |
+| A memecoin you expect to be a moon is shown as an asteroid (from `recorder-v6`) | A memecoin becomes a moon only when both bars are met at the same reading: the liquidity of its deepest pool at least $25,000 **and** its 24h volume at least $5,000. A quiet day keeps a moon a moon, but it does not make one. | On the site, open its card and click its badge: the card shows its liquidity and 24h volume, and "How it works" states the two bars. If one is under its bar, nothing is wrong; it becomes a moon at the first reading that meets both. If the card shows both at or above their bars for more than 2 hours and it is still an asteroid, tell the agents its name and its planet. |
 
 ## 13. Tear down
 
@@ -1408,6 +1411,18 @@ On the first upload of `site-v1` (over the placeholder), expect exactly five lin
 
 Nothing under `assets/` is listed: `--exclude "assets/*"` keeps this command away from that folder, including its `--delete`. On a later site release the deletes are gone, and the uploads are the pages that changed (often all three).
 
+**If the dry run lists fewer uploads than you expect, or none** (for example only the two `delete` lines, as on 5 Dec): that is normal when the pages are already in the bucket, for instance from an earlier try. `aws s3 sync` skips a file that has the same size and is not newer than the copy in the bucket. One check settles whether the pages in the bucket are the ones you just built. Put the site address into `SITE` as in section 9.6 (expect `SiteUrl is set`), then:
+
+```
+grep -o 'assets/[^"]*\.js' web/dist/index.html
+curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'
+```
+
+Each prints one line like `assets/index-AbC123xY.js`.
+
+- **The same path twice:** the page in the bucket is the one you just built. Go ahead with the upload below (it then does only what the dry run listed, which may be just the deletes, or nothing).
+- **Two different paths, or the second command prints nothing:** stop, do not upload, and tell the agents what both commands printed, with the site address replaced by `<site>`.
+
 **The same warning as in 9.4:** check that the command says `/site/` after the bucket. `--delete` removes anything in the target folder that is not in `web/dist`, so pointed at the whole bucket it would delete the data files and the backups. If you see a `delete` line for anything other than `/site/site.css` or `/site/status.js`, or any line whose path is not under `/site/`, do not run the upload: stop and ask the agents.
 
 If the dry run matches, the same command without `--dryrun`:
@@ -1416,7 +1431,7 @@ If the dry run matches, the same command without `--dryrun`:
 aws s3 sync web/dist "s3://$BUCKET/site/" --exclude "assets/*" --delete --cache-control "max-age=60" --region us-east-1
 ```
 
-Expect the same five lines without `(dryrun)`.
+Expect the same lines as the dry run, without `(dryrun)` (on the first upload of `site-v1`, the five above).
 
 The address keeps the pages for up to a minute (`max-age=60`), so the new page shows within about a minute; no other step (such as clearing CloudFront's cache) is needed. Now you can go back to the main branch: `git checkout main`.
 
@@ -1498,3 +1513,146 @@ The site and the server are released separately. Going back on one never needs t
 - **To the placeholder page:** check out `recorder-v4` (the placeholder lives there, in `infra/site`; `git checkout recorder-v4`) and do section 9.4. Its dry run then also lists `delete` lines for `404.css` and for every file under `/site/assets/` (the web app's files), because `infra/site` has none of them; all of them must be under `/site/`. That is expected. Afterwards go back to the main branch: `git checkout main`.
 
 The server needs nothing in either case.
+
+## 16. Moon rule and wider collection (releases recorder-v6 and site-v2)
+
+Subsections 16.1 and 16.2 cover `recorder-v6`, the server half. Subsection 16.3 covers `site-v2`, the web app that explains the new rules; 16.4 is what to check in the browser after both, and 16.5 how to go back. **Do 16.2 first, then 16.3.** Either order is safe, though: the old site reading the new server still shows true figures, it just does not explain the new rules yet; and the new site reading the old server explains only the rules that server reports, so it never states a rule that is not running.
+
+### 16.1 What changes and what does not
+
+- **A new moon rule.** A memecoin becomes a moon when the liquidity of its deepest pool is at least $25,000 **and** its 24h volume is at least $5,000 (it was: liquidity of at least $50,000, nothing about volume). A moon loses the title in two ways only: its liquidity stays under $15,000 for 24 hours (the bar was $25,000), or it has not traded for 7 days. A quiet day costs it nothing.
+- **The rule change is applied once.** The first time `recorder-v6` starts, it judges every existing moon again as if it were new. A moon that does not meet the new rule at that moment loses the title, with the reason recorded ("Demoted when the rule changed", and which bar it missed). This happens once only: a restart, a rollback and a roll forward never run it again. This is what removes the setup and test tokens that nobody trades, such as the "fee vault setup" tokens, from the Moons tab at once.
+- **Some tokens are no longer counted as memecoins:** a token that is itself a listed tokenized asset (a stock token pooled against another stock token), and the currencies stocks are quoted in (USDC, SOL, USDT and a few more). They leave every public file and count. Nothing is deleted: their history stays in the database. A stock whose only "memecoins" were such tokens becomes a star again.
+- **A second listing, the wider collection** (job `wideActive`), every 2 hours. CoinGecko's main pool listing covers almost only xStocks tokens. The wider collection reads, token by token, the traded pools of every other stock token with on-chain figures, with the pair either way round. For those stocks only memecoins that trade are collected, so a new one appears only once it trades, up to 2 hours late; "How it works" says so.
+- **No `cdk deploy`.** No part of the stack changes. Do not run `cdk deploy` for this release.
+- **One update run on the server**, as in section 8.
+- **Recording pauses for up to 5 minutes** while the update stops the recorder and publisher and starts the new ones. The public files stay as last written during that time, and the alarms can raise a short false alarm that clears by itself.
+- The database gains one column and one table by itself the first time `recorder-v6` starts. `recorder-v5` can still read it, so rolling back (16.5) is safe.
+
+**The call budget, for your notes.** The wider collection uses about 1,800 of the 22,000 daily calls. To pay for it, "most active" now reads two pages a minute instead of three. At the most the plan allows, when the sweeps have grown to their full share, the day's total stays under the cap. Nothing to do.
+
+### 16.2 On the server
+
+Open a session (section 6, Check 2) with the `<instance-id>` from your notes. Then:
+
+```
+sudo solarsystem-update recorder-v6
+```
+
+Once. Expect what section 8 describes: build output, then
+
+```
+previous release: <old-release-name>
+roll back with: sudo solarsystem-update --rollback <old-release-name>
+stopping the recorder (can take up to 5 minutes while it finishes its current step)...
+log shipping: /solarsystem/recorder
+active release: /opt/solarsystem/releases/recorder-v6-<sha>
+previous release: <old-release-name>
+roll back with: sudo solarsystem-update --rollback <old-release-name>
+```
+
+`<old-release-name>` starts with `recorder-v5-`. **Copy the `roll back with` line into your notes.** If the command ends with `solarsystem-update:` and a message, see the table in section 8; nothing was switched unless you saw `active release`.
+
+**The status.** Wait 10 minutes after the update has finished, then:
+
+```
+sudo solarsystem-status
+```
+
+Expect the first line `Publisher: active`. Further down are now **ten** lines starting `Last success`, the last one new:
+
+```
+Last success wideActive:      2026-12-05T09:14:03.000Z
+```
+
+It must show a time (any time after the update) instead of `never`. Right below the ten comes:
+
+```
+Incomplete sweeps in a row:   activeSweep 0, fullSweep 0, wideActive 0
+```
+
+The `wideActive` number may already be `1` or more. That is normal: a busy stock token can have more traded pools than one pass reads, and then that pass counts as incomplete (section 12). It needs no action.
+
+If `Last success wideActive` still says `never`:
+
+- with `(1 failure, next retry <time>)` after it: a token could not be read in the first pass, so the job is retried after 5 minutes. Check again after that time. One failure that goes away at the next check is fine.
+- If you updated late in a busy UTC day, the new job may wait for the next UTC day's call budget (the log says `job wideActive skipped: daily budget`); `never` then clears after 00:00 UTC.
+- Otherwise, after 30 minutes, run the log command below and tell the agents what it says, replacing any ids, names or addresses with placeholders.
+
+**The log.** Then:
+
+```
+sudo journalctl -u solarsystem-recorder --since "3 hours ago" --no-pager | grep -E 'rule change|wideActive'
+```
+
+Each line starts with the date, the server's name and the process, then a time; after that, expect these, in this order:
+
+```
+rule change applied: judged <n> moons, demoted <m>
+wideActive: <e> of <t> tokens read to their end, <p> pages, <q> pools, <r> refresh calls, complete
+job wideActive ok in <ms>ms
+```
+
+- The `rule change applied` line appears **once**, when `recorder-v6` first started. `<n>` is how many moons were stored before the change and `<m>` how many lost the title. Both counts include a few stored tokens the site never shows (stock tokens pooled against other stock tokens), so `<m>` can be a little higher than the number of moons that disappear from the site. Note the line in your notes.
+- A `wideActive:` line comes after each pass, about every 2 hours. `<t>` is the number of stock tokens the wider collection reads (about a hundred), `<e>` how many it read to their end.
+- The `wideActive:` line may end with `incomplete: ` and a reason instead of `complete`. `still trading at the page cap: <symbols>` is normal (the same as the status number above), and so is `<k> moon pools left for the next pass` before it. `<f> token(s) failed` means one or more tokens could not be read this time; the job then logs `job wideActive failed: ...` instead of `ok` and tries again after 5 minutes; fine if it goes away. If every pass for a day says `failed`, or any pass says `stopped at the call limit of 200`, tell the agents with that line.
+- If there is no `rule change applied` line at all, the update may have been more than 3 hours ago: run the command with `"1 day ago"` in place of `"3 hours ago"`. If it is still missing, tell the agents.
+
+When you share log lines, replace the server's name (it can look like an address) with `<server>`.
+
+**Rolling back** is in 16.5.
+
+### 16.3 Build and upload the site
+
+Do 15.4 and then 15.5 exactly, with `site-v2` in place of `site-v1` everywhere (in `git ls-remote` and `git checkout`). The server needs nothing for this step.
+
+What differs from the first upload described there:
+
+- `ls web/dist web/dist/assets`: the same four names, and again 14 files under `assets` (one `.js`, one `.css`, twelve fonts), about 570 KB in all. The `.js` and `.css` names differ from `site-v1`'s.
+- **Upload 1 (the assets):** lines starting `(dryrun) upload: web/dist/assets/`, among them the new `.js` and the new `.css`. The fonts may be listed too (their names are unchanged; `aws s3 sync` sends them again because the build is newer). No `delete` line.
+- **Upload 2 (the pages):** no `delete` lines at all (the placeholder's two files went with `site-v1`). Uploads for the pages, usually all three (`index.html`, `404.html`, `404.css`). If `index.html` is not among them, use the check under "If the dry run lists fewer uploads than you expect" in 15.5 before going on. If there is any `delete` line, do not run the upload: stop and ask the agents.
+
+Then go back to the main branch (`git checkout main`) and run checks 1 to 4 of 15.6, which are unchanged. Check 2 now prints the new script's name.
+
+### 16.4 Checks in the browser
+
+Do this after both 16.2 and 16.3, and at least 10 minutes after the server update. `SITE` is set as in section 9.6. Then:
+
+```
+open "$SITE"
+```
+
+The address is in the address bar; keep it out of screenshots you share. Expect what 15.6 check 5 describes (`LIVE`, four tabs, "How it works" and "Data by CoinGecko API"), and in addition:
+
+1. **The Moons tab no longer lists the setup tokens.** Tokens named like "Noah fee vault setup", which nobody trades, are gone from it. It lists memecoins that trade.
+2. **More planets.** Stocks that showed no memecoins before can now be planets, because the wider collection reads their pools. Allow about 10 minutes after the server update for the first pass, and up to 2 hours for a memecoin that was not trading at that moment. For example, Take-Two and DraftKings, which you asked about, should appear in the Planets tab. Whether a memecoin of theirs is a moon depends on the moment: it needs $5,000 of 24h volume, as well as the liquidity, when it is read. So this is an example to look at, not a check that must pass.
+3. **A moon's reason opens in view.** In the Moons tab, click a row, then the `moon` badge on its card. A sentence opens beside the badge, fully on screen, reading like `Moon since <date>: it had at least $25,000 of liquidity and $5,000 of 24 hour volume. Now: liquidity <amount>, 24 hour volume <amount>.` A moon that has not traded for a day also shows when it would lose the title.
+4. **"How it works" explains the new rules.** Click "How it works" at the bottom right. It now has fourteen rules, among them "The moon volume bar" and "The silence limit". "Where the data comes from" has a row for the wider collection, with the endpoint `/onchain/networks/solana/tokens/{mint}/pools`, read every 2 hours. "Known limits" has two more: that listed tokenized assets and currencies are not counted as memecoins, and that for stocks the main listing does not cover only memecoins that trade are collected.
+5. On a wide window, the "New arrivals" column may show a group of `Demoted when the rule changed` entries at the time of the update. That is the one-time pass of 16.1.
+
+If not:
+
+- "How it works" shows no "The moon volume bar" and no "The silence limit", and a moon's sentence names only liquidity: the published data still comes from `recorder-v5`. Check that 16.2 ended with `active release: /opt/solarsystem/releases/recorder-v6-<sha>` (`readlink /opt/solarsystem/current` on the server), and that `Publisher: active`. The page itself is right: it explains only the rules the server reports.
+- "How it works" shows the new rules, but the Moons tab still lists the "fee vault setup" tokens 10 minutes after the update: find the `rule change applied` line (16.2) and tell the agents what it says.
+- Anything else that is wrong: as under "If not" in 15.6.
+
+### 16.5 Going back
+
+The site and the server are released separately; going back on one never needs the other.
+
+**The server.** If `recorder-v6` misbehaves, **on the server** use the line you copied in 16.2:
+
+```
+sudo solarsystem-update --rollback <old-release-name>
+```
+
+This is the section 8 rollback, to `recorder-v5`, against the same database. Nothing recorded is lost, but know what it means:
+
+- The old rule runs again: a moon needs only $50,000 of liquidity, and the silence limit is not applied. Tokens that the rule change demoted can become moons again under the old rule.
+- Listed stock tokens and currencies are counted as memecoins again on the site.
+- The wider collection stops, and the old main sweep zeroes the 24h volume of the pools that only the wider collection reads (it never sees them). Those memecoins then show a 24h volume of 0 and can turn to dust.
+- `site-v2` stays truthful on `recorder-v5`: it explains only the rules that server reports. The site does not need to go back.
+
+Tell the agents what went wrong. To go forward again later, run `sudo solarsystem-update recorder-v6` (or the newer tag the agents give you), once. The wider collection restores its pools' volume within a pass, about 2 hours. The one-time pass of 16.1 does **not** run again, so a token that became a moon again under the old rule keeps the title until a normal way out applies: most often 7 days without trading, not at once.
+
+**The site.** If `site-v2` misbehaves, upload `site-v1` again as 15.7 describes (check out `site-v1`, build as in 15.4, upload as in 15.5). It reads the `recorder-v6` data and shows true figures, but it does not explain the new rules (a moon's sentence names only its liquidity). Tell the agents what went wrong.
