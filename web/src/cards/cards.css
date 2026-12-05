@@ -71,13 +71,16 @@
 .tier-badge.tier-dust { color: var(--ink-60); }
 .tier-badge.tier-faded { color: var(--ink-55); font-style: italic; }
 
-/* ---- Popovers: fixed beside their button (Popover.tsx places them), in the panel style. */
+/* ---- Popovers: fixed beside their button (Popover.tsx renders them into the body and places them), in the
+   panel style. Never wider or taller than the viewport less an 8 px margin each side; a long one scrolls. */
 .popover {
   position: fixed;
   z-index: 30;
   display: block;
   width: max-content;
-  max-width: 280px;
+  max-width: min(280px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
   padding: 8px 10px;
   border: 1px solid var(--ink-70);
   background-color: var(--panel);
@@ -172,7 +175,8 @@
   box-shadow:
     inset 0 0 0 4px var(--panel),
     inset 0 0 0 5px var(--ink-35);
-  animation: panel-in 0.45s ease both;
+  /* Backwards, not both: once it ends no transform is held, so the card is never the box a fixed child is placed in. */
+  animation: panel-in 0.45s ease backwards;
 }
 
 @keyframes panel-in {

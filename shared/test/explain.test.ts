@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { explainEvent, explainHeat, explainTier, usd, utc, type TierFacts } from '../src/explain.js';
-import { buildRules, RULES } from '../src/rules.js';
+import { ALL_RULES, buildRules, RULE_VALUES, RULES, type RuleId } from '../src/rules.js';
 import { activity, heat } from '../src/planet.js';
 
 const T = (iso: string): number => Date.parse(iso) / 1000;
@@ -272,5 +272,63 @@ describe('explainHeat', () => {
     const r = explainHeat({ volume24hUsd: 9e9, launches24h: 0, usualActivityUsd: 0, daysRecorded: 7 }, RULES);
     expect(r.text).toContain('cap of 20 times');
     expect(explainHeat({ volume24hUsd: 100, launches24h: 0, usualActivityUsd: 0, daysRecorded: 7 }, RULES).text).not.toContain('cap');
+  });
+});
+
+describe('a promotion falls back to the rules it is given', () => {
+  it('falls back to the rule values when a detail key is absent', () => {
+    const rules = buildRules({ moonLiquidityUsd: 75000, moonVolumeUsd: 7100 });
+    const old = explainEvent({ kind: 'promoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 80000 } }, rules);
+    expect(old.text).toBe('Became a moon: liquidity $80,000, at or above the $75,000 bar.');
+    const both = explainEvent({ kind: 'promoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 80000, volume24hUsd: 7400 } }, rules);
+    expect(both.text).toBe('Became a moon: liquidity $80,000 and 24 hour volume $7,400, at or above $75,000 and $7,100.');
+  });
+});
+
+describe('only the rules in force are explained (a recorder-v5 meta has no volume bar and no silence limit)', () => {
+  // The twelve rules recorder-v5 publishes, with its moon bars.
+  const V5 = new Set<RuleId>(['moonLiquidityUsd', 'moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec', 'activeVolumeUsd', 'fadeAfterDays', 'heatLaunchUsd', 'heatCushionUsd', 'heatRatioCap', 'surgeRatio', 'surgeActivityUsd', 'normDays']);
+  const v5 = buildRules({ moonLiquidityUsd: 50000, moonDemoteLiquidityUsd: 25000 }, V5);
+  const since = T('2026-12-02T14:00:00Z');
+  const day = 86400;
+  it('every rule is in force by default', () => {
+    expect([...ALL_RULES].sort()).toEqual(Object.keys(RULE_VALUES).sort());
+  });
+  it('explains a moon by liquidity alone', () => {
+    const r = explainTier(facts({ tier: 'moon', tierSince: since, liquidityUsd: 61200, volume24hUsd: 420, lastActiveAt: since }), v5, since + 3600, { inForce: V5 });
+    expect(r.text).toBe('Moon since 2 Dec 14:00 UTC: it had at least $50,000 of liquidity. Now: liquidity $61,200, 24 hour volume $420.');
+    expect(r.ruleIds).toEqual(['moonLiquidityUsd']);
+    expect(explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 61200, volume24hUsd: 420 }), v5, 0, { inForce: V5 }).text).toBe(
+      'Moon: it had at least $50,000 of liquidity. Now: liquidity $61,200, 24 hour volume $420.',
+    );
+  });
+  it('gives no silence line, but still the low-since line', () => {
+    const silent = explainTier(facts({ tier: 'moon', liquidityUsd: 61200, volume24hUsd: 0, lastActiveAt: since }), v5, since + 3 * day, { inForce: V5 });
+    expect(silent.pending).toBeNull();
+    expect(silent.ruleIds).not.toContain('moonSilentDays');
+    const low = explainTier(facts({ tier: 'moon', liquidityUsd: 12900, lowSince: since, lastActiveAt: since }), v5, since + 3 * day, { inForce: V5 });
+    expect(low.pending).toBe('Liquidity has been under $25,000 since 2 Dec 14:00 UTC; it will be demoted if a fresh sweep reading at least 24 hours after that is still under.');
+  });
+  it('explains a promotion by liquidity alone, whatever the event holds', () => {
+    const r = explainEvent(
+      { kind: 'promoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 61200, volume24hUsd: 7400 } },
+      v5,
+      { inForce: V5 },
+    );
+    expect(r.text).toBe('Became a moon: liquidity $61,200, at or above the $50,000 bar.');
+    expect(r.ruleIds).toEqual(['moonLiquidityUsd']);
+  });
+  it('names no volume bar it was not given in a rule-change demotion, and links only rules in force', () => {
+    const r = explainEvent({ kind: 'demoted', ruleId: 'moonVolumeUsd', detail: { liquidityUsd: 21900, threshold: 25000, volume24hUsd: 120 } }, v5, { inForce: V5 });
+    expect(r.text).toBe('Demoted when the rule changed: liquidity $21,900 is under $25,000.');
+    expect(r.ruleIds).toEqual(['moonLiquidityUsd']);
+    const silent = explainEvent({ kind: 'demoted', ruleId: 'moonSilentDays', detail: { threshold: 7 } }, v5, { inForce: V5 });
+    expect(silent.text).toBe('Demoted: no trading for 7 days.');
+    expect(silent.ruleIds).toEqual([]);
+  });
+  it('the moon bar states liquidity alone when the volume bar is not in force', () => {
+    expect(v5.moonLiquidityUsd.statement).toBe("A memecoin becomes a moon when the liquidity of its deepest pool is at least $50,000.");
+    expect(v5.moonLiquidityUsd.reason).not.toMatch(/volume/i);
+    expect(buildRules({ moonLiquidityUsd: 50000 }).moonLiquidityUsd.statement).toContain('24 hour volume');
   });
 });

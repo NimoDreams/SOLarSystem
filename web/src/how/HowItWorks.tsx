@@ -1,5 +1,7 @@
 // The How it works page: every rule, threshold, source and limit that shapes what the app shows, printed from the
 // values the recorder ran with (meta.rules through buildRules) and from SCHEDULE. No figure is typed here.
+// Only the rules meta carries are in force: a rule it does not carry has no section and is stated nowhere, and
+// until meta has loaded no rule is printed at all.
 // A full-screen dialog over the app, opened by ?how= (a section id after the = scrolls to it).
 import {
   detailsCadence,
@@ -16,6 +18,7 @@ import {
   type RuleId,
 } from '@solarsystem/shared';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { closeOpenDisclosure } from '../cards/disclosure.js';
 import { useData } from '../data/store.js';
 import { count, NA, when } from '../format.js';
 import { SCENE_BUILT } from '../state/scene.js';
@@ -25,6 +28,7 @@ import { howOften, shownNow } from './howOften.js';
 import './how.css';
 
 type Rules = Record<RuleId, Rule>;
+type InForce = ReadonlySet<RuleId>;
 
 /** Every rule, in the order shared lists them. */
 const RULE_IDS = Object.keys(RULE_VALUES) as RuleId[];
@@ -95,7 +99,9 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-function RuleLinks({ ids, go }: { ids: readonly RuleId[]; go: Go }) {
+/** Links to the sections of the rules named that are in force. */
+function RuleLinks({ ids: named, inForce, go }: { ids: readonly RuleId[]; inForce: InForce; go: Go }) {
+  const ids = named.filter((id) => inForce.has(id));
   if (ids.length === 0) return null;
   return (
     <p className="how-rule-links">
@@ -109,14 +115,14 @@ function RuleLinks({ ids, go }: { ids: readonly RuleId[]; go: Go }) {
   );
 }
 
-function Bodies({ rules, go }: { rules: Rules; go: Go }) {
+function Bodies({ rules, inForce, go }: { rules: Rules; inForce: InForce; go: Go }) {
   return (
     <Section id="bodies" title="What each body is">
       {shownNow(GLOSSARY, SCENE_BUILT).map((g) => (
         <div key={g.id} id={`body-${g.id}`} className="how-entry">
           <h3 className="how-h3">{g.title}</h3>
-          <p>{g.text(rules)}</p>
-          <RuleLinks ids={g.ruleIds} go={go} />
+          <p>{g.text(rules, inForce)}</p>
+          <RuleLinks ids={g.ruleIds} inForce={inForce} go={go} />
         </div>
       ))}
     </Section>
@@ -137,7 +143,7 @@ function RuleSection({ rule }: { rule: Rule }) {
   );
 }
 
-function Heat({ rules, go }: { rules: Rules; go: Go }) {
+function Heat({ rules, inForce, go }: { rules: Rules; inForce: InForce; go: Go }) {
   const r = rules;
   return (
     <Section id="heat" title="How heat is worked out">
@@ -163,7 +169,7 @@ function Heat({ rules, go }: { rules: Rules; go: Go }) {
       </p>
       <h3 className="how-h3">Surging</h3>
       <p>{`${r.surgeRatio.statement} ${r.surgeActivityUsd.statement}`}</p>
-      <RuleLinks ids={['heatLaunchUsd', 'normDays', 'heatCushionUsd', 'heatRatioCap', 'surgeRatio', 'surgeActivityUsd']} go={go} />
+      <RuleLinks ids={['heatLaunchUsd', 'normDays', 'heatCushionUsd', 'heatRatioCap', 'surgeRatio', 'surgeActivityUsd']} inForce={inForce} go={go} />
     </Section>
   );
 }
@@ -284,8 +290,8 @@ function Live({ meta }: { meta: MetaFile | null }) {
   );
 }
 
-/** The contents: each section, the rules nested under one entry. */
-function Contents({ go }: { go: Go }) {
+/** The contents: each section, the rules nested under one entry. Before meta has loaded, only what is shown. */
+function Contents({ go, ruleIds, loaded }: { go: Go; ruleIds: readonly RuleId[]; loaded: boolean }) {
   const item = (id: string, title: string): ReactNode => (
     <li key={id}>
       <SectionLink id={id} go={go}>
@@ -296,15 +302,17 @@ function Contents({ go }: { go: Go }) {
   return (
     <nav className="how-toc" aria-label="Contents">
       <ul>
-        {item('bodies', 'What each body is')}
-        <li>
-          <span className="how-toc-group">The rules</span>
-          <ul>{RULE_IDS.map((id) => item(ruleSection(id), RULE_TITLES[id]))}</ul>
-        </li>
-        {item('heat', 'How heat is worked out')}
+        {loaded && item('bodies', 'What each body is')}
+        {ruleIds.length > 0 && (
+          <li>
+            <span className="how-toc-group">The rules</span>
+            <ul>{ruleIds.map((id) => item(ruleSection(id), RULE_TITLES[id]))}</ul>
+          </li>
+        )}
+        {loaded && item('heat', 'How heat is worked out')}
         {item('sources', 'Where the data comes from')}
         {item('details', 'Token details')}
-        {item('limits', 'Known limits')}
+        {loaded && item('limits', 'Known limits')}
         {item('not', 'What the app does not do')}
         {item('live', 'Live figures')}
       </ul>
@@ -321,14 +329,23 @@ export function HowItWorks() {
 
 function HowPage({ section }: { section: string }) {
   const { set } = useView();
-  const { meta, rules } = useData();
+  const { meta, rules, rulesInForce } = useData();
+  // The rules are printed from the values the recorder runs, so not before meta has said what they are.
+  const loaded = meta !== null;
+  const ruleIds = loaded ? RULE_IDS.filter((id) => rulesInForce.has(id)) : [];
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
   // Read while rendering the first time, before the app behind turns inert: the element that opened the page.
   const [opener] = useState(() => document.activeElement);
   const [visit, setVisit] = useState(0);
 
+  // The page covers every popover's button, so an open popover closes, however the page was opened.
+  useEffect(() => {
+    closeOpenDisclosure();
+  }, []);
+
   // Opening, or moving to a section: scroll it into view and focus its heading; an unknown id opens at the top.
+  // Again once meta has loaded, when the rule sections first appear.
   useEffect(() => {
     const page = root.current;
     if (page === null) return;
@@ -342,7 +359,7 @@ function HowPage({ section }: { section: string }) {
       page.scrollTop = 0;
       page.querySelector<HTMLElement>('.how-title')?.focus({ preventScroll: true });
     }
-  }, [section, visit]);
+  }, [section, visit, loaded]);
 
   // Closing gives the focus back to the element that opened the page, if it is still there.
   useEffect(
@@ -373,15 +390,16 @@ function HowPage({ section }: { section: string }) {
           is printed from the values the recorder runs with, so it changes when they do.
         </p>
         <p className="how-attribution">Data by CoinGecko API</p>
-        <Contents go={go} />
-        <Bodies rules={rules} go={go} />
-        {RULE_IDS.map((id) => (
+        <Contents go={go} ruleIds={ruleIds} loaded={loaded} />
+        {!loaded && <p className="how-intro">The rules, and what each body is, are printed here once the data has loaded.</p>}
+        {loaded && <Bodies rules={rules} inForce={rulesInForce} go={go} />}
+        {ruleIds.map((id) => (
           <RuleSection key={id} rule={rules[id]} />
         ))}
-        <Heat rules={rules} go={go} />
+        {loaded && <Heat rules={rules} inForce={rulesInForce} go={go} />}
         <Sources />
         <Details meta={meta} />
-        <Limits rules={rules} />
+        {loaded && <Limits rules={rules} />}
         <Not />
         <Live meta={meta} />
       </div>

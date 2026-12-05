@@ -7,18 +7,20 @@ import {
   RULE_VALUES,
   SCHEDULE,
   SOURCES,
+  keys,
   span,
   usd,
   type RuleId,
 } from '@solarsystem/shared';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { App } from '../src/App.js';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
 import { when } from '../src/format.js';
 import { HOW_OFTEN, period, shownNow } from '../src/how/howOften.js';
 import { at, dataFrom, fakeStore, renderWith, search } from './cards-helpers.js';
-import { company, meta } from './data-fixtures.js';
+import { readMeta, readRulesInForce } from '../src/data/validate.js';
+import { company, meta, sampleFiles } from './data-fixtures.js';
 import { read, WEB, walk } from './helpers.js';
 
 beforeEach(() => at(''));
@@ -261,13 +263,16 @@ describe('the How it works page', () => {
   });
 
   it('leaves a ctrl, meta, shift or middle click on a How link to the browser', () => {
-    const { container } = open('?company=nvidia');
-    // On the root, after the app's own handlers: notes what the app left to the browser, then keeps jsdom from navigating.
+    open('?company=nvidia');
+    // After the app's own handlers: notes what the app left to the browser, then keeps jsdom from navigating.
     let leftToBrowser = false;
-    container.addEventListener('click', (e) => {
+    // On the body, where the popover is rendered and React listens for it; added after React's listener there.
+    const onClick = (e: MouseEvent): void => {
       leftToBrowser = !e.defaultPrevented;
       e.preventDefault();
-    });
+    };
+    document.body.addEventListener('click', onClick);
+    onTestFinished(() => document.body.removeEventListener('click', onClick));
     fireEvent.click(document.querySelector<HTMLButtonElement>('.heat-rank')!);
     const link = screen.getByRole('link', { name: 'How this works' });
     const colophon = screen.getByRole('link', { name: 'How it works' });
@@ -305,5 +310,79 @@ describe('the How it works page', () => {
       expect(src, f).not.toMatch(/\$\d|\d\$/);
       for (const t of typed) expect(src.includes(t), `${path.basename(f)} types ${t}`).toBe(false);
     }
+  });
+
+  it('has a row for the wider collection, read every so often by SCHEDULE', () => {
+    open();
+    const i = SOURCES.findIndex((s) => s.id === 'wide-active');
+    const row = text(within(section('sources')).getAllByRole('row')[i + 1]!);
+    expect(row).toContain('/onchain/networks/solana/tokens/{mint}/pools');
+    expect(row).toContain(`every ${period(SCHEDULE.wideActiveSec)}`);
+  });
+
+  describe('explains only the rules in force', () => {
+    const ruleSections = (): string[] => [...page().querySelectorAll('section[id^="rule-"]')].map((s) => s.id);
+    const tocRules = (): string[] =>
+      within(screen.getByRole('navigation', { name: 'Contents' }))
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('href')!)
+        .filter((h) => h.startsWith('?how=rule-'));
+
+    it('with recorder-v5 data (the sample): twelve rule sections, no volume bar, no silence limit', () => {
+      const raw = JSON.parse(sampleFiles().get(keys.meta)!.toString('utf8'));
+      open('?how=', dataFrom({ companies: [company()], meta: readMeta(raw)!, rulesInForce: readRulesInForce(raw) }));
+      expect(ruleSections()).toHaveLength(12);
+      expect(ruleSections()).not.toContain('rule-moonVolumeUsd');
+      expect(ruleSections()).not.toContain('rule-moonSilentDays');
+      expect(tocRules()).toHaveLength(12);
+      const all = text(page());
+      expect(all).not.toContain('$5,000');
+      // The asteroid bar is a volume bar too, of $1: only the moon's volume half and the silence limit must be absent.
+      expect(all).not.toMatch(/and its 24 hour volume is at least|and it has traded at least|has not traded for|without trading|keeps the title on a quiet day|two ways/);
+      expect(text(section('rule-moonLiquidityUsd'))).toContain('A memecoin becomes a moon when the liquidity of its deepest pool is at least $50,000.');
+      const moon = section('bodies').querySelector('#body-moon')!;
+      expect(text(moon)).toContain('at least $50,000 of liquidity.');
+      const hrefs = [...moon.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+      expect(hrefs).not.toContain('?how=rule-moonVolumeUsd');
+      expect(hrefs).not.toContain('?how=rule-moonSilentDays');
+    });
+
+    it('with recorder-v6 data: fourteen rule sections, the volume bar and the silence limit', () => {
+      const raw = JSON.parse(JSON.stringify(meta()));
+      open('?how=', dataFrom({ companies: [company()], meta: readMeta(raw)!, rulesInForce: readRulesInForce(raw) }));
+      expect(ruleSections()).toHaveLength(14);
+      expect(tocRules()).toHaveLength(14);
+      expect(text(section('rule-moonLiquidityUsd'))).toContain('and its 24 hour volume is at least $5,000.');
+      expect(text(section('rule-moonSilentDays'))).toContain('A moon that has not traded for 7 days loses the title.');
+      expect(text(section('bodies').querySelector('#body-moon')!)).toMatch(/two ways only.*Two: it has not traded for 7 days/);
+    });
+
+    it('prints no rule before meta has loaded, and goes to the section asked for once it has', () => {
+      at('?how=rule-fadeAfterDays');
+      const store = fakeStore({ ...dataFrom({ companies: [company()] }), meta: null, rulesInForce: new Set() });
+      renderWith(store, <App />);
+      expect(ruleSections()).toEqual([]);
+      expect(page().querySelector('#bodies')).toBeNull();
+      expect(page().querySelector('#heat')).toBeNull();
+      expect(page().querySelector('#limits')).toBeNull();
+      expect(tocRules()).toEqual([]);
+      expect(text(page())).toMatch(/once the data has loaded/);
+      store.update(dataFrom({ companies: [company()] }));
+      expect(ruleSections()).toHaveLength(14);
+      expect(document.activeElement).toBe(section('rule-fadeAfterDays').querySelector('h2'));
+    });
+  });
+
+  it('closes an open popover when it opens, however it was opened', () => {
+    open('?company=nvidia');
+    const badge = document.querySelector<HTMLButtonElement>('.heat-rank')!;
+    fireEvent.click(badge);
+    expect(badge.getAttribute('aria-expanded')).toBe('true');
+    act(() => {
+      window.history.pushState(null, '', '/?company=nvidia&how=');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(page()).toBeTruthy();
+    expect(badge.getAttribute('aria-expanded')).toBe('false');
   });
 });

@@ -40,6 +40,28 @@ describe('stylesheets', () => {
     expect(declares(placeholder, 'color', 'var(--ink-55)')).toBe(true);
   });
 
+  it('the panel animation holds no transform after it ends', () => {
+    const cards = css('cards/cards.css');
+    const panel = rules(cards, '.panel-card').join('');
+    const animation = /(?:^|[;\s])animation\s*:\s*([^;]*)/.exec(panel)?.[1] ?? '';
+    expect(animation).toMatch(/\bpanel-in\b/);
+    expect(animation).toMatch(/\bbackwards\b/);
+    expect(animation).not.toMatch(/\bboth\b|\bforwards\b/);
+    const frames = /@keyframes panel-in\s*\{([\s\S]*?)\n\}/.exec(cards)?.[1] ?? '';
+    const last = [...frames.matchAll(/(?:from|to|\d+%)\s*\{([^}]*)\}/g)].at(-1)?.[1] ?? '';
+    expect(declares(last, 'transform', 'none')).toBe(true);
+    // Under reduced motion there is no animation at all.
+    expect(cards).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.panel-card,[^{]*\{\s*animation: none;/);
+  });
+
+  it('keeps a popover inside the viewport: never wider or taller than it less the margins, and scrolling inside', () => {
+    const pop = rules(css('cards/cards.css'), '.popover').join('');
+    expect(pop).toMatch(/max-width\s*:[^;]*calc\(100vw - 16px\)/);
+    expect(declares(pop, 'max-height', 'calc(100vh - 16px)')).toBe(true);
+    expect(declares(pop, 'overflow', 'auto')).toBe(true);
+    expect(declares(pop, 'position', 'fixed')).toBe(true);
+  });
+
   it('asks for dark scrollbars and controls, and a frame as tall as the dynamic viewport', () => {
     expect(rules(css('theme/base.css'), ':root').some((b) => declares(b, 'color-scheme', 'dark'))).toBe(true);
     const frame = rules(css('theme/base.css'), '.frame').join('');

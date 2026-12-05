@@ -1,6 +1,6 @@
 import { activity, heat } from './planet.js';
 import { cleanText } from './text.js';
-import { span, usd, type Rule, type RuleId } from './rules.js';
+import { ALL_RULES, span, usd, type Rule, type RuleId } from './rules.js';
 import type { Tier } from './tiers.js';
 
 export { usd } from './rules.js';
@@ -34,8 +34,14 @@ const money = (n: number | null | undefined): string => (typeof n === 'number' &
 const when = (t: number | null): string => (t === null ? NA : utc(t));
 const DAY = 86400;
 
+/** Which rules the data's recorder runs: a rule not in force is never stated, linked or used as a fallback. Default: all. */
+export interface InForce {
+  inForce?: ReadonlySet<RuleId>;
+}
+
 /** Why a coin is in its tier, in words, from the facts and the rule values only. */
-export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: number): Explanation {
+export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: number, o: InForce = {}): Explanation {
+  const inForce = o.inForce ?? ALL_RULES;
   const B = usd(rules.moonLiquidityUsd.value);
   const V = usd(rules.moonVolumeUsd.value);
   const D = usd(rules.moonDemoteLiquidityUsd.value);
@@ -46,8 +52,10 @@ export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: numb
     case 'moon': {
       // An unknown start is left unsaid, never guessed.
       const head = f.tierSince === null ? 'Moon' : `Moon since ${utc(f.tierSince)}`;
-      const text = `${head}: it had at least ${B} of liquidity and ${V} of 24 hour volume. Now: liquidity ${money(f.liquidityUsd)}, 24 hour volume ${money(f.volume24hUsd)}.`;
-      const ruleIds: RuleId[] = ['moonLiquidityUsd', 'moonVolumeUsd'];
+      const volume = inForce.has('moonVolumeUsd');
+      const entry = volume ? `at least ${B} of liquidity and ${V} of 24 hour volume` : `at least ${B} of liquidity`;
+      const text = `${head}: it had ${entry}. Now: liquidity ${money(f.liquidityUsd)}, 24 hour volume ${money(f.volume24hUsd)}.`;
+      const ruleIds: RuleId[] = volume ? ['moonLiquidityUsd', 'moonVolumeUsd'] : ['moonLiquidityUsd'];
       const liq = f.liquidityUsd;
       if (liq !== null && liq < rules.moonDemoteLiquidityUsd.value && f.lowSince !== null) {
         return {
@@ -56,7 +64,7 @@ export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: numb
           ruleIds: [...ruleIds, 'moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec'],
         };
       }
-      if (f.lastActiveAt !== null && now - f.lastActiveAt > DAY) {
+      if (inForce.has('moonSilentDays') && f.lastActiveAt !== null && now - f.lastActiveAt > DAY) {
         return {
           text,
           pending: `No trading since ${utc(f.lastActiveAt)}; it loses the title after ${rules.moonSilentDays.value} days without trading.`,
@@ -98,7 +106,19 @@ export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: numb
 export function explainEvent(
   e: { kind: string; ruleId: string | null; detail: Record<string, number> },
   rules: Record<RuleId, Rule>,
-  o: { origin?: string | null } = {},
+  o: { origin?: string | null } & InForce = {},
+): Explanation {
+  const inForce = o.inForce ?? ALL_RULES;
+  const r = explainEventText(e, rules, o.origin ?? null, inForce);
+  // A link goes only to a rule the page explains.
+  return { ...r, ruleIds: r.ruleIds.filter((id) => inForce.has(id)) };
+}
+
+function explainEventText(
+  e: { kind: string; ruleId: string | null; detail: Record<string, number> },
+  rules: Record<RuleId, Rule>,
+  originText: string | null,
+  inForce: ReadonlySet<RuleId>,
 ): Explanation {
   const d = e.detail ?? {};
   const count = (k: string): number | null => (Number.isInteger(d[k]) && d[k]! > 0 ? d[k]! : null);
@@ -107,15 +127,16 @@ export function explainEvent(
     case 'launch': {
       const l = num('liquidityUsd');
       // The origin is API text: cleaned, and left out when nothing is left of it.
-      const origin = cleanText(o.origin ?? null);
+      const origin = cleanText(originText);
       const launched = origin === null ? 'Launched' : `Launched on ${origin}`;
       return { text: l === null ? `${launched}; liquidity ${NA}.` : `${launched} with ${usd(l)} of liquidity.`, pending: null, ruleIds: [] };
     }
     case 'promoted': {
       const bar = usd(num('threshold') ?? rules.moonLiquidityUsd.value);
       const volume = num('volume24hUsd');
-      // An event written before the volume bar holds liquidity only, and is explained by liquidity only.
-      if (volume === null) {
+      // An event written before the volume bar holds liquidity only, and is explained by liquidity only; so is
+      // every promotion where the volume bar is not in force.
+      if (volume === null || !inForce.has('moonVolumeUsd')) {
         return { text: `Became a moon: liquidity ${money(num('liquidityUsd'))}, at or above the ${bar} bar.`, pending: null, ruleIds: ['moonLiquidityUsd'] };
       }
       return {
@@ -131,14 +152,15 @@ export function explainEvent(
       if (e.ruleId === 'moonVolumeUsd' || e.ruleId === 'moonLiquidityUsd') {
         // The one-time pass when the rule changed: say which half failed, from the event's own values.
         const B = num('threshold') ?? rules.moonLiquidityUsd.value;
-        const V = num('volumeThreshold') ?? rules.moonVolumeUsd.value;
+        // A bar the event does not hold comes from the rules only when it is in force there.
+        const V = num('volumeThreshold') ?? (inForce.has('moonVolumeUsd') ? rules.moonVolumeUsd.value : null);
         const liq = num('liquidityUsd');
         const vol = num('volume24hUsd');
         const ruleIds: RuleId[] = ['moonLiquidityUsd', 'moonVolumeUsd'];
         // Name only the half that failed; with nothing known to have failed, name no figure.
         const failed: string[] = [];
         if (liq !== null && liq < B) failed.push(`liquidity ${usd(liq)} is under ${usd(B)}`);
-        if (vol !== null && vol < V) failed.push(`24 hour volume ${usd(vol)} is under ${usd(V)}`);
+        if (vol !== null && V !== null && vol < V) failed.push(`24 hour volume ${usd(vol)} is under ${usd(V)}`);
         return {
           text: failed.length === 0 ? 'Demoted when the rule changed.' : `Demoted when the rule changed: ${failed.join(' and ')}.`,
           pending: null,

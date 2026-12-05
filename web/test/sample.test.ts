@@ -44,6 +44,10 @@ describe('the sample snapshot, end to end', () => {
     expect(d.arrivals).toHaveLength(raw(keys.arrivals)['events']!.length);
     expect(d.moons).toHaveLength(raw(keys.moons)['moons']!.length);
     expect(d.companies.filter((c) => c.heatRank !== null).length).toBe(d.meta!.counts.planets);
+    // recorder-v5 data: its twelve rules are in force, and the moon bar is stated by liquidity alone.
+    expect(d.rulesInForce.size).toBe(12);
+    expect(d.rules.moonLiquidityUsd.value).toBe(50000);
+    expect(d.rules.moonLiquidityUsd.statement).not.toMatch(/volume/);
     store.needTables();
     await vi.waitFor(() => expect(store.get().tablesState).toBe('ready'), { timeout: 5000 });
     const tableRows = [0, 1, 2, 3].reduce((n, i) => n + raw(keys.table(d.meta!.files.tables!.version, i))['rows']!.length, 0);

@@ -1,4 +1,4 @@
-import { span, usd, type Rule, type RuleId } from './rules.js';
+import { ALL_RULES, span, usd, type Rule, type RuleId } from './rules.js';
 import { ROLLING_WINDOW } from './schedule.js';
 
 type Rules = Record<RuleId, Rule>;
@@ -6,7 +6,8 @@ type Rules = Record<RuleId, Rule>;
 export interface GlossaryEntry {
   id: 'planet' | 'star' | 'moon' | 'asteroid' | 'dust' | 'faded' | 'belt' | 'factory' | 'constellation';
   title: string;
-  text: (rules: Rules) => string;
+  /** The entry in words, from the rule values; it states only the rules in force (default: all). */
+  text: (rules: Rules, inForce?: ReadonlySet<RuleId>) => string;
   ruleIds: RuleId[];
   /** Whether the tables (plan 3) or only the sky (plan 4) show it. */
   shownIn: 'tables' | 'sky';
@@ -39,15 +40,22 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     title: 'Moon',
     shownIn: 'tables',
     ruleIds: ['moonLiquidityUsd', 'moonVolumeUsd', 'moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec', 'moonSilentDays'],
-    text: (r) =>
-      `A memecoin becomes a moon when its deepest pool holds at least ${usd(r.moonLiquidityUsd.value)} of liquidity ` +
-      `and it has traded at least ${usd(r.moonVolumeUsd.value)} in ${ROLLING_WINDOW}. ` +
-      'A moon loses the title in two ways only. ' +
-      `One: a full or active sweep sees its liquidity under ${usd(r.moonDemoteLiquidityUsd.value)} ` +
-      `and a fresh reading at least ${span(r.moonDemoteMinGapSec.value)} after that still shows it under: ${r.moonDemoteChecks.value} readings in all. ` +
-      'If it recovers in between, the wait starts again. ' +
-      `Two: it has not traded for ${r.moonSilentDays.value} days. ` +
-      `A moon keeps the title on a quiet day, and between ${usd(r.moonDemoteLiquidityUsd.value)} and ${usd(r.moonLiquidityUsd.value)} of liquidity a moon stays a moon.`,
+    text: (r, inForce = ALL_RULES) => {
+      const volume = inForce.has('moonVolumeUsd');
+      const silence = inForce.has('moonSilentDays');
+      const D = usd(r.moonDemoteLiquidityUsd.value);
+      return (
+        `A memecoin becomes a moon when its deepest pool holds at least ${usd(r.moonLiquidityUsd.value)} of liquidity` +
+        (volume ? ` and it has traded at least ${usd(r.moonVolumeUsd.value)} in ${ROLLING_WINDOW}. ` : '. ') +
+        (silence ? 'A moon loses the title in two ways only. One: a' : 'A moon loses the title only when a') +
+        ` full or active sweep sees its liquidity under ${D} ` +
+        `and a fresh reading at least ${span(r.moonDemoteMinGapSec.value)} after that still shows it under: ${r.moonDemoteChecks.value} readings in all. ` +
+        'If it recovers in between, the wait starts again. ' +
+        (silence ? `Two: it has not traded for ${r.moonSilentDays.value} days. ` : '') +
+        (volume ? `A moon keeps the title on a quiet day, and between ${D}` : `Between ${D}`) +
+        ` and ${usd(r.moonLiquidityUsd.value)} of liquidity a moon stays a moon.`
+      );
+    },
   },
   {
     id: 'asteroid',

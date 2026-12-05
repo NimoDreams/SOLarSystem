@@ -108,6 +108,17 @@ describe('GLOSSARY and LIMITS', () => {
     const text = moon.text(rules);
     for (const p of ['$61,234', '$6,789', '$31,234', '11 days']) expect(text).toContain(p);
   });
+  it('the moon entry states no rule that is not in force', () => {
+    const moon = GLOSSARY.find((g) => g.id === 'moon')!;
+    const inForce = new Set((Object.keys(altered) as RuleId[]).filter((id) => id !== 'moonVolumeUsd' && id !== 'moonSilentDays'));
+    const text = moon.text(rules, inForce);
+    for (const p of ['$61,234', '$31,234', '3 readings', span(129600)]) expect(text).toContain(p);
+    expect(text).not.toContain('$6,789');
+    expect(text).not.toContain('11 days');
+    expect(text).not.toMatch(/two ways|quiet day|has not traded/);
+    expect(moon.text(rules, new Set([...inForce, 'moonSilentDays']))).toContain('11 days');
+    expect(moon.text(rules, new Set([...inForce, 'moonVolumeUsd']))).toContain('$6,789');
+  });
   it('says in the tables, in words, that listed assets and quote currencies are not memecoins', () => {
     const l = LIMITS.find((x) => x.id === 'not-memecoins')!;
     expect(l.shownIn).toBe('tables');

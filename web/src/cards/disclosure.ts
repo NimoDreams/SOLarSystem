@@ -1,7 +1,8 @@
 // The one open popover of the page (a figure's source, a tier's reason, an event's reason). Opening one closes
 // any other. A popover opened by hover is "loose": anything replaces it, and leaving closes it. One opened by a
 // click, a tap or the keyboard is "pinned": only another pinned open, Esc or a press outside closes it.
-// The button and the popover of a disclosure carry `data-disclosure="<id>"`, so a press on anything else closes it.
+// A press anywhere but on the open disclosure's button or inside its popover closes it. The popover is rendered
+// into document.body (Popover.tsx), away from its button, so the two are looked for separately.
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 export type DisclosureState = 'closed' | 'loose' | 'pinned';
@@ -12,8 +13,10 @@ const listeners = new Set<() => void>();
 
 function onPointerDown(e: Event): void {
   if (openId === null) return;
-  const target = e.target instanceof Element ? e.target : null;
-  if (target?.closest('[data-disclosure]')?.getAttribute('data-disclosure') === openId) return;
+  const target = e.target instanceof Node ? e.target : null;
+  const pop = document.getElementById(openId);
+  const button = document.querySelector(`button[data-disclosure="${openId}"]`);
+  if (target !== null && (pop?.contains(target) || button?.contains(target))) return;
   setOpen(null, false);
 }
 
@@ -37,6 +40,9 @@ function subscribe(l: () => void): () => void {
 }
 
 const stateOf = (id: string): DisclosureState => (openId !== id ? 'closed' : pinned ? 'pinned' : 'loose');
+
+/** The state of the disclosure `id` now, for an event handler. */
+export const disclosureState = stateOf;
 
 /** Closes the open popover, if any; true when one was open (Esc closes it before anything else). */
 export function closeOpenDisclosure(): boolean {
