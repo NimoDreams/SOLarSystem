@@ -17,11 +17,17 @@ import { createContext, createElement, useContext, useSyncExternalStore, type Re
 import { loadJson, type Fetcher } from './fetch.js';
 import { freshness } from './freshness.js';
 import { coinKey, coinViews, companyViews, type CoinView, type CompanyView } from './merge.js';
-import { hasMoonsFile, readArrivals, readChunk, readMeta, readMoons, readPlanet, readSystem } from './validate.js';
+import { hasMoonsFile, readArrivals, readChunk, readMeta, readMoons, readPlanet, readRulesInForce, readSystem } from './validate.js';
 
 export interface Data {
   meta: MetaFile | null;
+  /** The rule values meta carries; a rule it does not carry holds its default and is not in force. */
   rules: Record<RuleId, Rule>;
+  /**
+   * The rules meta carries: the ones its recorder runs (recorder-v5 has no volume bar and no silence limit).
+   * Empty until meta has loaded, so nothing is explained from the bundled defaults alone.
+   */
+  rulesInForce: ReadonlySet<RuleId>;
   companies: CompanyView[];
   /** Every memecoin row; empty until the tables are loaded. */
   coins: CoinView[];
@@ -70,6 +76,14 @@ type Loaded<T> = T | 'stale' | 'failed';
 
 const sameRules = (a: Record<RuleId, number>, b: Record<RuleId, number>): boolean =>
   (Object.keys(a) as RuleId[]).every((id) => a[id] === b[id]);
+const sameSet = (a: ReadonlySet<RuleId>, b: ReadonlySet<RuleId>): boolean => a.size === b.size && [...a].every((id) => b.has(id));
+
+/** meta.json read, with the rules it carries. */
+const readMetaInForce = (json: unknown): { meta: MetaFile; inForce: ReadonlySet<RuleId> } | null => {
+  const meta = readMeta(json);
+  return meta === null ? null : { meta, inForce: readRulesInForce(json) };
+};
+const NONE: ReadonlySet<RuleId> = new Set();
 
 export function createStore(o: StoreOptions) {
   const warn = o.warn ?? ((reason: string) => console.warn(`SOLarSystem: ${reason}`));
@@ -85,6 +99,7 @@ export function createStore(o: StoreOptions) {
   let moonsFile: MoonsFile | null = null;
   const held = { system: '', arrivals: '', moons: '' };
   let rules = buildRules();
+  let rulesInForce = NONE;
   let companies: CompanyView[] = [];
   let chunks: TableChunk[] = [];
   let tablesVersion: number | null = null;
@@ -130,6 +145,7 @@ export function createStore(o: StoreOptions) {
     return {
       meta,
       rules,
+      rulesInForce,
       companies,
       coins,
       moons,
@@ -200,12 +216,13 @@ export function createStore(o: StoreOptions) {
 
   /** One poll: meta, then the files it names that changed, applied together or not at all. `valid` turns false if the poll was cancelled. */
   async function poll(valid: () => boolean): Promise<void> {
-    const next = await load(keys.meta, undefined, readMeta);
+    const read = await load(keys.meta, undefined, readMetaInForce);
     if (!valid()) return;
-    if (next === 'failed' || next === 'stale') {
+    if (read === 'failed' || read === 'stale') {
       fetchFailing = true;
       return;
     }
+    const next = read.meta;
     // A cache still serving an older meta: keep what is held. Its age shows in the label.
     if (meta !== null && next.generatedAt < meta.generatedAt) return;
     remember(meta === null ? [next] : [meta, next]);
@@ -228,9 +245,9 @@ export function createStore(o: StoreOptions) {
     fetchFailing = false;
     const moonsDropped = !moonsNamed && moonsFile !== null;
     const filesChanged = results.some((r) => r !== null) || moonsDropped;
-    const rulesChanged = meta === null || !sameRules(meta.rules, next.rules);
+    const rulesChanged = meta === null || !sameRules(meta.rules, next.rules) || !sameSet(rulesInForce, read.inForce);
     meta = next;
-    if (rulesChanged) rules = buildRules(meta.rules);
+    if (rulesChanged) [rules, rulesInForce] = [buildRules(meta.rules, read.inForce), read.inForce];
     if (isFile(s)) [system, held.system, heldAt.system] = [s, f.system, firstNamed('system', '', f.system)];
     if (isFile(a)) [arrivals, held.arrivals, heldAt.arrivals] = [a, f.arrivals, firstNamed('arrivals', '', f.arrivals)];
     if (isFile(m)) [moonsFile, held.moons, heldAt.moons] = [m, f.moons, firstNamed('moons', '', f.moons)];

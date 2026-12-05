@@ -64,8 +64,18 @@ export const RULE_VALUES: Readonly<Record<RuleId, number>> = Object.freeze({
   normDays: 7,
 });
 
-/** The rules with the given values (any that is not a finite number falls back to the default); statements and reasons print them. */
-export function buildRules(values: Partial<Record<RuleId, number>> = {}): Record<RuleId, Rule> {
+/**
+ * Every rule. A published meta names the rules its recorder runs: one it does not name is not in force there
+ * (recorder-v5 has no volume bar and no silence limit), and no explanation may state it.
+ */
+export const ALL_RULES: ReadonlySet<RuleId> = new Set(Object.keys(RULE_VALUES) as RuleId[]);
+
+/**
+ * The rules with the given values (any that is not a finite number falls back to the default); statements and
+ * reasons print them. A statement names another rule only when that rule is in force.
+ */
+export function buildRules(values: Partial<Record<RuleId, number>> = {}, inForce: ReadonlySet<RuleId> = ALL_RULES): Record<RuleId, Rule> {
+  const volume = inForce.has('moonVolumeUsd');
   const V = { ...RULE_VALUES };
   for (const id of Object.keys(RULE_VALUES) as RuleId[]) {
     const v = values?.[id];
@@ -76,10 +86,12 @@ export function buildRules(values: Partial<Record<RuleId, number>> = {}): Record
       id: 'moonLiquidityUsd',
       value: V.moonLiquidityUsd,
       unit: 'usd',
-      statement: `A memecoin becomes a moon when the liquidity of its deepest pool is at least ${usd(V.moonLiquidityUsd)} and its 24 hour volume is at least ${usd(V.moonVolumeUsd)}.`,
+      statement: volume
+        ? `A memecoin becomes a moon when the liquidity of its deepest pool is at least ${usd(V.moonLiquidityUsd)} and its 24 hour volume is at least ${usd(V.moonVolumeUsd)}.`
+        : `A memecoin becomes a moon when the liquidity of its deepest pool is at least ${usd(V.moonLiquidityUsd)}.`,
       reason:
-        'Liquidity decides a moon, not market cap, because market cap is missing on almost all pools and fully diluted value is misleading. ' +
-        'Volume is needed too, because liquidity alone crowned setup and test tokens that nobody trades.',
+        'Liquidity decides a moon, not market cap, because market cap is missing on almost all pools and fully diluted value is misleading.' +
+        (volume ? ' Volume is needed too, because liquidity alone crowned setup and test tokens that nobody trades.' : ''),
     },
     moonVolumeUsd: {
       id: 'moonVolumeUsd',
@@ -115,7 +127,7 @@ export function buildRules(values: Partial<Record<RuleId, number>> = {}): Record
       value: V.moonDemoteMinGapSec,
       unit: 'seconds',
       statement: `A moon is only demoted by a fresh reading at least ${span(V.moonDemoteMinGapSec)} after its liquidity first dropped under ${usd(V.moonDemoteLiquidityUsd)}, as seen by a full or active sweep. If it recovers in between, the clock starts again at the next drop.`,
-      reason: `A brief dip in liquidity should not demote a moon, and a moon should lose the title only after staying low for ${span(V.moonDemoteMinGapSec)}.`,
+      reason: `A brief dip in liquidity should not demote a moon: a moon loses the title for low liquidity only after staying low for ${span(V.moonDemoteMinGapSec)}.`,
     },
     activeVolumeUsd: {
       id: 'activeVolumeUsd',

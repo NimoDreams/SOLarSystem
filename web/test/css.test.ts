@@ -40,6 +40,38 @@ describe('stylesheets', () => {
     expect(declares(placeholder, 'color', 'var(--ink-55)')).toBe(true);
   });
 
+  it('the panel animation slides by its margin, never by a transform, and holds nothing after it ends', () => {
+    const cards = css('cards/cards.css');
+    const panel = rules(cards, '.panel-card').join('');
+    const animation = /(?:^|[;\s])animation\s*:\s*([^;]*)/.exec(panel)?.[1] ?? '';
+    expect(animation).toMatch(/\bpanel-in\b/);
+    expect(animation).toMatch(/\bbackwards\b/);
+    expect(animation).not.toMatch(/\bboth\b|\bforwards\b/);
+    const frames = /@keyframes panel-in\s*\{([\s\S]*?)\n\}/.exec(cards)?.[1] ?? '';
+    const steps = [...frames.matchAll(/(?:from|to|\d+%)\s*\{([^}]*)\}/g)].map((m) => m[1]!);
+    expect(steps).toHaveLength(2);
+    // A transform would reach past the panel's right edge while it moves, and make the card a containing block.
+    for (const s of steps) expect(s).not.toMatch(/transform|translate/);
+    expect(declares(steps[0]!, 'margin-left', '16px')).toBe(true);
+    expect(declares(steps[1]!, 'margin-left', '0')).toBe(true);
+    // Under reduced motion there is no animation at all.
+    expect(cards).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.panel-card,[^{]*\{\s*animation: none;/);
+  });
+
+  it('keeps a popover inside the viewport: never wider or taller than it less the margins, and scrolling inside', () => {
+    const pop = rules(css('cards/cards.css'), '.popover').join('');
+    expect(pop).toMatch(/max-width\s*:[^;]*calc\(100vw - 16px\)/);
+    expect(declares(pop, 'max-height', 'calc(100vh - 16px)')).toBe(true);
+    expect(declares(pop, 'overflow', 'auto')).toBe(true);
+    expect(declares(pop, 'position', 'fixed')).toBe(true);
+  });
+
+  it('never lets the side panel scroll sideways: a card sliding in from the right is clipped', () => {
+    const panel = rules(css('cards/cards.css'), '.side-panel').join('');
+    expect(declares(panel, 'overflow-x', 'hidden')).toBe(true);
+    expect(declares(panel, 'overflow-y', 'auto')).toBe(true);
+  });
+
   it('asks for dark scrollbars and controls, and a frame as tall as the dynamic viewport', () => {
     expect(rules(css('theme/base.css'), ':root').some((b) => declares(b, 'color-scheme', 'dark'))).toBe(true);
     const frame = rules(css('theme/base.css'), '.frame').join('');

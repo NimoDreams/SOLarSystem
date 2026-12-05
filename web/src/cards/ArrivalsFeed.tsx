@@ -84,12 +84,12 @@ function whyAbout(e: ArrivalEvent, planet: string): string {
   }
 }
 
-const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNew: boolean; rules: Record<RuleId, Rule>; now: number }) {
+const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNew: boolean; rules: Record<RuleId, Rule>; inForce: ReadonlySet<RuleId>; now: number }) {
   const { set } = useView();
   const id = useId();
   const d = useDisclosure(id);
   const { e } = p;
-  const why = explainEvent(e, p.rules, { origin: e.originDex });
+  const why = explainEvent(e, p.rules, { origin: e.originDex, inForce: p.inForce });
   const ago = `${age(e.at, p.now)} ago`;
   const second = e.kind === 'launch' ? `${e.originDex ?? 'origin not available'}, ${ago}` : ago;
   const onWhy = (ev: MouseEvent): void => {
@@ -129,7 +129,7 @@ const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNe
 
 /** The feed; `inert` while a panel covers it (narrow screens). */
 export function ArrivalsFeed({ inert = false }: { inert?: boolean }) {
-  const { arrivals, companies, meta, rules } = useData();
+  const { arrivals, companies, meta, rules, rulesInForce } = useData();
   const now = useNow();
   const wide = useMediaQuery(WIDE, true);
   const headingId = useId();
@@ -157,7 +157,7 @@ export function ArrivalsFeed({ inert = false }: { inert?: boolean }) {
       <ol className="feed-list">
         {events.map((e, i) => {
           const c = byId.get(e.companyId);
-          return <FeedRow key={keys[i]} e={e} planet={c === undefined ? e.companyId : planetLabel(c)} isNew={fresh.has(keys[i]!)} rules={rules} now={now} />;
+          return <FeedRow key={keys[i]} e={e} planet={c === undefined ? e.companyId : planetLabel(c)} isNew={fresh.has(keys[i]!)} rules={rules} inForce={rulesInForce} now={now} />;
         })}
       </ol>
     );

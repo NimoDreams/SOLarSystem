@@ -1,5 +1,5 @@
 // A store that never polls, for the panel, card and feed tests: its data is what the test gives, and can be replaced.
-import { buildRules, type CompanyEntry, type MetaFile, type MoonsFile, type PlanetFile, type TableChunk, type ArrivalEvent } from '@solarsystem/shared';
+import { buildRules, RULE_VALUES, type RuleId, type CompanyEntry, type MetaFile, type MoonsFile, type PlanetFile, type TableChunk, type ArrivalEvent } from '@solarsystem/shared';
 import { act, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { vi, type Mock } from 'vitest';
@@ -23,15 +23,19 @@ export function dataFrom(o: {
   chunks?: TableChunk[];
   arrivals?: ArrivalEvent[];
   tablesState?: Data['tablesState'];
+  /** The rules meta carried; by default the keys of meta.rules. */
+  rulesInForce?: ReadonlySet<RuleId>;
 }): Partial<Data> {
   const meta = o.meta ?? metaFile();
-  const rules = buildRules(meta.rules);
+  const rulesInForce = o.rulesInForce ?? new Set((Object.keys(meta.rules) as RuleId[]).filter((id) => Object.hasOwn(RULE_VALUES, id)));
+  const rules = buildRules(meta.rules, rulesInForce);
   const sys = system(o.companies);
   const arrivals = { version: 1 as const, events: o.arrivals ?? [] };
   const tablesState = o.tablesState ?? (o.chunks === undefined ? 'idle' : 'ready');
   return {
     meta,
     rules,
+    rulesInForce,
     companies: companyViews(sys, rules),
     moons: o.moons ? coinViews({ system: sys, chunks: [], moons: o.moons, arrivals }).filter((c) => c.tier === 'moon' && c.nameFrom === 'moons') : [],
     coins: o.chunks ? coinViews({ system: sys, chunks: o.chunks, moons: o.moons ?? null, arrivals }) : [],

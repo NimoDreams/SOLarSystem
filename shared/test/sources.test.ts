@@ -26,6 +26,9 @@ describe('SOURCES', () => {
     expect(s.every).toEqual(['wideActiveSec']);
     expect(s.supplies).toMatch(/either way round/);
   });
+  it('the wider collection needs the volume bar in force: they ship together', () => {
+    expect(SOURCES.filter((s) => s.requires !== undefined).map((s) => [s.job, s.requires])).toEqual([['wideActive', 'moonVolumeUsd']]);
+  });
   it('says a rolling figure is over the last 24 hours, never daily', () => {
     for (const id of ['new-launches', 'most-active', 'active-sweep', 'stock-tokens-planets']) {
       const s = SOURCES.find((x) => x.id === id)!;
@@ -107,6 +110,29 @@ describe('GLOSSARY and LIMITS', () => {
     expect(moon.ruleIds).toEqual(expect.arrayContaining(['moonLiquidityUsd', 'moonVolumeUsd', 'moonDemoteLiquidityUsd', 'moonSilentDays']));
     const text = moon.text(rules);
     for (const p of ['$61,234', '$6,789', '$31,234', '11 days']) expect(text).toContain(p);
+  });
+  it('the limits that hold from recorder-v6 on need the volume bar in force', () => {
+    expect(LIMITS.filter((l) => l.requires !== undefined).map((l) => [l.id, l.requires])).toEqual([
+      ['not-memecoins', 'moonVolumeUsd'],
+      ['wide-collection', 'moonVolumeUsd'],
+    ]);
+  });
+  it('speaks of the liquidity demotion only where it names the demotion wait (silence is a second way)', () => {
+    const details = LIMITS.find((l) => l.id === 'details-age')!.text(rules);
+    expect(details).toContain(`A moon is demoted for low liquidity only on readings ${span(129600)} apart`);
+    expect(rules.moonDemoteMinGapSec.reason).toContain(`loses the title for low liquidity only after staying low for ${span(129600)}`);
+    expect(rules.moonDemoteMinGapSec.reason).not.toMatch(/should lose the title only/);
+  });
+  it('the moon entry states no rule that is not in force', () => {
+    const moon = GLOSSARY.find((g) => g.id === 'moon')!;
+    const inForce = new Set((Object.keys(altered) as RuleId[]).filter((id) => id !== 'moonVolumeUsd' && id !== 'moonSilentDays'));
+    const text = moon.text(rules, inForce);
+    for (const p of ['$61,234', '$31,234', '3 readings', span(129600)]) expect(text).toContain(p);
+    expect(text).not.toContain('$6,789');
+    expect(text).not.toContain('11 days');
+    expect(text).not.toMatch(/two ways|quiet day|has not traded/);
+    expect(moon.text(rules, new Set([...inForce, 'moonSilentDays']))).toContain('11 days');
+    expect(moon.text(rules, new Set([...inForce, 'moonVolumeUsd']))).toContain('$6,789');
   });
   it('says in the tables, in words, that listed assets and quote currencies are not memecoins', () => {
     const l = LIMITS.find((x) => x.id === 'not-memecoins')!;

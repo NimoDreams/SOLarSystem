@@ -1,4 +1,4 @@
-import { span, usd, type Rule, type RuleId } from './rules.js';
+import { ALL_RULES, span, usd, type Rule, type RuleId } from './rules.js';
 import { ROLLING_WINDOW } from './schedule.js';
 
 type Rules = Record<RuleId, Rule>;
@@ -6,7 +6,8 @@ type Rules = Record<RuleId, Rule>;
 export interface GlossaryEntry {
   id: 'planet' | 'star' | 'moon' | 'asteroid' | 'dust' | 'faded' | 'belt' | 'factory' | 'constellation';
   title: string;
-  text: (rules: Rules) => string;
+  /** The entry in words, from the rule values; it states only the rules in force (default: all). */
+  text: (rules: Rules, inForce?: ReadonlySet<RuleId>) => string;
   ruleIds: RuleId[];
   /** Whether the tables (plan 3) or only the sky (plan 4) show it. */
   shownIn: 'tables' | 'sky';
@@ -39,15 +40,22 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     title: 'Moon',
     shownIn: 'tables',
     ruleIds: ['moonLiquidityUsd', 'moonVolumeUsd', 'moonDemoteLiquidityUsd', 'moonDemoteChecks', 'moonDemoteMinGapSec', 'moonSilentDays'],
-    text: (r) =>
-      `A memecoin becomes a moon when its deepest pool holds at least ${usd(r.moonLiquidityUsd.value)} of liquidity ` +
-      `and it has traded at least ${usd(r.moonVolumeUsd.value)} in ${ROLLING_WINDOW}. ` +
-      'A moon loses the title in two ways only. ' +
-      `One: a full or active sweep sees its liquidity under ${usd(r.moonDemoteLiquidityUsd.value)} ` +
-      `and a fresh reading at least ${span(r.moonDemoteMinGapSec.value)} after that still shows it under: ${r.moonDemoteChecks.value} readings in all. ` +
-      'If it recovers in between, the wait starts again. ' +
-      `Two: it has not traded for ${r.moonSilentDays.value} days. ` +
-      `A moon keeps the title on a quiet day, and between ${usd(r.moonDemoteLiquidityUsd.value)} and ${usd(r.moonLiquidityUsd.value)} of liquidity a moon stays a moon.`,
+    text: (r, inForce = ALL_RULES) => {
+      const volume = inForce.has('moonVolumeUsd');
+      const silence = inForce.has('moonSilentDays');
+      const D = usd(r.moonDemoteLiquidityUsd.value);
+      return (
+        `A memecoin becomes a moon when its deepest pool holds at least ${usd(r.moonLiquidityUsd.value)} of liquidity` +
+        (volume ? ` and it has traded at least ${usd(r.moonVolumeUsd.value)} in ${ROLLING_WINDOW}. ` : '. ') +
+        (silence ? 'A moon loses the title in two ways only. One: a' : 'A moon loses the title only when a') +
+        ` full or active sweep sees its liquidity under ${D} ` +
+        `and a fresh reading at least ${span(r.moonDemoteMinGapSec.value)} after that still shows it under: ${r.moonDemoteChecks.value} readings in all. ` +
+        'If it recovers in between, the wait starts again. ' +
+        (silence ? `Two: it has not traded for ${r.moonSilentDays.value} days. ` : '') +
+        (volume ? `A moon keeps the title on a quiet day, and between ${D}` : `Between ${D}`) +
+        ` and ${usd(r.moonLiquidityUsd.value)} of liquidity a moon stays a moon.`
+      );
+    },
   },
   {
     id: 'asteroid',
@@ -98,8 +106,16 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
 ];
 
+export interface Limit {
+  id: string;
+  text: (rules: Rules) => string;
+  shownIn: 'tables' | 'sky';
+  /** A rule that ships with this limit: where that rule is not in force (an older recorder), the limit does not hold and is not shown. */
+  requires?: RuleId;
+}
+
 /** What the app cannot tell you, stated plainly (design section 6a). */
-export const LIMITS: ReadonlyArray<{ id: string; text: (rules: Rules) => string; shownIn: 'tables' | 'sky' }> = [
+export const LIMITS: readonly Limit[] = [
   { id: 'data-age', shownIn: 'tables', text: () => 'The data is up to a minute old, and some of it is older: every figure says how old it is.' },
   {
     id: 'details-age',
@@ -107,17 +123,21 @@ export const LIMITS: ReadonlyArray<{ id: string; text: (rules: Rules) => string;
     text: (r) =>
       "Token details (holders, authorities, locked liquidity) are read in turn: moons first, then asteroids, never for dust or faded tokens. " +
       "A moon's details can be hours old and an asteroid's days old; the token details section says how often each is read. Every token's details say how old they are, and a token with no details yet says so. " +
-      `A moon is demoted only on readings ${span(r.moonDemoteMinGapSec.value)} apart, so a drop can take that long to show.`,
+      `A moon is demoted for low liquidity only on readings ${span(r.moonDemoteMinGapSec.value)} apart, so a drop can take that long to show.`,
   },
   {
     id: 'not-memecoins',
     shownIn: 'tables',
+    // Listed assets and currencies are left out from recorder-v6 on, which ships with the volume bar.
+    requires: 'moonVolumeUsd',
     text: () =>
       'A token that is itself a listed tokenized asset, or one of the currencies stocks are quoted in, is not counted as a memecoin, even when it is pooled against a company\'s token.',
   },
   {
     id: 'wide-collection',
     shownIn: 'tables',
+    // The wider collection ships together with the volume bar, in recorder-v6.
+    requires: 'moonVolumeUsd',
     text: () =>
       "For stocks whose tokens CoinGecko's main pool listing does not cover, only memecoins that trade are collected: their dust is incomplete, and a new memecoin appears only once it trades.",
   },

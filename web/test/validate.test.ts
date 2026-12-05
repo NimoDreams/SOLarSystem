@@ -1,6 +1,6 @@
-import { cleanText } from '@solarsystem/shared';
+import { ALL_RULES, cleanText, keys } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
-import { hasMoonsFile, readArrivals, readChunk, readMeta, readMoons, readPlanet, readSystem } from '../src/data/validate.js';
+import { hasMoonsFile, readArrivals, readChunk, readMeta, readMoons, readPlanet, readRulesInForce, readSystem } from '../src/data/validate.js';
 import { addr, arrival, arrivals, body, chunk, company, json, meta, moons, planetEntry, row, sampleFiles, system } from './data-fixtures.js';
 
 const cp = String.fromCodePoint;
@@ -14,6 +14,23 @@ describe('validation of published files', () => {
     expect(m?.rules.moonDemoteMinGapSec).toBe(86400);
     const e = readArrivals(json(arrivals([arrival({ kind: 'promoted', detail: { liquidityUsd: 61234.99, threshold: 50000.5 } })])));
     expect(e?.events[0]?.detail).toEqual({ liquidityUsd: 61234.99, threshold: 50000 });
+  });
+
+  it('names as in force only the rules meta carries as numbers', () => {
+    expect([...readRulesInForce(json(meta()))].sort()).toEqual([...ALL_RULES].sort());
+    const { moonVolumeUsd: _v, moonSilentDays: _s, ...v5 } = meta().rules;
+    const old = readRulesInForce(json({ ...meta(), rules: v5 }));
+    expect(old.size).toBe(12);
+    expect(old.has('moonVolumeUsd')).toBe(false);
+    expect(old.has('moonSilentDays')).toBe(false);
+    // Missing, not a number, or not finite: not in force. An unknown key is ignored.
+    expect(readRulesInForce(json({ ...meta(), rules: { ...meta().rules, moonVolumeUsd: '5000', normDays: null, somethingNew: 3 } })).size).toBe(12);
+    expect(readRulesInForce(json({ ...meta(), rules: undefined })).size).toBe(0);
+    expect(readRulesInForce(null).size).toBe(0);
+    // The sample is recorder-v5 data.
+    const sample = readRulesInForce(JSON.parse(sampleFiles().get(keys.meta)!.toString('utf8')));
+    expect(sample.size).toBe(12);
+    expect(sample.has('moonVolumeUsd') || sample.has('moonSilentDays')).toBe(false);
   });
 
   it('accepts every file of the sample', () => {

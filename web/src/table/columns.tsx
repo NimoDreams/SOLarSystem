@@ -75,8 +75,8 @@ const since = (t: number | null, now: number): number | null => (t === null ? nu
 
 /** A row's tier badge, explained with the rules the recorder ran with. */
 function RowTierBadge({ row, now }: { row: CoinRow; now: number }) {
-  const { rules } = useData();
-  return <TierBadge facts={row} rules={rules} now={now} />;
+  const { rules, rulesInForce } = useData();
+  return <TierBadge facts={row} rules={rules} now={now} inForce={rulesInForce} />;
 }
 
 // ---- the columns shared by the company tables

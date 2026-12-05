@@ -140,7 +140,7 @@ function CoinCard({ shown, company, headingId }: { shown: Shown; company: Compan
         </div>
         {row.name !== null && row.symbol !== null && <p className="card-name">{row.symbol}</p>}
         <p className="card-sub">
-          {TIER_WORD[row.tier]} of {planetLabel(company)} <TierBadge facts={row} rules={data.rules} now={now} />
+          {TIER_WORD[row.tier]} of {planetLabel(company)} <TierBadge facts={row} rules={data.rules} now={now} inForce={data.rulesInForce} />
         </p>
         <p className="card-sub">{row.originDex === null ? `Origin ${NA}` : `launched on ${row.originDex}`}</p>
       </header>

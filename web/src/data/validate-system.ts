@@ -160,6 +160,16 @@ export function readMeta(json: unknown): MetaFile | null {
   };
 }
 
+/**
+ * The rules meta carries as numbers: the rules its recorder runs. readMeta fills a missing rule with its
+ * default so every value is a number, but a rule meta does not carry is not in force on that server
+ * (recorder-v5 has no volume bar and no silence limit), and no explanation may state it.
+ */
+export function readRulesInForce(json: unknown): ReadonlySet<RuleId> {
+  const values = obj(obj(json)?.['rules']) ?? {};
+  return new Set((Object.keys(RULE_VALUES) as RuleId[]).filter((id) => num(values[id]) !== null));
+}
+
 /** Whether meta names a moons.json. A server older than plan 3 publishes none (readMeta writes ''). */
 export function hasMoonsFile(meta: MetaFile): boolean {
   return meta.files.moons !== '';

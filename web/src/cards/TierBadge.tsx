@@ -5,10 +5,11 @@ import { HowLink, ruleSection } from '../how/HowLink.js';
 import { useDisclosure } from './disclosure.js';
 import { disclosureButton, Popover } from './Popover.js';
 
-export function TierBadge(p: { facts: TierFacts; rules: Record<RuleId, Rule>; now: number }) {
+/** `inForce`: the rules the data's recorder runs (Data.rulesInForce); the reason states no other. */
+export function TierBadge(p: { facts: TierFacts; rules: Record<RuleId, Rule>; now: number; inForce: ReadonlySet<RuleId> }) {
   const id = useId();
   const d = useDisclosure(id);
-  const e = explainTier(p.facts, p.rules, p.now);
+  const e = explainTier(p.facts, p.rules, p.now, { inForce: p.inForce });
   const rule = e.ruleIds[0];
   const onClick = (ev: MouseEvent): void => {
     ev.stopPropagation();

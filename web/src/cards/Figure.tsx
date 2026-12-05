@@ -70,7 +70,7 @@ export function Figure(p: { label: string; value: string; source: string; at: nu
       >
         {p.value}
       </button>
-      <Popover id={id} open={d.open} hide={d.hide}>
+      <Popover id={id} open={d.open} hide={d.hide} labelledBy={`${id}-label ${id}-value`}>
         {sourceLine(p.source, p.at, now)}
         {p.note ? <> {p.note}</> : null}
       </Popover>

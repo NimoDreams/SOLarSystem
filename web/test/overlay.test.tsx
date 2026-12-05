@@ -1,9 +1,9 @@
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App.js';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
 import { at, dataFrom, fakeStore, renderWith } from './cards-helpers.js';
-import { company } from './data-fixtures.js';
+import { arrival, company } from './data-fixtures.js';
 
 /** A matchMedia whose answers the test sets: `narrow` matches the under-900 px query only. */
 function mockMedia(narrow: boolean): void {
@@ -35,6 +35,21 @@ describe('the panel over the tables on a narrow screen', () => {
     expect(feed().hasAttribute('inert')).toBe(true);
     expect(document.querySelector('.side-panel')!.closest('[inert]')).toBeNull();
     expect(screen.getByText('Data by CoinGecko API').closest('[inert]')).toBeNull();
+  });
+
+  it('closes an open popover when the panel starts to cover the app', () => {
+    mockMedia(true);
+    renderWith(fakeStore(dataFrom({ companies: [company()], arrivals: [arrival()] })), <App />);
+    const why = document.querySelector<HTMLButtonElement>('.feed-why')!;
+    fireEvent.click(why);
+    expect(why.getAttribute('aria-expanded')).toBe('true');
+    act(() => {
+      window.history.pushState(null, '', '/?company=nvidia');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(tables().hasAttribute('inert')).toBe(true);
+    expect(why.getAttribute('aria-expanded')).toBe('false');
+    expect(document.body.querySelector('.popover')).toBeNull();
   });
 
   it('leaves them alone with no panel open, or on a wide screen', () => {
