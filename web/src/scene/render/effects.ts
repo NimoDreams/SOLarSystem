@@ -24,6 +24,11 @@ const GLOW_RADIUS = 9;
 const RING_WIDTH = 1;
 /** Where the landing ring starts, in reference px. */
 const RING_START = 2;
+/**
+ * The most launches kept waiting to be drawn. Frames can stop while the page is visible (a sky of no size); launches
+ * played meanwhile would otherwise pile up and ring all at once when frames come back. Past this, the oldest go.
+ */
+export const MAX_SHOTS = 4 * SCENE.maxFlights;
 
 /** Where a planet is drawn now, as the renderer fills it in: its direction, its radius in reference px, its belt. */
 export interface PlanetNow {
@@ -100,10 +105,14 @@ export function landingOf(pieces: { mints: string[]; phase: Float32Array; t: Flo
   return i < 0 ? null : { phase: pieces.phase[i]!, t: pieces.t[i]! };
 }
 
-export function createEffects(o: { reducedMotion: boolean }): Effects {
+/** How long a shot lasts from its start: its flight, if any, then its ring. */
+const lifeOf = (s: Shot): number => (s.from === null ? 0 : SCENE.flightSec) + SCENE.traceFadeSec;
+
+/** `glow` makes the flying point's glow (a canvas by default; a test passes its own). */
+export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasImageSource }): Effects {
   const shots: Shot[] = [];
   let drewLast = false;
-  let glow: HTMLCanvasElement | null = null;
+  let glow: CanvasImageSource | null = null;
   const dash = [DASH_ON, DASH_OFF];
   const solid: number[] = [];
   // Scratch, so a frame allocates nothing.
@@ -148,7 +157,16 @@ export function createEffects(o: { reducedMotion: boolean }): Effects {
   return {
     launch(l, clockSec) {
       const phase = l.landing?.phase ?? TAU * hash01(l.mint, 'landing');
-      const speed = pieceSpeed(l.belt, l.landing?.t ?? 1);
+      const drift = pieceSpeed(l.belt, l.landing?.t ?? 1);
+      const speed = Number.isFinite(drift) ? drift : 0;
+      // Whatever is over by now goes, even if no frame drew it; then, past the cap, the oldest (one in the air last).
+      let kept = 0;
+      for (const s of shots) if (clockSec - s.startSec < lifeOf(s)) shots[kept++] = s;
+      shots.length = kept;
+      while (shots.length >= MAX_SHOTS) {
+        const ringOnly = shots.findIndex((s) => s.from === null || clockSec - s.startSec >= SCENE.flightSec);
+        shots.splice(ringOnly < 0 ? 0 : ringOnly, 1);
+      }
       shots.push({ companyId: l.companyId, from: o.reducedMotion ? null : l.from, phase, speed, startSec: clockSec });
     },
 
@@ -171,13 +189,13 @@ export function createEffects(o: { reducedMotion: boolean }): Effects {
       drewLast = shots.length > 0;
       if (shots.length === 0) return;
       const k = vp.scale;
-      glow ??= glowSprite();
+      glow ??= (o.glow ?? glowSprite)();
       let kept = 0;
       for (const s of shots) {
         const age = sc.clockSec - s.startSec;
         const flightSec = s.from === null ? 0 : SCENE.flightSec;
         // Rings and fades last traceFadeSec from the landing.
-        if (age >= flightSec + SCENE.traceFadeSec || age < 0 || !sc.planet(s.companyId, now)) continue;
+        if (age >= lifeOf(s) || age < 0 || !sc.planet(s.companyId, now)) continue;
         shots[kept++] = s;
 
         // The landing point: the outer edge of the belt, at the piece's angle now.

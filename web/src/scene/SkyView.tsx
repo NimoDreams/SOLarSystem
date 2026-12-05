@@ -350,31 +350,45 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   }, [selectedPlanet, planetHash, store]);
 
   // Things that happen (visual direction 5.8, 7.5): each arrival the watcher has not seen, for a planet on screen, is
-  // played by the renderer; each launch also rings on the compass, flight or not. An event for a company the sky
-  // does not have as a planet is dropped.
+  // played by the renderer; each launch also rings on the compass, flight or not: when it lands, so at once for one
+  // that does not fly. An event for a company the sky does not have as a planet is dropped.
   const pingTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const pingKey = useRef(0);
+  const stillNow = useRef(still);
+  stillNow.current = still;
+  const later = useCallback((ms: number, run: () => void): void => {
+    const timer = setTimeout(() => {
+      pingTimers.current.delete(timer);
+      run();
+    }, ms);
+    pingTimers.current.add(timer);
+  }, []);
+  const ring = useCallback(
+    (fresh: CompassPing[]): void => {
+      if (fresh.length === 0) return;
+      setPings((now) => [...now, ...fresh]);
+      later(SCENE.traceFadeSec * 1000, () => setPings((now) => now.filter((x) => !fresh.includes(x))));
+    },
+    [later],
+  );
   const showEvents = useCallback(
     (events: ReadonlyArray<SceneEvent>): void => {
       const onSky = controller.shown();
       if (events.length === 0 || onSky === null) return;
       const planets = new Set(onSky.planets.map((p) => p.id));
       const state = live.current;
-      const fresh: CompassPing[] = [];
+      const atOnce: CompassPing[] = [];
+      const onLanding: CompassPing[] = [];
       for (const e of events) {
         if (!planets.has(e.companyId)) continue;
         state.renderer?.play(e, state.clock);
-        if (e.kind === 'launch') fresh.push({ key: (pingKey.current += 1), id: e.companyId });
+        if (e.kind !== 'launch') continue;
+        (e.flight && !stillNow.current ? onLanding : atOnce).push({ key: (pingKey.current += 1), id: e.companyId });
       }
-      if (fresh.length === 0) return;
-      setPings((now) => [...now, ...fresh]);
-      const timer = setTimeout(() => {
-        pingTimers.current.delete(timer);
-        setPings((now) => now.filter((x) => !fresh.includes(x)));
-      }, SCENE.traceFadeSec * 1000);
-      pingTimers.current.add(timer);
+      ring(atOnce);
+      if (onLanding.length > 0) later(SCENE.flightSec * 1000, () => ring(onLanding));
     },
-    [controller],
+    [controller, ring, later],
   );
   useEffect(() => {
     const timers = pingTimers.current;

@@ -166,12 +166,15 @@ describe('SkyView', () => {
     expect(calls.sizes.at(-1)!.dpr).toBeGreaterThanOrEqual(1);
     expect(calls.sizes.at(-1)!.dpr).toBeLessThanOrEqual(2);
 
-    // A poll that changes nothing the sky draws gives no new model; new companies give one.
+    // A poll that changes nothing the sky draws gives no new model; new companies give one. Planets left, so that
+    // layout goes on screen at once, gliding: the new model is where the glide goes.
     store.update({ arrivals: [] });
     expect(calls.models).toHaveLength(1);
+    expect(calls.blends).toHaveLength(0);
     store.update({ companies: SAMPLE.companies!.slice(0, 40) });
-    expect(calls.models).toHaveLength(2);
-    expect(calls.models[1]!.planets.length + calls.models[1]!.stars.length).toBe(40);
+    const next = calls.blends.at(-1)!.to;
+    expect(calls.blends.at(-1)!.k).toBe(0);
+    expect(next.planets.length + next.stars.length).toBe(40);
 
     expect(calls.disposed).toBe(0);
     view.unmount();
@@ -752,6 +755,7 @@ describe('SkyView: things that happen', () => {
   }
 
   it('shows nothing for the arrivals there before; then plays each new one for a planet, and rings its dot for every launch', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { calls, store, pings } = setup();
     expect(calls.plays).toEqual([]);
     expect(pings()).toHaveLength(0);
@@ -760,15 +764,33 @@ describe('SkyView: things that happen', () => {
       launch({ mint: 'flies' }),
       launch({ mint: 'orca', originDex: 'orca', companyId: other.id, at: NOW - 6 }),
       launch({ mint: 'nowhere', companyId: 'not-a-company' }),
-      launch({ mint: 'stale', at: NOW - SCENE.launchMaxAgeSec - 1 }),
+      launch({ mint: 'stale', at: NOW - SCENE.freshHours * 3600 }),
     ];
     store.update({ arrivals: [...fresh, ...OLD] });
     expect(calls.plays.map((p) => p.e)).toEqual([
       { kind: 'launch', companyId: hot.id, mint: 'flies', factory: 'pump-fun', flight: true },
       { kind: 'launch', companyId: other.id, mint: 'orca', factory: null, flight: false },
     ]);
-    // One ring per launch shown, flight or not, each at its planet's dot.
-    expect(pings()).toHaveLength(2);
+    // One ring per launch shown, flight or not, each at its planet's dot: at once for one that does not fly, and
+    // when it lands for one that flies.
+    let t = 0;
+    const until = (ms: number) => {
+      act(() => void vi.advanceTimersByTime(ms - t));
+      t = ms;
+    };
+    expect(pings()).toHaveLength(1);
+    // The ring alone fades over the landing ring's time; the flight's ring goes out when it lands, and fades the same.
+    until(SCENE.traceFadeSec * 1000 - 1);
+    expect(pings()).toHaveLength(1);
+    until(SCENE.traceFadeSec * 1000);
+    expect(pings()).toHaveLength(0);
+    until(SCENE.flightSec * 1000 - 1);
+    expect(pings()).toHaveLength(0);
+    until(SCENE.flightSec * 1000);
+    expect(pings()).toHaveLength(1);
+    until((SCENE.flightSec + SCENE.traceFadeSec) * 1000);
+    expect(pings()).toHaveLength(0);
+    vi.useRealTimers();
 
     // The same list again: nothing more.
     store.update({ arrivals: [...fresh, ...OLD].reverse() });

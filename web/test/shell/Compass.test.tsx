@@ -129,6 +129,8 @@ describe('the compass strip', () => {
     expect(Number(rings[0]!.getAttribute('cx'))).toBeCloseTo(600 + (12.5 / 360) * 1200);
     expect(Number(rings[0]!.getAttribute('r'))).toBeGreaterThan(dotRadius(20));
     expect(rings[0]!.closest('[aria-hidden="true"]')).not.toBeNull();
+    // Each ring is in its dot's group, so it moves with the dot while the planet glides.
+    expect(rings[0]!.parentElement).toBe(within(strip).getByRole('listitem', { name: 'TSLA' }).parentElement);
   });
 
   it('grows and fades a launch ring over the landing ring\'s time, and holds it still under reduced motion', () => {

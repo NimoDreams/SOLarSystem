@@ -38,11 +38,12 @@ export const SCENE = {
   maxFlights: 12,
   labelMaxChars: 24,
 
-  // Events (visual direction 5.2, 5.8, 7.5): an arrival older than this when it is first seen is not shown; a flight
-  // takes flightSec, easing out, and arcs up by flightArc of the angle it crosses; on landing its trace fades and the
-  // gold ring grows to landingRingPx (reference px) over traceFadeSec. A surging planet's halo reaches haloRadius
-  // planet radii from its centre and pulses once every haloPulseSec.
-  launchMaxAgeSec: 180,
+  // Events (visual direction 5.2, 5.8, 7.5): an arrival is shown when it is new to the list and the list before was
+  // seen at most arrivalGapSec earlier on the data's clock (a longer gap starts afresh); a launch also needs to be
+  // fresh (freshHours). A flight takes flightSec, easing out, and arcs up by flightArc of the angle it crosses; on
+  // landing its trace fades and the gold ring grows to landingRingPx (reference px) over traceFadeSec. A surging
+  // planet's halo reaches haloRadius planet radii from its centre and pulses once every haloPulseSec.
+  arrivalGapSec: 180,
   flightSec: 2.5,
   flightArc: 0.18,
   traceFadeSec: 1.8,
@@ -228,8 +229,8 @@ export const LEGEND: ReadonlyArray<{ id: string; title: string; text: (scene?: S
       'A memecoin from any other launchpad has no factory and appears with the ring alone. ' +
       `At most ${s.maxFlights} flights are shown at once: in a burst, the rest land with the ring alone. ` +
       'With reduced motion turned on, every launch shows its ring without the flight. ' +
-      "Every launch also sends a gold ring out from its planet's dot on the compass. " +
-      `Only launches that arrive while the page is open are shown this way, and only those less than ${span(s.launchMaxAgeSec)} old; the feed lists them all.`,
+      "Every launch also sends a gold ring out from its planet's dot on the compass as it lands. " +
+      `Only launches that arrive while the page is open, and less than ${s.freshHours} hours old, are shown this way; after more than ${span(s.arrivalGapSec)} without news, as when the page was hidden, what arrived meanwhile is not replayed. The feed lists them all.`,
   },
   {
     id: 'not-drawn',

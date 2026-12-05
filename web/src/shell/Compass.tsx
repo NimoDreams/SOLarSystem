@@ -251,15 +251,14 @@ export function Compass(p: {
                   <title>{d.label}</title>
                 </circle>
                 {d.id === selected && <circle className="compass-selected" cx={x} cy={DOT_Y} r={r + SELECTED_GAP} />}
+                {/* A launch's ring goes out from the dot as it is drawn, moving with it mid-glide. */}
+                {pings
+                  .filter((ping) => ping.id === d.id)
+                  .map((ping) => (
+                    <circle key={ping.key} className="compass-ping" aria-hidden="true" cx={x} cy={DOT_Y} r={r + PING_GAP} />
+                  ))}
               </g>
             );
-          })}
-        </g>
-        <g aria-hidden="true">
-          {pings.map((ping) => {
-            const d = planets.find((x) => x.id === ping.id);
-            if (d === undefined) return null;
-            return <circle key={ping.key} className="compass-ping" cx={xOf(wrap(d.az), width)} cy={DOT_Y} r={dotRadius(d.radius) + PING_GAP} />;
           })}
         </g>
         <path ref={(el) => void (view.current.left = el)} className="compass-bracket" visibility="hidden" />

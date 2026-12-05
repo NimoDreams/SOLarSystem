@@ -17,6 +17,8 @@ import { ADDITIVE, createStars, LIGHT, OVER, softSprite } from './stars.js';
 
 /** A globe's image has this many pixels for each one it covers at the landing zoom, so it stays sharp a little way in. */
 const GLOBE_OVERSAMPLE = 2;
+/** Globe images made ahead in one frame while planets glide (see prepareAhead). */
+const GLOBES_AHEAD_PER_FRAME = 2;
 /** The draw order: stars first, then five steps per planet (far belt, far glows, globe, near belt, near glows). */
 const FIRST_PLANET_ORDER = 10;
 const ORDER_STEP = 5;
@@ -205,20 +207,49 @@ export const createRenderer: RendererFactory = (host, o) => {
     drawn = [];
   }
 
-  /** The globe image a planet needs now: finer and stronger when selected, stronger when hovered. */
-  function dress(d: Drawn, view: Viewport): void {
-    const p = d.planet;
+  /** How a planet's globe image is to be drawn now: finer and stronger when selected, stronger when hovered. */
+  function lookOf(p: SkyPlanet, view: Viewport) {
     const selected = selection.planet === p.id;
     const hovered = selection.hover?.kind === 'planet' && selection.hover.id === p.id;
     const zoom = selected ? Math.min(SCENE.focusZoomMax, SCENE.focusZoomRadius / p.place.radius) : 1;
     // Quarter steps, so dragging a window's edge does not redraw every globe at every pixel.
     const resolution = Math.ceil(view.scale * dpr * zoom * (selected ? 1.15 : GLOBE_OVERSAMPLE) * 4) / 4;
     const look = `${resolution}|${selected ? 'fine' : ''}|${selected || hovered ? 'lit' : ''}`;
+    return { look, draw: () => globeTexture(drawGlobe(p, { resolution, zoom, fine: selected, lit: selected || hovered })) };
+  }
+
+  /** The globe image a planet needs now. */
+  function dress(d: Drawn, view: Viewport): void {
+    const { look, draw } = lookOf(d.planet, view);
     if (d.look === look && d.texture !== null) return;
     d.texture?.dispose();
-    d.texture = globeTexture(drawGlobe(p, { resolution, zoom, fine: selected, lit: selected || hovered }));
+    d.texture = draw();
     d.look = look;
     d.quad.material.uniforms['uMap']!.value = d.texture;
+  }
+
+  /**
+   * Globe images made ahead for the model a glide is going to, by planet id, so its end does not redraw every globe
+   * in one frame: a few each frame while it glides (those on screen), sent to the graphics card as they are made.
+   * `setModel` takes the ones that still fit and releases the rest.
+   */
+  let ahead = new Map<string, { depicts: string; look: string; texture: CanvasTexture }>();
+  function prepareAhead(view: Viewport): void {
+    if (blend === null) return;
+    let budget = GLOBES_AHEAD_PER_FRAME;
+    for (const q of blend.to.planets) {
+      if (budget === 0) return;
+      const i = indexOf.get(q.id);
+      if (i === undefined || placed.seen[i] !== 1) continue;
+      const depicts = depiction(q);
+      if (drawn[i]!.depicts === depicts || ahead.get(q.id)?.depicts === depicts) continue;
+      const { look, draw } = lookOf(q, view);
+      ahead.get(q.id)?.texture.dispose();
+      const texture = draw();
+      gl.initTexture(texture);
+      ahead.set(q.id, { depicts, look, texture });
+      budget -= 1;
+    }
   }
 
   // Scratch for placing, so a frame allocates nothing of its own.
@@ -306,12 +337,19 @@ export const createRenderer: RendererFactory = (host, o) => {
     const next = new Map(m.planets.map((p) => [p.id, depiction(p)]));
     for (const d of drawn) if (d.texture !== null && next.get(d.planet.id) === d.depicts) kept.set(d.planet.id, d);
     clearPlanets(kept);
+    const images = new Map<string, { texture: CanvasTexture | null; look: string }>(kept);
+    // Images made ahead during a glide stand in for the ones they were made for; any other is released.
+    for (const [id, a] of ahead) {
+      if (!images.has(id) && next.get(id) === a.depicts) images.set(id, a);
+      else a.texture.dispose();
+    }
+    ahead = new Map();
     model = m;
     blend = null;
     stars.setModel(m.stars);
     drawn = m.planets.map((planet, i) => {
       const order = FIRST_PLANET_ORDER + ORDER_STEP * i;
-      const before = kept.get(planet.id);
+      const before = images.get(planet.id);
       const belt = belts.make(planet, order);
       const quad = new Mesh(quadGeometry, new ShaderMaterial({ uniforms: { uMap: { value: before?.texture ?? null }, uFade: { value: 1 } }, vertexShader: QUAD_VERTEX, fragmentShader: QUAD_FRAGMENT, side: DoubleSide, ...OVER }));
       quad.renderOrder = order + 2;
@@ -409,6 +447,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       if (!changed && timeSec === lastTime && !effects.busy()) return;
       if (changed) {
         place(model, vp);
+        prepareAhead(vp);
         stars.setView(cam, vp, dpr);
         underCtx.setTransform(1, 0, 0, 1, 0, 0);
         underCtx.drawImage(paper, 0, 0);
@@ -436,6 +475,8 @@ export const createRenderer: RendererFactory = (host, o) => {
       faces?.removeEventListener('loadingdone', fontsArrived);
       middle.removeEventListener('webglcontextlost', onLost);
       clearPlanets();
+      for (const a of ahead.values()) a.texture.dispose();
+      ahead.clear();
       scene.remove(...stars.objects);
       stars.dispose();
       quadGeometry.dispose();

@@ -44,20 +44,45 @@ describe('createArrivalWatcher', () => {
     expect(got.filter((e) => e.kind === 'promoted')).toEqual([{ kind: 'promoted', companyId: 'nvidia', mint: 'a' }]);
   });
 
-  it(`gives nothing older than ${SCENE.launchMaxAgeSec} seconds at the data's time, as after a long hidden spell`, () => {
+  it('reports a launch new to the list even when it was published late (1,000 s old), but not one past the fresh window', () => {
     const watch = createArrivalWatcher();
     watch(OLD, NOW);
+    const fresh = SCENE.freshHours * 3600;
     const list = [
-      arrival({ mint: 'edge', at: NOW - SCENE.launchMaxAgeSec }),
-      arrival({ mint: 'late', at: NOW - SCENE.launchMaxAgeSec - 1 }),
-      arrival({ mint: 'ages', at: NOW - 3600 }),
+      arrival({ mint: 'late', at: NOW - 1000 }),
+      arrival({ mint: 'edge', at: NOW - fresh + 1 }),
+      arrival({ mint: 'stale', at: NOW - fresh }),
+      arrival({ mint: 'ancient', at: NOW - fresh - 3600 }),
+      // A promotion needs only the gap rule: its own age does not matter.
+      arrival({ mint: 'p', kind: 'promoted', at: NOW - fresh - 3600 }),
       ...OLD,
     ];
-    expect(watch(list, NOW).map((e) => (e.kind === 'launch' ? e.mint : ''))).toEqual(['edge']);
-    // A time that is not a number shows nothing rather than everything.
+    expect(watch(list, NOW).map((e) => (e.kind === 'launch' ? e.mint : e.kind))).toEqual(['late', 'edge', 'promoted']);
+    // A launch time that is not a number shows nothing rather than everything.
     const again = createArrivalWatcher();
     again(OLD, NOW);
-    expect(again([arrival({ mint: 'x' }), ...OLD], Number.NaN)).toEqual([]);
+    expect(again([arrival({ mint: 'x', at: Number.NaN }), ...OLD], NOW)).toEqual([]);
+  });
+
+  it(`after more than ${SCENE.arrivalGapSec} s between lists on the data's clock, gives nothing and starts afresh from that list`, () => {
+    const watch = createArrivalWatcher();
+    watch(OLD, NOW);
+    const later = NOW + SCENE.arrivalGapSec + 1;
+    const missed = [arrival({ mint: 'missed', at: later - 30 }), arrival({ mint: 'up', kind: 'promoted', at: later - 20 }), ...OLD];
+    expect(watch(missed, later)).toEqual([]);
+    // That list is now what was there before: only what is new to it shows.
+    const next = [arrival({ mint: 'next', at: later + 10 }), ...missed];
+    expect(watch(next, later + 15).map((e) => (e.kind === 'launch' ? e.mint : e.kind))).toEqual(['next']);
+    // Exactly the limit is not a gap.
+    const edge = createArrivalWatcher();
+    edge(OLD, NOW);
+    expect(edge([arrival({ mint: 'e', at: NOW }), ...OLD], NOW + SCENE.arrivalGapSec)).toHaveLength(1);
+    // A data time that is not a number, or one that goes backwards, starts afresh rather than showing anything.
+    const odd = createArrivalWatcher();
+    odd(OLD, NOW);
+    expect(odd([arrival({ mint: 'n' }), ...OLD], Number.NaN)).toEqual([]);
+    expect(odd([arrival({ mint: 'm' }), arrival({ mint: 'n' }), ...OLD], NOW)).toEqual([]);
+    expect(odd([arrival({ mint: 'b' }), arrival({ mint: 'm' }), arrival({ mint: 'n' }), ...OLD], NOW - 1)).toEqual([]);
   });
 
   it(`300 launches in one poll: exactly ${SCENE.maxFlights} fly, the newest, and 288 land with the ring alone (Review Focus 6)`, () => {

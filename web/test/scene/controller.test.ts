@@ -450,13 +450,50 @@ describe('the re-rank beat and the glide (visual direction 2.4)', () => {
     const c = fresh();
     c.offerModel(sky, 0);
     const next = model([planet('hot', { az: 50, el: 2 }, 30), planet('born', { az: 120, el: 0 }, 10)], sky.stars);
-    expect(c.offerModel(next, 1)).toBe('held');
-    expect(c.shown()!.planets.map((p) => p.id).sort()).toEqual(['born', 'hot']);
-    expect(placeOf(c.shown(), 'born')).toEqual({ dir: { az: 120, el: 0 }, radius: 10, slot: 0 });
-    c.update(BEAT);
-    c.update(BEAT + GLIDE / 2);
+    // The planets changed, so the layout goes on screen at once, inside the beat.
+    expect(c.offerModel(next, 1)).toBe('applied');
+    expect(c.shown()).toBe(next);
     expect(placeOf(c.drawn(), 'born')).toEqual({ dir: { az: 120, el: 0 }, radius: 10, slot: 0 });
+    c.update(1 + GLIDE / 2);
+    expect(placeOf(c.drawn(), 'born')).toEqual({ dir: { az: 120, el: 0 }, radius: 10, slot: 0 });
+    expect(c.drawn()!.planets.map((p) => p.id).sort()).toEqual(['born', 'hot']);
     expect(placeOf(c.drawn(), 'hot').dir.az).toBeCloseTo(45, 9);
+  });
+
+  it('applies at once, without the beat, when a planet comes or goes; still never with the pointer down or a planet selected', () => {
+    const born = model([planet('hot', { az: 50, el: 2 }, 30), cool, planet('born', { az: 120, el: 0 }, 10)], sky.stars);
+    const gone = model([planet('hot', { az: 0, el: 0 }, 24)], sky.stars);
+
+    const c = fresh();
+    c.offerModel(sky, 0);
+    expect(c.offerModel(born, 10)).toBe('applied');
+    expect(c.shown()).toBe(born);
+    // A planet leaving also applies at once, even straight after the last apply.
+    expect(c.offerModel(gone, 20)).toBe('applied');
+    expect(c.shown()).toBe(gone);
+    // The same planets in new places wait for the beat again.
+    expect(c.offerModel(model([planet('hot', { az: 30, el: 0 }, 24)], sky.stars), 30)).toBe('held');
+
+    const d = fresh();
+    d.offerModel(sky, 0);
+    d.dragStart(800, 450);
+    expect(d.offerModel(born, 10)).toBe('held');
+    d.update(20);
+    expect(d.shown()!.planets.map((p) => p.id).sort()).toEqual(['born', 'cool', 'hot']);
+    expect(placeOf(d.shown(), 'hot')).toEqual(hot.place);
+    d.dragEnd();
+    d.update(30);
+    expect(d.shown()).toBe(born);
+
+    const e = fresh();
+    e.offerModel(sky, 0);
+    e.select({ company: 'cool', coin: null }, { turn: true });
+    expect(e.offerModel(born, 10)).toBe('held');
+    e.update(20);
+    expect(e.shown()).not.toBe(born);
+    e.stepBack();
+    e.update(30);
+    expect(e.shown()).toBe(born);
   });
 
   it('keeps a glide going with the newest content when data arrives mid-glide; starts one from the newest content', () => {

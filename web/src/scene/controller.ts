@@ -125,8 +125,19 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     if (fromModel !== newest) glide = { places: from, model: fromModel, startMs: nowMs, k: 0, drawn: null };
   }
 
-  /** A waiting layout may go on screen: the beat has passed since the last, the pointer is up and no planet is selected. */
-  const mayApply = (nowMs: number): boolean => nowMs - appliedMs >= beatMs && press === null && selection.planet === null;
+  /** True when the newest model's planets are not the layout's: a planet came in or left. */
+  function newPlanets(): boolean {
+    if (newest === null || layout === null) return false;
+    if (newest.planets.length !== layout.size) return true;
+    return newest.planets.some((p) => !layout!.has(p.id));
+  }
+
+  /**
+   * A waiting layout may go on screen when the pointer is up and no planet is selected, and either the beat has passed
+   * since the last or the planets themselves changed (a new planet goes to its place at once, not on a neighbour's).
+   */
+  const mayApply = (nowMs: number): boolean =>
+    press === null && selection.planet === null && (nowMs - appliedMs >= beatMs || newPlanets());
 
   /** Keeps what is selected while it is still there in the model on screen (Review Focus 3). */
   function keepSelection(): void {
@@ -195,8 +206,8 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
 
     /**
      * A new model from the data. Its content (belts, moons, labels, the surge, stars) is on screen at once; its
-     * layout (planets' places and sizes) only when allowed: the first model's at once, a later one's when the beat
-     * has passed since the last was applied, the pointer is up and no planet is selected. Until then it waits, and
+     * layout (planets' places and sizes) only when allowed: the first model's at once, a later one's when the pointer
+     * is up, no planet is selected, and the beat has passed since the last was applied or a planet came or went. Until then it waits, and
      * whatever is offered meanwhile replaces it: the layout applied is always the newest. A model whose layout is the
      * one on screen is not held. Keeps what is selected while it is still there (Review Focus 3).
      */
