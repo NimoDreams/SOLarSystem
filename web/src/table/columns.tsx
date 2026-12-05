@@ -1,0 +1,227 @@
+// The columns of the four tables (design section 6), their sorting and their filters. Pure, apart from the cells' markup.
+import type { ReactNode } from 'react';
+import type { Tier } from '@solarsystem/shared';
+import type { CoinView, CompanyView } from '../data/merge.js';
+import { age, coinLabel, count, money, NA, percent, when } from '../format.js';
+import type { Tab, View } from '../state/url.js';
+import { IssuerChips, issuerName } from './IssuerChips.js';
+import { knownRank } from './issuers.js';
+
+export interface Column<T> {
+  /** Stable and URL safe: it is written as `sort=id` or `sort=-id`. */
+  id: string;
+  heading: string;
+  numeric: boolean;
+  /** What the column sorts by; null is a value the data does not have and sorts last. */
+  value: (row: T, now: number) => string | number | null;
+  /** The cell's content; without it the value is shown as text. */
+  cell?: (row: T, now: number) => ReactNode;
+  /** The cell's title: the full text where the cell may cut it short. */
+  title?: (row: T) => string;
+  /** The first click on this heading sorts biggest first. */
+  defaultDesc?: boolean;
+}
+
+/** A memecoin row with what the tables show of its planet. */
+export interface CoinRow extends CoinView {
+  /** The planet's ticker, else its name, else its id. */
+  planetLabel: string;
+  planetTicker: string | null;
+  planetName: string | null;
+}
+
+const ticker = (c: { symbol: string | null }): string | null => (c.symbol === null ? null : c.symbol.toUpperCase());
+
+/** What a company is called in its row: its name, else its ticker, else its id. */
+export const companyLabel = (c: CompanyView): string => c.name ?? ticker(c) ?? c.id;
+
+/** A company named by its ticker, else its name, else its id, as in a memecoin's planet column. */
+export const planetLabel = (c: { id: string; symbol: string | null; name: string | null }): string => ticker(c) ?? c.name ?? c.id;
+
+/** Adds each coin's planet, looked up by company id. */
+export function coinRows(coins: CoinView[], companies: CompanyView[]): CoinRow[] {
+  const byId = new Map(companies.map((c) => [c.id, c]));
+  return coins.map((c) => {
+    const p = byId.get(c.companyId);
+    return { ...c, planetLabel: p === undefined ? c.companyId : planetLabel(p), planetTicker: p === undefined ? null : ticker(p), planetName: p?.name ?? null };
+  });
+}
+
+// ---- cells
+
+const signed = (n: number | null): ReactNode => (n === null || n === 0 ? percent(n) : <span className={n > 0 ? 'up' : 'down'}>{percent(n)}</span>);
+
+/** A memecoin's name with its symbol beside it in italic when it has both. */
+function coinName(r: CoinView): ReactNode {
+  if (r.name !== null && r.symbol !== null) {
+    return (
+      <>
+        {r.name} <i>{r.symbol}</i>
+      </>
+    );
+  }
+  return coinLabel(r);
+}
+
+const issuersText = (c: CompanyView): string =>
+  [...c.issuers]
+    .sort((a, b) => (knownRank(a) ?? 9) - (knownRank(b) ?? 9) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map(issuerName)
+    .join(', ');
+
+const since = (t: number | null, now: number): number | null => (t === null ? null : Math.max(0, now - t));
+
+// ---- the columns shared by the company tables
+
+const C = {
+  name: { id: 'name', heading: 'Name', numeric: false, value: companyLabel, title: companyLabel },
+  ticker: { id: 'ticker', heading: 'Ticker', numeric: false, value: ticker, title: (c) => ticker(c) ?? NA },
+  type: { id: 'type', heading: 'Type', numeric: false, value: (c) => c.assetType, title: (c) => c.assetType ?? NA },
+  issuers: { id: 'issuers', heading: 'Issuers', numeric: false, value: issuersText, cell: (c) => <IssuerChips issuers={c.issuers} />, title: issuersText },
+  price: { id: 'price', heading: 'Solana price', numeric: true, value: (c) => c.solana.priceUsd, cell: (c) => money(c.solana.priceUsd), defaultDesc: true },
+  mcap: { id: 'mcap', heading: 'Market cap (all chains)', numeric: true, value: (c) => c.marketCapUsd, cell: (c) => money(c.marketCapUsd), defaultDesc: true },
+} satisfies Record<string, Column<CompanyView>>;
+
+const counts = (c: CompanyView) => c.planet?.counts ?? null;
+
+export const PLANET_COLUMNS: Column<CompanyView>[] = [
+  C.name,
+  C.ticker,
+  C.type,
+  C.issuers,
+  { id: 'heat', heading: 'Heat rank', numeric: true, value: (c) => c.heatRank, cell: (c) => (c.unlisted ? 'unlisted' : count(c.heatRank)) },
+  C.price,
+  { id: 'volume', heading: 'Solana 24h volume', numeric: true, value: (c) => c.solana.volume24hUsd, cell: (c) => money(c.solana.volume24hUsd), defaultDesc: true },
+  C.mcap,
+  {
+    id: 'coins',
+    heading: 'Paired memecoins',
+    numeric: true,
+    value: (c) => {
+      const n = counts(c);
+      return n === null ? null : n.moon + n.asteroid + n.dust + n.faded;
+    },
+    defaultDesc: true,
+  },
+  { id: 'moons', heading: 'Moons', numeric: true, value: (c) => counts(c)?.moon ?? null, defaultDesc: true },
+  { id: 'launches', heading: 'Launches in 24h', numeric: true, value: (c) => c.planet?.launches24h ?? null, defaultDesc: true },
+];
+
+export const STAR_COLUMNS: Column<CompanyView>[] = [C.name, C.ticker, C.type, C.issuers, C.price, C.mcap];
+
+// ---- the memecoin tables
+
+const M = {
+  name: { id: 'name', heading: 'Name', numeric: false, value: (r) => coinLabel(r), cell: coinName, title: (r) => coinLabel(r) },
+  planet: { id: 'planet', heading: 'Planet', numeric: false, value: (r) => r.planetLabel, title: (r) => r.planetLabel },
+  liquidity: { id: 'liquidity', heading: 'Liquidity', numeric: true, value: (r) => r.liquidityUsd, cell: (r) => money(r.liquidityUsd), defaultDesc: true },
+  volume: { id: 'volume', heading: '24h volume', numeric: true, value: (r) => r.volume24hUsd, cell: (r) => money(r.volume24hUsd), defaultDesc: true },
+  age: { id: 'age', heading: 'Age', numeric: true, value: (r, now) => since(r.firstPoolCreatedAt, now), cell: (r, now) => age(r.firstPoolCreatedAt, now) },
+  origin: { id: 'origin', heading: 'Origin', numeric: false, value: (r) => r.originDex, title: (r) => r.originDex ?? NA },
+} satisfies Record<string, Column<CoinRow>>;
+
+export const MOON_COLUMNS: Column<CoinRow>[] = [
+  M.name,
+  M.planet,
+  M.liquidity,
+  M.volume,
+  { id: 'change', heading: '24h change', numeric: true, value: (r) => r.change24hPct, cell: (r) => signed(r.change24hPct), defaultDesc: true },
+  M.age,
+  M.origin,
+  { id: 'since', heading: 'Moon since', numeric: true, value: (r) => r.tierSince, cell: (r) => when(r.tierSince), defaultDesc: true },
+];
+
+export const ASTEROID_COLUMNS: Column<CoinRow>[] = [
+  M.name,
+  M.planet,
+  // Task 12 replaces this cell with the tier badge.
+  { id: 'tier', heading: 'Tier', numeric: false, value: (r) => r.tier, cell: (r) => <span className={`tier tier-${r.tier}`}>{r.tier}</span> },
+  M.liquidity,
+  M.volume,
+  M.age,
+  M.origin,
+  { id: 'active', heading: 'Last active', numeric: true, value: (r, now) => since(r.lastActiveAt, now), cell: (r, now) => age(r.lastActiveAt, now) },
+];
+
+// ---- sorting
+
+const DEFAULT_SORTS: Record<Tab, { col: string; desc: boolean }> = {
+  planets: { col: 'heat', desc: false },
+  moons: { col: 'liquidity', desc: true },
+  asteroids: { col: 'volume', desc: true },
+  stars: { col: 'mcap', desc: true },
+};
+
+export const defaultSort = (tab: Tab): { col: string; desc: boolean } => DEFAULT_SORTS[tab];
+
+/** The sort a tab shows: the view's when it names one of the tab's columns, else the tab's default. */
+export function resolveSort<T>(tab: Tab, columns: Column<T>[], sort: View['sort']): { col: Column<T>; desc: boolean } {
+  const chosen = sort === null ? undefined : columns.find((c) => c.id === sort.col);
+  if (chosen !== undefined && sort !== null) return { col: chosen, desc: sort.desc };
+  const d = DEFAULT_SORTS[tab];
+  return { col: columns.find((c) => c.id === d.col) ?? columns[0]!, desc: d.desc };
+}
+
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+function compareValues(a: string | number, b: string | number): number {
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return byCodeUnit(String(a).toLowerCase(), String(b).toLowerCase());
+}
+
+/** Rows sorted by a column. Nulls go last in both directions; ties go by row key, then by input order. */
+export function sortRows<T>(rows: T[], col: Column<T>, desc: boolean, now: number, key?: (r: T) => string): T[] {
+  const keyed = rows.map((row, i) => {
+    const v = col.value(row, now);
+    return { row, i, v: typeof v === 'number' && !Number.isFinite(v) ? null : v, k: key?.(row) ?? '' };
+  });
+  keyed.sort((x, y) => {
+    if (x.v === null || y.v === null) {
+      if (x.v !== y.v) return x.v === null ? 1 : -1;
+    } else {
+      const c = compareValues(x.v, y.v);
+      if (c !== 0) return desc ? -c : c;
+    }
+    return byCodeUnit(x.k, y.k) || x.i - y.i;
+  });
+  return keyed.map((x) => x.row);
+}
+
+// ---- filters
+
+/** The tiers the Asteroids tab shows when the view names none. */
+export const DEFAULT_TIERS: readonly Tier[] = ['asteroid', 'dust'];
+
+const contains = (text: string | null, q: string): boolean => text !== null && text.toLowerCase().includes(q);
+
+/** The text filter over companies: name or ticker, case-insensitively, or the exact start of a token mint. */
+export function filterCompanies(rows: CompanyView[], v: View): CompanyView[] {
+  const q = v.q;
+  if (q === '') return rows;
+  const lower = q.toLowerCase();
+  return rows.filter((c) => contains(c.name, lower) || contains(c.symbol, lower) || c.issuers.some((i) => i.tokens.some((t) => t.mint.startsWith(q))));
+}
+
+const DAY = 86400;
+
+/** The memecoin filters of a view: text, planet, tiers (default asteroid and dust), origin, age in days and minimum liquidity. */
+export function filterCoins(rows: CoinRow[], v: View, now: number): CoinRow[] {
+  const q = v.q;
+  const lower = q.toLowerCase();
+  const tiers = new Set<Tier>(v.tiers ?? DEFAULT_TIERS);
+  const ageBound = v.ageMinDays !== null || v.ageMaxDays !== null;
+  return rows.filter((r) => {
+    if (!tiers.has(r.tier)) return false;
+    if (v.planet !== null && r.companyId !== v.planet) return false;
+    if (v.origin !== null && r.originDex !== v.origin) return false;
+    if (v.minLiquidityUsd !== null && (r.liquidityUsd === null || r.liquidityUsd < v.minLiquidityUsd)) return false;
+    if (ageBound) {
+      if (r.firstPoolCreatedAt === null) return false;
+      const days = (now - r.firstPoolCreatedAt) / DAY;
+      if (v.ageMinDays !== null && days < v.ageMinDays) return false;
+      if (v.ageMaxDays !== null && days > v.ageMaxDays) return false;
+    }
+    if (q === '') return true;
+    return contains(r.name, lower) || contains(r.symbol, lower) || contains(r.planetTicker, lower) || contains(r.planetName, lower) || r.mint.startsWith(q);
+  });
+}

@@ -1,4 +1,5 @@
 import { useData } from './data/store.js';
+import { TablesPage } from './table/TablesPage.js';
 
 /** The page shell: wordmark, freshness label, the ruled frame, the tables region and the attribution. */
 export function App() {
@@ -13,7 +14,9 @@ export function App() {
           {freshness.label}
         </span>
       </header>
-      <main className="tables" aria-label="Tables"></main>
+      <main className="tables" aria-label="Tables">
+        <TablesPage />
+      </main>
       <footer className="colophon">
         <a className="colophon-link" href="?how=">
           How it works

@@ -1,0 +1,344 @@
+/* The tables (visual direction 7.7). Colours come from tokens.css only. */
+
+.tables-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 18px;
+}
+
+/* Tabs in the display face; the active one underlined in gold. */
+.tabs {
+  display: flex;
+  gap: 28px;
+  border-bottom: 1px solid var(--ink-18);
+}
+
+.tab {
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--ink-55);
+  font-family: var(--font-display);
+  font-size: var(--size-planet-label-small);
+  letter-spacing: var(--tracking-display);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.tab[aria-selected='true'] {
+  color: var(--ink);
+  border-bottom-color: var(--gold);
+}
+
+.tab-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.table-note {
+  margin: 12px 0 0;
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--ink-60);
+}
+
+/* Filters */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 20px;
+  margin: 12px 0 8px;
+}
+
+.filters .filters {
+  margin: 0;
+}
+
+.filter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.filter-label {
+  padding: 0;
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+  color: var(--ink-55);
+}
+
+.filter input,
+.filter select {
+  padding: 3px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--ink-35);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: var(--size-table);
+  font-variant-numeric: var(--numbers);
+}
+
+.filter select option {
+  background-color: var(--paper);
+  color: var(--ink);
+}
+
+.filter input[aria-invalid='true'] {
+  border-bottom-color: var(--down);
+}
+
+.filter-note {
+  align-self: flex-end;
+  padding-bottom: 4px;
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--down);
+}
+
+.filter-text input {
+  width: 220px;
+}
+
+.filter-number input {
+  width: 110px;
+}
+
+.filter input::placeholder {
+  color: var(--ink-35);
+  font-style: italic;
+}
+
+.filter-tiers {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.filter-tiers legend {
+  float: left;
+  margin-right: 4px;
+}
+
+.tier-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--size-table);
+}
+
+.tier-choice input {
+  accent-color: var(--ink);
+}
+
+/* The scroll area fills what is left of the page; the rows scroll under the sticky headings. */
+.table-scroll {
+  flex: 1;
+  min-height: 240px;
+  overflow: auto;
+  border-top: 1px solid var(--ink-35);
+}
+
+/* Fixed layout with a width for every column: rows never reflow while scrolling, and no name widens a column. */
+.data-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--size-table);
+  font-variant-numeric: var(--numbers);
+}
+
+.data-table caption {
+  padding: 6px 0;
+  caption-side: top;
+  text-align: left;
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--ink-55);
+}
+
+.data-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0;
+  border-bottom: 1px solid var(--ink-35);
+  background-color: var(--paper);
+  text-align: left;
+  vertical-align: bottom;
+  font-weight: 400;
+}
+
+.data-table th.num {
+  text-align: right;
+}
+
+.data-table th button {
+  width: 100%;
+  padding: 8px 10px 6px;
+  border: 0;
+  background: none;
+  color: var(--ink-55);
+  font-family: var(--font-text);
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.data-table th[aria-sort='ascending'] button,
+.data-table th[aria-sort='descending'] button {
+  color: var(--ink);
+}
+
+.sort-mark {
+  display: inline-block;
+  min-width: 1em;
+  margin-left: 3px;
+  letter-spacing: 0;
+  text-align: center;
+}
+
+/* One line per row at a fixed height (DataTable's ROW_HEIGHT): a long or hostile name is cut, never wrapped. */
+.data-table td {
+  height: 30px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--ink-18);
+  line-height: 29px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.data-table td.num {
+  text-align: right;
+}
+
+.data-table td i {
+  color: var(--ink-55);
+}
+
+.data-table tr.row {
+  height: 30px;
+  cursor: pointer;
+}
+
+.data-table tr.row:hover {
+  background-color: var(--ink-07);
+}
+
+.data-table tr.row:focus {
+  outline: none;
+}
+
+/* The focus ring in the selection colour, drawn on the cells: outlines on table rows are not drawn everywhere. */
+.data-table tr.row:focus-visible td {
+  box-shadow:
+    inset 0 1px 0 var(--focus),
+    inset 0 -1px 0 var(--focus);
+}
+
+.data-table tr.row:focus-visible td:first-child {
+  box-shadow:
+    inset 1px 1px 0 var(--focus),
+    inset 0 -1px 0 var(--focus);
+}
+
+.data-table tr.row:focus-visible td:last-child {
+  box-shadow:
+    inset -1px 1px 0 var(--focus),
+    inset 0 -1px 0 var(--focus);
+}
+
+.data-table tr.spacer td {
+  height: auto;
+  padding: 0;
+  border: 0;
+}
+
+.data-table tr.empty td {
+  padding: 16px 10px;
+  font-style: italic;
+  color: var(--ink-60);
+}
+
+.up {
+  color: var(--up);
+}
+
+.down {
+  color: var(--down);
+}
+
+/* Tier, as plain text until the badge replaces it. */
+.tier-asteroid {
+  color: var(--asteroid);
+}
+
+.tier-dust {
+  color: var(--ink-60);
+}
+
+.tier-faded {
+  font-style: italic;
+  color: var(--ink-35);
+}
+
+/* Issuer chips: a hollow ring in the issuer's colour, then the name in italic. */
+.chip {
+  margin-right: 12px;
+  font-style: italic;
+}
+
+.chip-ring {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border: 2px solid var(--chip);
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.chip-issuer-xstocks { --chip: var(--issuer-xstocks); }
+.chip-issuer-ondo { --chip: var(--issuer-ondo); }
+.chip-issuer-backpack { --chip: var(--issuer-backpack); }
+.chip-issuer-4 { --chip: var(--issuer-4); }
+.chip-issuer-5 { --chip: var(--issuer-5); }
+.chip-issuer-6 { --chip: var(--issuer-6); }
+.chip-issuer-unknown { --chip: var(--issuer-unknown); }
+
+/* Column widths. With a fixed layout the table is never narrower than their sum; the scroll area scrolls sideways. */
+.col-name { width: 220px; }
+.col-ticker { width: 80px; }
+.col-type { width: 90px; }
+.col-issuers { width: 170px; }
+.col-heat { width: 80px; }
+.col-price { width: 110px; }
+.col-volume { width: 120px; }
+.col-mcap { width: 130px; }
+.col-coins { width: 100px; }
+.col-moons { width: 80px; }
+.col-launches { width: 100px; }
+.col-planet { width: 110px; }
+.col-tier { width: 90px; }
+.col-liquidity { width: 120px; }
+.col-change { width: 110px; }
+.col-age { width: 80px; }
+.col-origin { width: 140px; }
+.col-since { width: 150px; }
+.col-active { width: 110px; }

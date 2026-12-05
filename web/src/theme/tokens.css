@@ -28,6 +28,7 @@
   --ink-55: rgba(233, 223, 198, 0.55); /* small caps labels */
   --ink-35: rgba(233, 223, 198, 0.35); /* page frame, panel inset rule */
   --ink-18: rgba(233, 223, 198, 0.18); /* row hairlines */
+  --ink-07: rgba(233, 223, 198, 0.07); /* table row hover wash (7.7) */
 
   /* Background treatment: the vignette darkens the corners to 60% */
   --vignette: rgba(0, 0, 0, 0.4);
