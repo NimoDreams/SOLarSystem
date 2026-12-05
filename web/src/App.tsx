@@ -1,9 +1,13 @@
+import { ArrivalsFeed } from './cards/ArrivalsFeed.js';
+import { SidePanel } from './cards/SidePanel.js';
 import { useData } from './data/store.js';
+import { useView } from './state/useView.js';
 import { TablesPage } from './table/TablesPage.js';
 
-/** The page shell: wordmark, freshness label, the ruled frame, the tables region and the attribution. */
+/** The page shell: wordmark, freshness label, the ruled frame, the feed, the tables, the panel and the attribution. */
 export function App() {
   const { freshness } = useData();
+  const { view } = useView();
   return (
     <div className="frame">
       <header className="masthead">
@@ -14,9 +18,13 @@ export function App() {
           {freshness.label}
         </span>
       </header>
-      <main className="tables" aria-label="Tables">
-        <TablesPage />
-      </main>
+      <div className={view.company === null ? 'workspace' : 'workspace workspace-panel'}>
+        <ArrivalsFeed />
+        <main className="tables" aria-label="Tables">
+          <TablesPage />
+        </main>
+        <SidePanel />
+      </div>
       <footer className="colophon">
         <a className="colophon-link" href="?how=">
           How it works

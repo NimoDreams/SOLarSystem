@@ -1,0 +1,84 @@
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ArrivalsFeed } from '../src/cards/ArrivalsFeed.js';
+import { closeOpenDisclosure } from '../src/cards/disclosure.js';
+import { at, dataFrom, fakeStore, renderWith, search } from './cards-helpers.js';
+import { addr, arrival, company, T0 } from './data-fixtures.js';
+
+beforeEach(() => at(''));
+afterEach(() => {
+  cleanup();
+  closeOpenDisclosure();
+});
+
+const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.feed-row')];
+const reasonOf = (b: HTMLElement): HTMLElement => document.getElementById(b.getAttribute('aria-controls')!)!;
+
+function feed(events: Parameters<typeof arrival>[0][]) {
+  const store = fakeStore(dataFrom({ companies: [company()], arrivals: events.map((e) => arrival(e)) }));
+  renderWith(store, <ArrivalsFeed />);
+  return store;
+}
+
+describe('the arrivals feed', () => {
+  it('shows launches newest first with the coin, a gold arrow, the planet, the origin and the age', () => {
+    feed([
+      { at: T0 - 3600, mint: addr('old'), name: 'Older' },
+      { at: T0 - 120, mint: addr('new'), name: 'Newcomer', originDex: 'pump-fun' },
+      { at: T0 - 600, mint: addr('mid'), name: null, symbol: null, originDex: null },
+    ]);
+    expect(screen.getByText('New arrivals')).toBeTruthy();
+    const [first, second, third] = rows();
+    expect(first!.textContent).toContain('Newcomer');
+    expect(first!.querySelector('.feed-arrow')!.getAttribute('aria-hidden')).toBe('true');
+    expect(first!.textContent).toContain('launched on');
+    expect(first!.textContent).toContain('NVDA');
+    expect(first!.textContent).toContain('pump-fun, 2 min ago');
+    expect(second!.textContent).toContain(`${addr('mid').slice(0, 4)}\u2026`);
+    expect(second!.textContent).toContain('origin not available, 10 min ago');
+    expect(third!.textContent).toContain('Older');
+  });
+
+  it('the coin opens its card and the ticker opens its planet', () => {
+    feed([{ mint: addr('new'), name: 'Newcomer' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Newcomer' }));
+    expect(search().get('company')).toBe('nvidia');
+    expect(search().get('coin')).toBe(addr('new'));
+    fireEvent.click(screen.getByRole('button', { name: 'NVDA' }));
+    expect(search().get('company')).toBe('nvidia');
+    expect(search().get('coin')).toBeNull();
+  });
+
+  it('a launch explains itself with its origin', () => {
+    feed([{ detail: { liquidityUsd: 2500 }, originDex: 'pump-fun' }]);
+    const why = screen.getByRole('button', { name: /Why/ });
+    fireEvent.click(why);
+    expect(why.getAttribute('aria-expanded')).toBe('true');
+    expect(reasonOf(why).textContent).toContain('Launched with $2,500 of liquidity. Origin: pump-fun.');
+    expect(within(reasonOf(why)).queryByRole('link')).toBeNull();
+  });
+
+  it('the feed explains a promotion with the values stored with the event', () => {
+    feed([
+      { kind: 'promoted', name: 'Rising', mint: addr('rise'), ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 61234, threshold: 45000 } },
+      { kind: 'demoted', at: T0 - 900, name: 'Falling', mint: addr('fall'), detail: { liquidityUsd: 21900, threshold: 25000, checks: 2 } },
+      { kind: 'star_to_planet', at: T0 - 1800, name: null, symbol: null },
+    ]);
+    const [promoted, demoted, star] = rows();
+    expect(promoted!.textContent).toContain('Rising became a moon of NVDA');
+    expect(demoted!.textContent).toContain('Falling is no longer a moon of NVDA');
+    expect(star!.textContent).toContain('NVDA became a planet');
+    const why = within(promoted!).getByRole('button', { name: /Why/ });
+    fireEvent.click(why);
+    expect(reasonOf(why).textContent).toContain('Became a moon: liquidity $61,234, at or above the $45,000 bar.');
+    expect(within(reasonOf(why)).getByRole('link', { name: 'How this works' }).getAttribute('href')).toBe('?how=rule-moonLiquidityUsd');
+  });
+
+  it('a row new since the last poll flashes, and nothing flashes on the first load', () => {
+    const store = feed([{ mint: addr('one'), name: 'One' }]);
+    expect(rows().filter((r) => r.classList.contains('feed-new'))).toEqual([]);
+    store.update(dataFrom({ companies: [company()], arrivals: [arrival({ at: T0 - 10, mint: addr('two'), name: 'Two' }), arrival({ mint: addr('one'), name: 'One' })] }));
+    const fresh = rows().filter((r) => r.classList.contains('feed-new'));
+    expect(fresh.map((r) => r.textContent!.includes('Two'))).toEqual([true]);
+  });
+});

@@ -4,7 +4,9 @@ import type { Tier } from '@solarsystem/shared';
 import type { CoinView, CompanyView } from '../data/merge.js';
 import { age, coinLabel, count, money, NA, percent, when } from '../format.js';
 import type { Tab, View } from '../state/url.js';
-import { IssuerChips, issuerName } from './IssuerChips.js';
+import { IssuerChips, issuerName } from '../cards/IssuerChip.js';
+import { TierBadge } from '../cards/TierBadge.js';
+import { useData } from '../data/store.js';
 import { knownRank } from './issuers.js';
 
 export interface Column<T> {
@@ -71,6 +73,12 @@ const issuersText = (c: CompanyView): string =>
 
 const since = (t: number | null, now: number): number | null => (t === null ? null : Math.max(0, now - t));
 
+/** A row's tier badge, explained with the rules the recorder ran with. */
+function RowTierBadge({ row, now }: { row: CoinRow; now: number }) {
+  const { rules } = useData();
+  return <TierBadge facts={row} rules={rules} now={now} />;
+}
+
 // ---- the columns shared by the company tables
 
 const C = {
@@ -134,8 +142,7 @@ export const MOON_COLUMNS: Column<CoinRow>[] = [
 export const ASTEROID_COLUMNS: Column<CoinRow>[] = [
   M.name,
   M.planet,
-  // Task 12 replaces this cell with the tier badge.
-  { id: 'tier', heading: 'Tier', numeric: false, value: (r) => r.tier, cell: (r) => <span className={`tier tier-${r.tier}`}>{r.tier}</span> },
+  { id: 'tier', heading: 'Tier', numeric: false, value: (r) => r.tier, cell: (r, now) => <RowTierBadge row={r} now={now} /> },
   M.liquidity,
   M.volume,
   M.age,

@@ -83,11 +83,59 @@ a {
   color: var(--ink-60);
 }
 
-.tables {
+/* The feed, the tables and the panel (decision 9): three columns at 1,200 px and wider, the panel's only while
+   it is open, so a closed panel never narrows the tables. Narrower, the feed folds above the tables; under
+   900 px the panel covers the tables. */
+.workspace {
   flex: 1;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'feed tables';
+  gap: 20px;
+  min-height: 0;
+  margin-top: 18px;
+}
+
+.workspace-panel {
+  grid-template-columns: 232px minmax(0, 1fr) 300px;
+  grid-template-areas: 'feed tables panel';
+}
+
+.tables {
+  grid-area: tables;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
+}
+
+@media (max-width: 1199.98px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'feed' 'tables';
+  }
+
+  .workspace-panel {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-areas: 'feed panel' 'tables panel';
+  }
+}
+
+@media (max-width: 899.98px) {
+  .workspace-panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'feed' 'tables';
+  }
+
+  .workspace-panel .side-panel {
+    position: fixed;
+    inset: 24px;
+    z-index: 20;
+    padding: 8px;
+    background-color: var(--paper);
+  }
 }
 
 .colophon {

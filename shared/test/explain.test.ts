@@ -71,6 +71,19 @@ describe('explainTier', () => {
     expect(explainTier(facts({ tier: 'dust' }), RULES, 0).text).toContain('not available');
     expect(explainTier(facts({ tier: 'faded' }), RULES, 0).text).toContain('not available');
   });
+  it('leaves out the since clause when the tier start is not known, and invents no time', () => {
+    expect(explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 61200 }), RULES, 0).text).toBe('Moon: liquidity $61,200, at or above the $50,000 bar.');
+    expect(explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 31000 }), RULES, 0).text).toBe(
+      'Moon: liquidity $31,000 is under the $50,000 entry bar but not under $25,000, so it keeps the title.',
+    );
+    const low = explainTier(facts({ tier: 'moon', tierSince: null, liquidityUsd: 21900, lowSince: T('2026-12-03T09:00:00Z') }), RULES, 0);
+    expect(low.text).toBe('Moon: liquidity $21,900 is under the $50,000 entry bar and under $25,000, but it has not been demoted yet.');
+    expect(low.pending).toContain('3 Dec 09:00 UTC');
+    expect(explainTier(facts({ tier: 'moon', tierSince: null }), RULES, 0).text).toBe('Moon: liquidity not available.');
+    for (const tier of ['moon', 'asteroid', 'dust', 'faded'] as const) {
+      expect(explainTier(facts({ tier, tierSince: null, liquidityUsd: 61200 }), RULES, 0).text).not.toMatch(/since\b.*(UTC|not available)|1 Jan/);
+    }
+  });
   it('follows the rule values', () => {
     const r = explainTier(facts({ tier: 'moon', liquidityUsd: 80000 }), buildRules({ moonLiquidityUsd: 75000 }), 0);
     expect(r.text).toContain('$75,000');
