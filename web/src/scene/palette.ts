@@ -40,3 +40,27 @@ export type PaletteName = keyof typeof PALETTE;
 export function paletteColour(name: string): string {
   return Object.hasOwn(PALETTE, name) ? PALETTE[name as PaletteName] : PALETTE['--issuer-unknown'];
 }
+
+/** The type of tokens.css that the scene draws with (visual direction section 4), under the same test as the colours. */
+export const TYPE = {
+  '--font-display': "'Bodoni Moda', serif",
+  '--font-text': "'Source Serif 4', serif",
+  '--size-planet-label': 16,
+  '--size-planet-label-small': 12,
+  '--size-sub-label': 11.5,
+} as const;
+
+/** Red, green and blue of a #rrggbb colour, each 0..1, as the canvas would paint them (no colour-space change). */
+export function rgb01(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+/** A #rrggbb colour at an opacity, as a canvas fill or stroke style. */
+export function withAlpha(hex: string, alpha: number): string {
+  const [r, g, b] = rgb01(hex);
+  return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${alpha})`;
+}
+
+/** Ink at an opacity: the colour of every ruled line and label in the scene. */
+export const ink = (alpha: number): string => withAlpha(PALETTE['--ink'], alpha);

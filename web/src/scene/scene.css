@@ -1,0 +1,36 @@
+/* The sky scene: one host holding three stacked canvases (visual direction 5 and 9). Colours come from tokens.css.
+   The canvases are made by the renderer; their pixel sizes are set as width and height, never as styles. */
+.sky {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--paper);
+  /* Dragging the sky (plan 4, task 4) must never select text or scroll the page. */
+  user-select: none;
+  touch-action: none;
+}
+
+/* Only the host takes the pointer: the layers are pictures. */
+.sky-layer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* The sky alone in the window: the dev-only page of `?scene=1`, until the sky becomes the page (plan 4, task 5). */
+.sky-page {
+  position: fixed;
+  inset: 0;
+}
+
+.sky-page-attribution {
+  position: absolute;
+  right: 36px;
+  bottom: 30px;
+  font-style: italic;
+  font-size: var(--size-attribution);
+  color: var(--ink-60);
+}

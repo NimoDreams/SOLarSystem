@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PALETTE } from '../../src/scene/palette.js';
+import { ink, PALETTE, rgb01, TYPE, withAlpha } from '../../src/scene/palette.js';
 import { read, WEB } from '../helpers.js';
 
 /** Every custom property of tokens.css whose value is a colour (hex or rgba). */
@@ -21,5 +21,24 @@ describe('PALETTE', () => {
     expect(css.get('--gold')).toBe('#d0a95c');
     expect(Object.keys(PALETTE).sort()).toEqual([...css.keys()].sort());
     for (const [name, value] of css) expect(PALETTE[name as keyof typeof PALETTE], name).toBe(value);
+  });
+});
+
+describe('TYPE', () => {
+  it('holds the faces and label sizes of tokens.css with the same values', () => {
+    const css = read(path.join(WEB, 'src/theme/tokens.css'));
+    for (const [name, value] of Object.entries(TYPE)) {
+      const inCss = new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(css)?.[1]?.trim();
+      expect(inCss, name).toBe(typeof value === 'number' ? `${value}px` : value);
+    }
+  });
+});
+
+describe('colour helpers', () => {
+  it('reads a hex colour as the canvas paints it, and writes it at an opacity', () => {
+    expect(rgb01('#ff0080')).toEqual([1, 0, 128 / 255]);
+    expect(withAlpha('#0f1a2b', 0.5)).toBe('rgba(15, 26, 43, 0.5)');
+    expect(ink(0.35)).toBe(PALETTE['--ink-35']);
+    expect(ink(0.07)).toBe(PALETTE['--ink-07']);
   });
 });

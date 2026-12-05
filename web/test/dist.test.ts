@@ -112,6 +112,42 @@ describe('the built site', () => {
     }
   });
 
+  it('keeps three.js out of the entry script', () => {
+    // The sky is mounted only in a dev build for now (web/src/main.tsx), so no built file may hold three.js at all.
+    // When the gate goes (plan 4, task 5) this becomes: the entry script does not, another chunk under assets/ does.
+    const html = read(path.join(DIST, 'index.html'));
+    const entry = /<script[^>]*\ssrc="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
+    expect(entry).toBeDefined();
+    expect(read(path.join(DIST, entry!)).includes('WebGLRenderer')).toBe(false);
+    for (const file of distFiles()) {
+      const text = readFileSync(file).toString('latin1');
+      for (const mark of ['WebGLRenderer', 'gl_PointSize', 'sky-layer']) expect(text.includes(mark), `${file}: ${mark}`).toBe(false);
+    }
+  });
+
+  it('the source reaches three.js only through the renderer, which only SkyView loads, on demand', () => {
+    const src = path.join(WEB, 'src');
+    const rel = (f: string): string => path.relative(src, f).split(path.sep).join('/');
+    const sources = walk(src).filter((f) => /\.tsx?$/.test(f));
+    // three.js by name only, and only from the files of scene/render/.
+    const three = sources.filter((f) => /from\s+'three[^']*'|import\(\s*'three/.test(read(f)));
+    expect(three.length).toBeGreaterThan(0);
+    for (const f of three) {
+      expect(rel(f), rel(f)).toMatch(/^scene\/render\//);
+      expect(read(f), rel(f)).not.toMatch(/'three\/[^']*'/);
+    }
+    // Nothing outside scene/render/ imports from it, except SkyView's one dynamic import of the renderer.
+    const reach = (f: string): string[] => [...read(f).matchAll(/(import\s*\(|from)\s*'([^']*render\/[^']*)'/g)].map((m) => `${m[1]!.startsWith('import') ? 'dynamic' : 'static'} ${m[2]}`);
+    const outside = sources.filter((f) => !rel(f).startsWith('scene/render/') && reach(f).length > 0);
+    expect(outside.map(rel)).toEqual(['scene/SkyView.tsx']);
+    expect(reach(outside[0]!)).toEqual(['dynamic ./render/renderer.js']);
+    // SkyView itself is reached only by a dynamic import behind the dev-build gate.
+    const users = sources.filter((f) => /SkyView\.js'/.test(read(f)));
+    expect(users.map(rel)).toEqual(['main.tsx']);
+    expect(read(users[0]!)).toMatch(/import\.meta\.env\.DEV\s*&&[^;{]*\)\s*\{?\s*(?:void\s+)?import\('\.\/scene\/SkyView\.js'\)/);
+    expect(read(users[0]!)).not.toMatch(/from\s+'\.\/scene\/SkyView\.js'/);
+  });
+
   it('no text file has a raw control, bidi or zero-width character', () => {
     const text = distFiles().filter((f) => isText(readFileSync(f)));
     for (const file of text) {
