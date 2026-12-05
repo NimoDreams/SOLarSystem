@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_VIEW, parseView, toSearch } from '../src/state/url.js';
+
+const MINT = 'Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8';
+
+describe('parseView', () => {
+  it('gives the default view for an empty query and back', () => {
+    expect(parseView('')).toEqual(DEFAULT_VIEW);
+    expect(parseView('?')).toEqual(DEFAULT_VIEW);
+    expect(toSearch(DEFAULT_VIEW)).toBe('');
+  });
+
+  it('reads every parameter', () => {
+    expect(parseView('?tab=asteroids&sort=-liquidity&tier=dust,asteroid&planet=nvidia&age=0-7&liq=1000')).toMatchObject({
+      tab: 'asteroids',
+      sort: { col: 'liquidity', desc: true },
+      tiers: ['asteroid', 'dust'],
+      planet: 'nvidia',
+      ageMinDays: 0,
+      ageMaxDays: 7,
+      minLiquidityUsd: 1000,
+    });
+    expect(parseView('?sort=liquidity').sort).toEqual({ col: 'liquidity', desc: false });
+  });
+
+  it('drops what it does not understand', () => {
+    expect(parseView('?tab=nope&tier=x,moon&liq=abc&age=z')).toMatchObject({
+      tab: 'planets',
+      tiers: ['moon'],
+      minLiquidityUsd: null,
+      ageMinDays: null,
+    });
+    expect(parseView('?tier=x,y').tiers).toBeNull();
+    expect(parseView('?sort=<b>').sort).toBeNull();
+    expect(parseView('?sort=-').sort).toBeNull();
+  });
+
+  it('keeps a coin only when it is an address and has a company', () => {
+    expect(parseView('?company=nvidia&coin=not-base58').coin).toBeNull();
+    expect(parseView(`?coin=${MINT}`).coin).toBeNull();
+    expect(parseView(`?company=nvidia&coin=${MINT}`)).toMatchObject({ company: 'nvidia', coin: MINT });
+  });
+
+  it('caps and cleans text', () => {
+    expect(parseView('?q=' + 'a'.repeat(5000)).q.length).toBe(64);
+    expect(parseView('?q=a%E2%80%AEb%00c').q).toBe('abc');
+    expect(parseView('?company=' + 'b'.repeat(500)).company?.length).toBe(120);
+    expect(parseView('?planet=%E2%80%8B').planet).toBeNull();
+    expect(parseView('?origin=' + 'c'.repeat(500)).origin?.length).toBe(120);
+  });
+
+  it('accepts only a plain how', () => {
+    expect(parseView('?how=%3Cscript%3E').how).toBeNull();
+    expect(parseView('?how=' + 'a'.repeat(41)).how).toBeNull();
+    expect(parseView('?how=').how).toBe('');
+    expect(parseView('?how=rule-fadeAfterDays').how).toBe('rule-fadeAfterDays');
+    expect(parseView('').how).toBeNull();
+  });
+
+  it('never throws on a mangled query', () => {
+    expect(() => parseView('?%E0%A4%A&=&&tab')).not.toThrow();
+    expect(() => parseView('%%%')).not.toThrow();
+    expect(parseView('?%E0%A4%A&=&&tab')).toEqual(DEFAULT_VIEW);
+  });
+
+  it('puts tiers in canonical order without duplicates', () => {
+    expect(parseView('?tier=faded,dust,moon,dust,asteroid').tiers).toEqual(['moon', 'asteroid', 'dust', 'faded']);
+    expect(toSearch(parseView('?tier=dust,moon,dust'))).toBe('?tier=moon,dust');
+  });
+
+  it('bounds numbers and ages', () => {
+    expect(parseView('?liq=-5').minLiquidityUsd).toBeNull();
+    expect(parseView('?liq=1e3').minLiquidityUsd).toBeNull();
+    expect(parseView('?liq=Infinity').minLiquidityUsd).toBeNull();
+    expect(parseView('?liq=1000000000000').minLiquidityUsd).toBe(1e12);
+    expect(parseView('?liq=1000000000001').minLiquidityUsd).toBeNull();
+    expect(parseView('?liq=0').minLiquidityUsd).toBe(0);
+    expect(parseView('?age=7-30')).toMatchObject({ ageMinDays: 7, ageMaxDays: 30 });
+    expect(parseView('?age=7-')).toMatchObject({ ageMinDays: 7, ageMaxDays: null });
+    expect(parseView('?age=-30')).toMatchObject({ ageMinDays: null, ageMaxDays: 30 });
+    expect(parseView('?age=30-7')).toMatchObject({ ageMinDays: null, ageMaxDays: null });
+    expect(parseView('?age=7-1000000000001')).toMatchObject({ ageMinDays: 7, ageMaxDays: null });
+    expect(parseView('?age=-')).toMatchObject({ ageMinDays: null, ageMaxDays: null });
+    expect(parseView('?age=7')).toMatchObject({ ageMinDays: null, ageMaxDays: null });
+  });
+});
+
+describe('toSearch', () => {
+  it('writes parameters in the fixed order and omits defaults', () => {
+    const v = {
+      ...DEFAULT_VIEW,
+      how: 'x',
+      coin: MINT,
+      company: 'nvidia',
+      minLiquidityUsd: 5,
+      ageMinDays: 1,
+      ageMaxDays: null,
+      origin: 'pump',
+      tiers: ['moon' as const],
+      planet: 'p',
+      q: 'hi there',
+      sort: { col: 'liquidity', desc: true },
+      tab: 'stars' as const,
+    };
+    expect(toSearch(v)).toBe(
+      `?tab=stars&sort=-liquidity&q=hi%20there&planet=p&tier=moon&origin=pump&age=1-&liq=5&company=nvidia&coin=${MINT}&how=x`,
+    );
+    expect(toSearch({ ...DEFAULT_VIEW, tab: 'planets', q: 'a' })).toBe('?q=a');
+  });
+
+  it('writes how as an empty value for the page and omits null', () => {
+    expect(toSearch({ ...DEFAULT_VIEW, how: '' })).toBe('?how=');
+    expect(toSearch({ ...DEFAULT_VIEW, how: null })).toBe('');
+  });
+
+  it('never uses a fragment and escapes what needs it', () => {
+    const s = toSearch({ ...DEFAULT_VIEW, q: 'a&b=c#d' });
+    expect(s).toBe('?q=a%26b%3Dc%23d');
+    expect(parseView(s).q).toBe('a&b=c#d');
+  });
+
+  it('is stable: parsing its output gives the same view', () => {
+    for (const s of [
+      '?tab=moons&sort=-volume',
+      `?company=nvidia&coin=${MINT}`,
+      '?how=rule-fadeAfterDays',
+      '?how=',
+      '?tier=faded,moon&age=1-5&liq=10&q=x%20y&origin=pump',
+    ])
+      expect(toSearch(parseView(toSearch(parseView(s))))).toBe(toSearch(parseView(s)));
+    const v = parseView('?tier=faded,moon&age=1-5&how=');
+    expect(parseView(toSearch(v))).toEqual(v);
+  });
+});
