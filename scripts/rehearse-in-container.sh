@@ -93,6 +93,12 @@ step "the build, as the service user, under env -i"
 cd "$BUILD/r"
 runuser -u solarsystem -- env -i "${envs[@]}" /bin/bash -euo pipefail -c "$build_cmd"
 
+# The server installs only the shared and recorder workspaces: nothing of the web app may reach the release.
+for pkg in react vite; do
+  [ ! -e "$BUILD/r/node_modules/$pkg" ] || fail "the release has node_modules/$pkg: the server build must install only shared and recorder"
+done
+echo "PASS release build: no node_modules/react and no node_modules/vite"
+
 step "the built release starts"
 as_service() { runuser -u solarsystem -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$BUILD/home" "$@"; }
 as_service node recorder/dist/main.js --help > /dev/null
