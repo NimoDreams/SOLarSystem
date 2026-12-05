@@ -1,0 +1,378 @@
+// The one stateful module of the data layer: it polls meta.json, fetches the files whose hashes changed,
+// applies them only as a consistent set, and hands React an immutable snapshot.
+import {
+  buildRules,
+  keys,
+  type ArrivalEvent,
+  type ArrivalsFile,
+  type MetaFile,
+  type MoonsFile,
+  type PlanetFile,
+  type Rule,
+  type RuleId,
+  type SystemFile,
+  type TableChunk,
+} from '@solarsystem/shared';
+import { createContext, createElement, useContext, useSyncExternalStore, type ReactNode } from 'react';
+import { loadJson, type Fetcher } from './fetch.js';
+import { freshness } from './freshness.js';
+import { coinKey, coinViews, companyViews, type CoinView, type CompanyView } from './merge.js';
+import { hasMoonsFile, readArrivals, readChunk, readMeta, readMoons, readPlanet, readSystem } from './validate.js';
+
+export interface Data {
+  meta: MetaFile | null;
+  rules: Record<RuleId, Rule>;
+  companies: CompanyView[];
+  /** Every memecoin row; empty until the tables are loaded. */
+  coins: CoinView[];
+  /** Exactly the rows of moons.json when meta names one; otherwise the live moons of `coins` once the tables are loaded, and empty before. */
+  moons: CoinView[];
+  arrivals: ArrivalEvent[];
+  /** When the loaded table chunks were written (the publisher versions them by that time). */
+  tablesAsOf: number | null;
+  tablesState: 'idle' | 'loading' | 'ready' | 'unavailable';
+  freshness: ReturnType<typeof freshness>;
+}
+
+export interface StoreOptions {
+  fetcher: Fetcher;
+  base: string;
+  /** Milliseconds, as `Date.now`. */
+  now: () => number;
+  sample: boolean;
+  setTimer: typeof setTimeout;
+  isHidden: () => boolean;
+  /** Where a short reason goes when a file is refused. Never given file contents. Defaults to console.warn. */
+  warn?: (reason: string) => void;
+}
+
+export type Store = ReturnType<typeof createStore>;
+
+/** How often meta.json is asked for. */
+const POLL_MS = 30_000;
+/** How often the freshness label is recomputed from the held meta and the clock, whatever the polls do. */
+const CLOCK_MS = 15_000;
+/** A poll still running after this is abandoned: its late results are ignored and the next poll is scheduled. */
+const ROUND_DEADLINE_MS = 60_000;
+
+type Loaded<T> = T | 'stale' | 'failed';
+
+const sameRules = (a: Record<RuleId, number>, b: Record<RuleId, number>): boolean =>
+  (Object.keys(a) as RuleId[]).every((id) => a[id] === b[id]);
+
+export function createStore(o: StoreOptions) {
+  const warn = o.warn ?? ((reason: string) => console.warn(`SOLarSystem: ${reason}`));
+  const nowSec = (): number => Math.floor(o.now() / 1000);
+
+  // What is applied: always one consistent set.
+  let meta: MetaFile | null = null;
+  let system: SystemFile | null = null;
+  let arrivals: ArrivalsFile | null = null;
+  let moonsFile: MoonsFile | null = null;
+  const held = { system: '', arrivals: '', moons: '' };
+  let rules = buildRules();
+  let companies: CompanyView[] = [];
+  let chunks: TableChunk[] = [];
+  let tablesVersion: number | null = null;
+  let tablesState: Data['tablesState'] = 'idle';
+  let tablesWanted = false;
+  let fetchFailing = false;
+  const planets = new Map<string, { hash: string; file: PlanetFile }>();
+
+  // Work that finishes after the thing it belonged to was cancelled applies nothing. `generation`
+  // changes on start() and stop(); `roundSeq` when a poll starts or is abandoned; `tablesLoading`
+  // names the table load in flight (0: none).
+  let stopped = true;
+  let paused = false;
+  let generation = 0;
+  let roundSeq = 0;
+  let tablesLoading = 0;
+  let tablesSeq = 0;
+
+  const listeners = new Set<() => void>();
+  let data: Data = snapshot([], []);
+
+  function snapshot(coins: CoinView[], moons: CoinView[]): Data {
+    return {
+      meta,
+      rules,
+      companies,
+      coins,
+      moons,
+      arrivals: arrivals?.events ?? [],
+      tablesAsOf: tablesState === 'ready' ? tablesVersion : null,
+      tablesState,
+      freshness: freshness(meta, nowSec(), { sample: o.sample, fetchFailing }),
+    };
+  }
+
+  function notify(): void {
+    for (const fn of listeners) {
+      try {
+        fn();
+      } catch {
+        warn('a listener failed');
+      }
+    }
+  }
+
+  /** Rebuilds the views after the applied files changed. */
+  function rebuild(): void {
+    let coins: CoinView[] = [];
+    let moons: CoinView[] = [];
+    const ready = tablesState === 'ready';
+    if (system !== null) {
+      if (ready) coins = coinViews({ system, chunks, moons: moonsFile, arrivals });
+      if (meta !== null && hasMoonsFile(meta) && moonsFile !== null) {
+        // Exactly the rows of moons.json, before and after the tables load.
+        const inFile = new Set(moonsFile.moons.map(coinKey));
+        moons = coinViews({ system, chunks: [], moons: moonsFile, arrivals }).filter((c) => inFile.has(coinKey(c)));
+      } else if (ready) {
+        // No moons file: the moons of this minute's bodies. A chunk row in no body may be a former moon.
+        moons = coins.filter((c) => c.tier === 'moon' && c.live);
+      }
+    }
+    data = snapshot(coins, moons);
+    notify();
+  }
+
+  /** Refreshes the parts of the snapshot that change with time or state alone; notifies only on a change. */
+  function touch(): void {
+    const next = { ...data, tablesState, tablesAsOf: tablesState === 'ready' ? tablesVersion : null, freshness: freshness(meta, nowSec(), { sample: o.sample, fetchFailing }) };
+    const same =
+      next.tablesState === data.tablesState &&
+      next.tablesAsOf === data.tablesAsOf &&
+      next.freshness.label === data.freshness.label &&
+      next.freshness.tone === data.freshness.tone &&
+      next.freshness.detail === data.freshness.detail;
+    if (same) return;
+    data = next;
+    notify();
+  }
+
+  async function load<T>(key: string, hash: string | undefined, read: (json: unknown) => T | null): Promise<Loaded<T>> {
+    const got = await loadJson(o.fetcher, o.base, key, hash);
+    if ('error' in got) return got.error === 'stale' ? 'stale' : 'failed';
+    const value = read(got.json);
+    if (value === null) {
+      warn(`${key} was refused`);
+      return 'failed';
+    }
+    return value;
+  }
+
+  const isFile = <T>(r: Loaded<T> | null): r is T => r !== null && r !== 'failed' && r !== 'stale';
+
+  /** One poll: meta, then the files it names that changed, applied together or not at all. `valid` turns false if the poll was cancelled. */
+  async function poll(valid: () => boolean): Promise<void> {
+    const next = await load(keys.meta, undefined, readMeta);
+    if (!valid()) return;
+    if (next === 'failed' || next === 'stale') {
+      fetchFailing = true;
+      return;
+    }
+    // A cache still serving an older meta: keep what is held. Its age shows in the label.
+    if (meta !== null && next.generatedAt < meta.generatedAt) return;
+    const f = next.files;
+    const moonsNamed = hasMoonsFile(next);
+    const [s, a, m] = await Promise.all([
+      f.system !== held.system ? load(keys.system, f.system, readSystem) : null,
+      f.arrivals !== held.arrivals ? load(keys.arrivals, f.arrivals, readArrivals) : null,
+      moonsNamed && f.moons !== held.moons ? load(keys.moons, f.moons, readMoons) : null,
+    ]);
+    if (!valid()) return;
+    const results = [s, a, m];
+    if (results.some((r) => r === 'failed' || r === 'stale')) {
+      // A stale file is an edge that has not caught up yet: asked again next poll, not a failure.
+      fetchFailing = results.some((r) => r === 'failed');
+      return;
+    }
+    // Checked again: nothing may have been applied meanwhile that is newer than this meta.
+    if (meta !== null && next.generatedAt < meta.generatedAt) return;
+    fetchFailing = false;
+    const moonsDropped = !moonsNamed && moonsFile !== null;
+    const filesChanged = results.some((r) => r !== null) || moonsDropped;
+    const rulesChanged = meta === null || !sameRules(meta.rules, next.rules);
+    meta = next;
+    if (rulesChanged) rules = buildRules(meta.rules);
+    if (isFile(s)) [system, held.system] = [s, f.system];
+    if (isFile(a)) [arrivals, held.arrivals] = [a, f.arrivals];
+    if (isFile(m)) [moonsFile, held.moons] = [m, f.moons];
+    if (!moonsNamed) [moonsFile, held.moons] = [null, ''];
+    if (!filesChanged && !rulesChanged) {
+      // Nothing to merge again: the views keep their identity.
+      data = { ...data, meta, freshness: freshness(meta, nowSec(), { sample: o.sample, fetchFailing }) };
+      notify();
+      return;
+    }
+    companies = system === null ? [] : companyViews(system, rules);
+    rebuild();
+  }
+
+  /** Every chunk of the table version meta names, applied only when all arrived and match what was asked. */
+  async function loadTables(valid: () => boolean): Promise<void> {
+    if (!tablesWanted || tablesLoading !== 0 || meta === null) return;
+    const t = meta.files.tables;
+    if (t === null) {
+      if (chunks.length === 0) tablesState = 'unavailable';
+      touch();
+      return;
+    }
+    if (tablesState === 'ready' && tablesVersion === t.version) return;
+    const token = ++tablesSeq;
+    tablesLoading = token;
+    if (chunks.length === 0) {
+      tablesState = 'loading';
+      touch();
+    }
+    let got: Array<TableChunk | null>;
+    try {
+      got = await Promise.all(
+        Array.from({ length: t.chunks }, async (_, i) => {
+          const c = await load(keys.table(t.version, i), undefined, readChunk);
+          return typeof c === 'string' || c.tableVersion !== t.version || c.chunk !== i || c.chunks !== t.chunks ? null : c;
+        }),
+      );
+    } catch (e) {
+      if (tablesLoading === token) tablesLoading = 0;
+      throw e;
+    }
+    const current = tablesLoading === token;
+    if (current) tablesLoading = 0;
+    // Abandoned or cancelled meanwhile: apply nothing.
+    if (!current || !valid()) return;
+    if (got.every((c): c is TableChunk => c !== null)) {
+      chunks = got;
+      tablesVersion = t.version;
+      tablesState = 'ready';
+      rebuild();
+      return;
+    }
+    // An expired or missing chunk: keep the last good set, if there is one.
+    tablesState = chunks.length > 0 ? 'ready' : 'unavailable';
+    touch();
+  }
+
+  /** One poll with a deadline; the next is scheduled when it ends or is abandoned, so polls never overlap. */
+  function round(gen: number): void {
+    if (stopped || gen !== generation) return;
+    if (o.isHidden()) {
+      paused = true;
+      return;
+    }
+    const id = ++roundSeq;
+    const valid = (): boolean => !stopped && gen === generation && id === roundSeq;
+    let done = false;
+    const finish = (abandoned: boolean): void => {
+      if (done) return;
+      done = true;
+      if (abandoned && valid()) {
+        roundSeq += 1;
+        tablesLoading = 0;
+        fetchFailing = true;
+      }
+      try {
+        touch();
+      } catch {
+        warn('a poll failed');
+      }
+      if (!stopped && gen === generation) o.setTimer(() => round(gen), POLL_MS);
+    };
+    o.setTimer(() => finish(true), ROUND_DEADLINE_MS);
+    void (async () => {
+      try {
+        await poll(valid);
+        await loadTables(valid);
+      } catch {
+        warn('a poll failed');
+      } finally {
+        finish(false);
+      }
+    })();
+  }
+
+  /** The label's own clock: it turns "Delayed" by age even when no poll ends. */
+  function clock(gen: number): void {
+    if (stopped || gen !== generation) return;
+    touch();
+    o.setTimer(() => clock(gen), CLOCK_MS);
+  }
+
+  return {
+    subscribe(fn: () => void): () => void {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    get(): Data {
+      return data;
+    },
+    /** Polls at once, then 30 s after each poll ends; polls never overlap. */
+    start(): void {
+      if (!stopped) return;
+      stopped = false;
+      paused = false;
+      generation += 1;
+      tablesLoading = 0;
+      const gen = generation;
+      round(gen);
+      o.setTimer(() => clock(gen), CLOCK_MS);
+    },
+    stop(): void {
+      stopped = true;
+      paused = false;
+      generation += 1;
+      tablesLoading = 0;
+    },
+    /** Call on `visibilitychange`: a poll loop paused while the page was hidden polls at once when shown. */
+    visibilityChanged(): void {
+      if (stopped || !paused || o.isHidden()) return;
+      paused = false;
+      round(generation);
+    },
+    /** Called when a memecoin tab opens. */
+    needTables(): void {
+      tablesWanted = true;
+      const gen = generation;
+      void loadTables(() => !stopped && gen === generation).catch(() => warn('loading the tables failed'));
+    },
+    /** A planet file, only for an id meta lists; an unchanged file is not fetched again. */
+    async loadPlanet(companyId: string): Promise<PlanetFile | null> {
+      if (meta === null || !Object.hasOwn(meta.files.planets, companyId)) return null;
+      const gen = generation;
+      const hash = meta.files.planets[companyId]!;
+      const cached = planets.get(companyId);
+      if (cached?.hash === hash) return cached.file;
+      const got = await load(keys.planet(companyId), hash, readPlanet);
+      // Stopped or restarted meanwhile: apply nothing.
+      if (gen !== generation) return null;
+      if (typeof got === 'string') return cached?.file ?? null;
+      if (got.companyId !== companyId) {
+        warn('a planet file named another company');
+        return cached?.file ?? null;
+      }
+      planets.set(companyId, { hash, file: got });
+      return got;
+    },
+  };
+}
+
+const StoreContext = createContext<Store | null>(null);
+
+export function StoreProvider({ store, children }: { store: Store; children?: ReactNode }) {
+  return createElement(StoreContext.Provider, { value: store }, children);
+}
+
+/** The store, for its actions (needTables, loadPlanet). */
+export function useStore(): Store {
+  const store = useContext(StoreContext);
+  if (store === null) throw new Error('The data hooks need a StoreProvider above them.');
+  return store;
+}
+
+/** The current data; re-renders when it changes. */
+export function useData(): Data {
+  const store = useStore();
+  return useSyncExternalStore(store.subscribe, store.get);
+}
