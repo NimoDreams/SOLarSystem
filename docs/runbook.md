@@ -1671,7 +1671,7 @@ sudo solarsystem-update --rollback <old-release-name>
 This is the section 8 rollback, to `recorder-v5`, against the same database. Nothing recorded is lost, but know what it means:
 
 - The old rule runs again: a moon needs only $50,000 of liquidity, and the silence limit is not applied. Tokens that the rule change demoted can become moons again under the old rule.
-- Listed stock tokens and currencies are counted as memecoins again on the site.
+- Listed stock tokens and currencies are counted as memecoins again on the site, and so is the one excluded token.
 - The wider collection stops, and the old active sweep zeroes the 24h volume of the pools that only the wider collection reads (it never sees them). Those memecoins then show a 24h volume of 0 and can turn to dust.
 - `site-v2` stays truthful on `recorder-v5`: it explains only the rules that server reports, as in 16.3. The site does not need to go back for a server rollback.
 

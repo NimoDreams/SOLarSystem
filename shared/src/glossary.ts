@@ -133,7 +133,7 @@ export const LIMITS: readonly Limit[] = [
     requires: 'moonVolumeUsd',
     text: () =>
       'A token that is itself a listed tokenized asset, or one of the currencies stocks are quoted in, is not counted as a memecoin, even when it is pooled against a company\'s token. ' +
-      "A short fixed list of other tokenized assets that CoinGecko's stock list does not carry is left out too, currently one.",
+      "A short fixed list of other tokenized assets that CoinGecko's stock list does not carry is left out too.",
   },
   {
     id: 'wide-collection',
