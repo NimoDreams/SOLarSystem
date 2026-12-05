@@ -247,6 +247,8 @@ export function createStore(o: StoreOptions) {
 
   /** Every chunk of the table version meta names, applied only when all arrived and match what was asked. */
   async function loadTables(valid: () => boolean): Promise<void> {
+    // A round abandoned by its deadline must not start a load that would shut out the live round's.
+    if (!valid()) return;
     if (!tablesWanted || tablesLoading !== 0 || meta === null) return;
     const t = meta.files.tables;
     if (t === null) {
