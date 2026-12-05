@@ -43,4 +43,9 @@ describe('the freshness label', () => {
       detail: DETAIL,
     });
   });
+
+  it('treats a negative age (a client clock behind) as fresh, and still shows the data time', () => {
+    expect(freshness(meta(), T0 - 600, ok)).toEqual({ label: 'LIVE', tone: 'live', detail: DETAIL });
+    expect(freshness(meta(), T0 - 600, { sample: false, fetchFailing: true }).label).toBe('Delayed: data is 1 minute old');
+  });
 });

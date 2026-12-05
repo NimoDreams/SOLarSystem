@@ -1,6 +1,6 @@
 import { cleanText } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
-import { readArrivals, readChunk, readMeta, readMoons, readPlanet, readSystem } from '../src/data/validate.js';
+import { hasMoonsFile, readArrivals, readChunk, readMeta, readMoons, readPlanet, readSystem } from '../src/data/validate.js';
 import { addr, arrival, arrivals, body, chunk, company, json, meta, moons, planetEntry, row, sampleFiles, system } from './data-fixtures.js';
 
 const cp = String.fromCodePoint;
@@ -60,6 +60,9 @@ describe('validation of published files', () => {
     expect(s?.companies[0]?.planet?.bodies.map((b) => b[0])).toEqual([addr('one'), addr('two')]);
     const a = readArrivals(json(arrivals([arrival({ mint: '<b>' }), arrival()])));
     expect(a?.events.length).toBe(1);
+    // Only the kinds the feed shows: fades, revivals and anything unknown are dropped.
+    const kinds = readArrivals(json(arrivals(['launch', 'faded', 'revived', 'promoted', 'demoted', 'star_to_planet', 'x'].map((kind) => arrival({ kind })))));
+    expect(kinds?.events.map((e) => e.kind)).toEqual(['launch', 'promoted', 'demoted', 'star_to_planet']);
   });
 
   it('cleans hostile names and symbols again', () => {
@@ -107,7 +110,8 @@ describe('validation of published files', () => {
     const { moons: _m, ...v4Files } = meta().files;
     const m = readMeta(json({ ...meta(), files: v4Files }));
     expect(m).not.toBeNull();
-    expect(m!.files.moons).toBe('');
+    expect(hasMoonsFile(m!)).toBe(false);
+    expect(hasMoonsFile(readMeta(json(meta()))!)).toBe(true);
     expect(m!.files.system).toBe('aaaaaaaaaaaaaaaa');
   });
 

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
-import { hashOf, loadJson, type Fetcher } from '../src/data/fetch.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { browserFetcher, FETCH_TIMEOUT_MS, hashOf, loadJson, type Fetcher } from '../src/data/fetch.js';
 
 const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
 const sha16 = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex').slice(0, 16);
@@ -32,5 +32,40 @@ describe('loading a published file', () => {
     expect(await loadJson(serve('{"version":'), '/d/', 'meta.json')).toEqual({ error: 'parse' });
     const invalidUtf8: Fetcher = async () => ({ ok: true, status: 200, bytes: new Uint8Array([0x7b, 0xff, 0x7d]) });
     expect(await loadJson(invalidUtf8, '/d/', 'meta.json')).toEqual({ error: 'parse' });
+  });
+});
+
+describe('the browser fetcher', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('revalidates with the server and returns the body bytes', async () => {
+    const fetchSpy = vi.fn(async () => new Response('{"version":1}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchSpy);
+    const got = await browserFetcher('/data/v1/meta.json');
+    expect(got.ok).toBe(true);
+    expect(new TextDecoder().decode(got.bytes)).toBe('{"version":1}');
+    expect(fetchSpy.mock.calls[0]).toMatchObject(['/data/v1/meta.json', { cache: 'no-cache' }]);
+  });
+
+  it('aborts a request that never settles after 20 s, which loadJson reports as network', async () => {
+    vi.useFakeTimers();
+    // A fetch that only ever ends by its abort signal.
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, init: RequestInit) =>
+        new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    );
+    const out = loadJson(browserFetcher, '/d/', 'meta.json');
+    await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS - 1);
+    let settled = false;
+    void out.then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await out).toEqual({ error: 'network' });
+    expect(FETCH_TIMEOUT_MS).toBe(20_000);
   });
 });

@@ -31,7 +31,8 @@ export function freshness(
   if (o.sample) return { label: `Sample data from ${day(meta.generatedAt)}`, tone: 'plain', detail };
   if (meta.state === 'ended') return { label: `Recording ended on ${day(meta.recordingEndedAt ?? meta.generatedAt)}`, tone: 'plain', detail };
   if (meta.state === 'paused') return { label: 'Paused', tone: 'plain', detail };
-  const age = now - meta.generatedAt;
+  // A client clock behind the server's gives a negative age: the data is as fresh as it gets.
+  const age = Math.max(0, now - meta.generatedAt);
   if (age <= LIVE_MAX_AGE_SEC && !o.fetchFailing) return { label: 'LIVE', tone: 'live', detail };
   // Failing fetches say "delayed" at once, so an age under a minute still reads as one minute.
   const minutes = Math.max(1, Math.floor(age / 60));

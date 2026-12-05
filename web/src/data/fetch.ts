@@ -5,6 +5,9 @@ export type Fetcher = (url: string) => Promise<{ ok: boolean; status: number; by
 
 export type LoadError = { error: 'http' | 'network' | 'stale' | 'parse'; status?: number };
 
+/** How long one request may take, body included. */
+export const FETCH_TIMEOUT_MS = 20_000;
+
 /**
  * The browser's fetcher. `cache: 'no-cache'` makes the browser revalidate with the server on every
  * request (a cheap 304 when nothing changed) instead of reusing its own copy for the file's
@@ -13,9 +16,16 @@ export type LoadError = { error: 'http' | 'network' | 'stale' | 'parse'; status?
  * the immutable table chunks. A stale copy at the edge itself is caught by the hash check.
  */
 export const browserFetcher: Fetcher = async (url) => {
-  const response = await fetch(url, { cache: 'no-cache' });
-  // The body is the decompressed file, the bytes the publisher hashed.
-  return { ok: response.ok, status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
+  // A request that never settles would hold a poll for ever: it is aborted, which loadJson reports as `network`.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { cache: 'no-cache', signal: abort.signal });
+    // The body is the decompressed file, the bytes the publisher hashed. The abort covers reading it too.
+    return { ok: response.ok, status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 /** The first 16 hex characters of the SHA-256 of the bytes, as the publisher names its files. */

@@ -8,14 +8,15 @@ const coin = addr('coin');
 
 describe('coin views', () => {
   it('overlays the live tier, liquidity and volume on a chunk row', () => {
-    const same = row({ mint: addr('same'), tier: 'asteroid' });
+    const same = row({ mint: addr('same'), tier: 'asteroid', lowSince: T0 - 100 });
     const s = system([company({ planet: planetEntry({ bodies: [body(coin, 0, 60000, 900), body(addr('same'), 1, 4000, 700)] }) })]);
     const views = coinViews({ system: s, chunks: [chunk([row(), same])], moons: null, arrivals: null });
     const v = views.find((x) => x.mint === coin)!;
     expect(v).toMatchObject({ tier: 'moon', liquidityUsd: 60000, volume24hUsd: 900, live: true, nameFrom: 'tables', name: 'Coin' });
-    // The chunk's tierSince belongs to the tier it had then; with a new tier its start is not known.
+    // The chunk's tierSince and lowSince belong to the tier it had then; with a new tier they are not known.
     expect(v.tierSince).toBeNull();
-    expect(views.find((x) => x.mint === addr('same'))).toMatchObject({ tier: 'asteroid', tierSince: same.tierSince, liquidityUsd: 4000 });
+    expect(v.lowSince).toBeNull();
+    expect(views.find((x) => x.mint === addr('same'))).toMatchObject({ tier: 'asteroid', tierSince: same.tierSince, lowSince: T0 - 100, liquidityUsd: 4000 });
   });
 
   it('a null in a body does not overwrite a known value', () => {
@@ -75,6 +76,15 @@ describe('coin views', () => {
     const faded = row({ mint: addr('gone'), tier: 'faded' });
     const v = coinViews({ system: system([company()]), chunks: [chunk([faded])], moons: null, arrivals: null })[0]!;
     expect(v).toEqual({ ...faded, live: false, nameFrom: 'tables' });
+  });
+
+  it('only a body makes a row live: a moons.json row in no body is not live', () => {
+    const inBody = row({ tier: 'moon' });
+    const noBody = row({ mint: addr('ghost'), tier: 'moon' });
+    const s = system([company({ planet: planetEntry({ bodies: [body(coin, 0, null, null)] }) })]);
+    const views = coinViews({ system: s, chunks: [], moons: moons([inBody, noBody]), arrivals: null });
+    expect(views.find((v) => v.mint === coin)).toMatchObject({ live: true, nameFrom: 'moons' });
+    expect(views.find((v) => v.mint === addr('ghost'))).toMatchObject({ live: false, nameFrom: 'moons' });
   });
 });
 

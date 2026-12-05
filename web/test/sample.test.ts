@@ -30,12 +30,13 @@ describe('the sample snapshot, end to end', () => {
       const bytes = files.get(url.slice(BASE.length));
       return bytes === undefined ? { ok: false, status: 404, bytes: new Uint8Array() } : { ok: true, status: 200, bytes: new Uint8Array(bytes) };
     };
-    const timers: unknown[] = [];
-    const setTimer = ((fn: unknown) => timers.push(fn)) as unknown as typeof setTimeout;
+    // Only the poll timers count: one is scheduled when a poll ends.
+    const polls: unknown[] = [];
+    const setTimer = ((fn: unknown, ms: number) => (ms === 30_000 ? polls.push(fn) : 0)) as unknown as typeof setTimeout;
     const warn = vi.fn();
     const store = createStore({ fetcher, base: BASE, now: () => Date.UTC(2027, 0, 1), sample: true, setTimer, isHidden: () => false, warn });
     store.start();
-    await vi.waitFor(() => expect(timers).toHaveLength(1));
+    await vi.waitFor(() => expect(polls).toHaveLength(1));
     const raw = (key: string): Record<string, unknown[]> => JSON.parse(files.get(key)!.toString('utf8'));
     const d = store.get();
     expect(d.freshness.label).toBe('Sample data from 5 Dec 2026 UTC');

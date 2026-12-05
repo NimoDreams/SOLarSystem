@@ -32,13 +32,13 @@ export interface CompanyView extends CompanyEntry {
 
 /**
  * A memecoin row as shown. `tierSince` and `poolCount` are null for a coin known only from a body in
- * system.json (launched since the last table chunk), and `tierSince` is null when the live tier differs
- * from the chunk's: the data does not say when that tier began.
+ * system.json (launched since the last table chunk); `tierSince` and `lowSince` are null when the live tier
+ * differs from the row's: the data does not say when that tier began.
  */
 export interface CoinView extends Omit<TableRow, 'tierSince' | 'poolCount'> {
   tierSince: number | null;
   poolCount: number | null;
-  /** In a body of system.json this minute. */
+  /** In a body of system.json this minute; nothing else makes a row live. */
   live: boolean;
   /** The file the name, symbol and origin came from; null when no file had them. */
   nameFrom: 'tables' | 'arrivals' | 'moons' | 'planet' | null;
@@ -48,6 +48,7 @@ const TIER_BY_CODE: Record<number, Tier> = Object.fromEntries(Object.entries(TIE
 
 /** One key per coin of a company. A mint is base58, so the first '|' ends it. */
 const keyOf = (mint: string, companyId: string): string => `${mint}|${companyId}`;
+export const coinKey = (c: { mint: string; companyId: string }): string => keyOf(c.mint, c.companyId);
 
 export function companyViews(system: SystemFile, rules: Record<RuleId, Rule>): CompanyView[] {
   const heats: Array<{ id: string; heat: number }> = [];
@@ -80,8 +81,8 @@ export function coinViews(i: {
 }): CoinView[] {
   const rows = new Map<string, CoinView>();
   for (const c of i.chunks) for (const r of c.rows) rows.set(keyOf(r.mint, r.companyId), { ...r, live: false, nameFrom: 'tables' });
-  // moons.json is as fresh as system.json: its rows replace the chunk's.
-  for (const r of i.moons?.moons ?? []) rows.set(keyOf(r.mint, r.companyId), { ...r, live: true, nameFrom: 'moons' });
+  // moons.json is as fresh as system.json: its rows replace the chunk's. Only a body makes a row live.
+  for (const r of i.moons?.moons ?? []) rows.set(keyOf(r.mint, r.companyId), { ...r, live: false, nameFrom: 'moons' });
 
   // The newest launch event of each coin, for a coin launched since the last chunk.
   const launches = new Map<string, ArrivalEvent>();
@@ -101,7 +102,9 @@ export function coinViews(i: {
         rows.set(k, {
           ...known,
           tier,
+          // Both times belong to the tier the row had; with a new tier the data does not say them.
           tierSince: tier === known.tier ? known.tierSince : null,
+          lowSince: tier === known.tier ? known.lowSince : null,
           // A body's null is a reading it does not have: it never hides a known value. A 0 is kept.
           liquidityUsd: liquidityUsd ?? known.liquidityUsd,
           volume24hUsd: volume24hUsd ?? known.volume24hUsd,
