@@ -1,3 +1,4 @@
+import type { RuleId } from './rules.js';
 import { ROLLING_WINDOW, type SCHEDULE } from './schedule.js';
 
 /** One recorder job: the CoinGecko endpoint it reads, what that supplies, and which SCHEDULE entries set its pace. */
@@ -7,6 +8,8 @@ export interface Source {
   supplies: string;
   every: Array<keyof typeof SCHEDULE>;
   job: string;
+  /** A rule that ships with this source: where that rule is not in force (an older recorder), the source is not run and is not shown. */
+  requires?: RuleId;
 }
 
 export const SOURCES: readonly Source[] = [
@@ -81,5 +84,7 @@ export const SOURCES: readonly Source[] = [
     supplies:
       `The traded pools of the stock tokens the main listing does not return, paired either way round, read volume-first until the pools stop trading: their liquidity, volume over ${ROLLING_WINDOW}, price and creation time.`,
     every: ['wideActiveSec'],
+    // The wider collection ships together with the volume bar, in recorder-v6.
+    requires: 'moonVolumeUsd',
   },
 ];

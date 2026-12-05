@@ -343,6 +343,10 @@ describe('the How it works page', () => {
       const moon = section('bodies').querySelector('#body-moon')!;
       expect(text(moon)).toContain('at least $50,000 of liquidity.');
       const hrefs = [...moon.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+      // The wider collection and the limits that come with it ship with recorder-v6: not stated here.
+      expect(text(section('sources'))).not.toContain('/onchain/networks/solana/tokens/{mint}/pools');
+      expect(within(section('sources')).getAllByRole('row')).toHaveLength(SOURCES.length);
+      expect(text(section('limits'))).not.toMatch(/listed tokenized asset|only memecoins that trade are collected/);
       expect(hrefs).not.toContain('?how=rule-moonVolumeUsd');
       expect(hrefs).not.toContain('?how=rule-moonSilentDays');
     });
@@ -355,6 +359,9 @@ describe('the How it works page', () => {
       expect(text(section('rule-moonLiquidityUsd'))).toContain('and its 24 hour volume is at least $5,000.');
       expect(text(section('rule-moonSilentDays'))).toContain('A moon that has not traded for 7 days loses the title.');
       expect(text(section('bodies').querySelector('#body-moon')!)).toMatch(/two ways only.*Two: it has not traded for 7 days/);
+      expect(text(section('sources'))).toContain('/onchain/networks/solana/tokens/{mint}/pools');
+      expect(text(section('limits'))).toMatch(/listed tokenized asset/);
+      expect(text(section('limits'))).toMatch(/only memecoins that trade are collected/);
     });
 
     it('prints no rule before meta has loaded, and goes to the section asked for once it has', () => {

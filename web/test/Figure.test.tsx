@@ -28,11 +28,11 @@ describe('Figure', () => {
     const liq = screen.getByRole('button', { name: /Liquidity/ });
     expect(liq.textContent).toBe('$3,000');
     expect(liq.getAttribute('aria-expanded')).toBe('false');
-    expect(controlled(liq).hidden).toBe(true);
+    // Closed, it is not in the document at all.
+    expect(document.getElementById(liq.getAttribute('aria-controls')!)).toBeNull();
 
     fireEvent.click(liq);
     expect(liq.getAttribute('aria-expanded')).toBe('true');
-    expect(controlled(liq).hidden).toBe(false);
     expect(controlled(liq).textContent).toBe(`Source: CoinGecko on-chain pools. As of ${when(T0 - 240)}, 4 min ago.`);
 
     const change = screen.getByRole('button', { name: /24h change/ });

@@ -309,6 +309,13 @@ describe('only the rules in force are explained (a recorder-v5 meta has no volum
     const low = explainTier(facts({ tier: 'moon', liquidityUsd: 12900, lowSince: since, lastActiveAt: since }), v5, since + 3 * day, { inForce: V5 });
     expect(low.pending).toBe('Liquidity has been under $25,000 since 2 Dec 14:00 UTC; it will be demoted if a fresh sweep reading at least 24 hours after that is still under.');
   });
+  it('links a tier only to rules in force', () => {
+    const noChecks = new Set([...V5].filter((id) => id !== 'moonDemoteChecks'));
+    const low = explainTier(facts({ tier: 'moon', liquidityUsd: 12900, lowSince: since }), v5, since + 60, { inForce: noChecks });
+    expect(low.ruleIds).toEqual(['moonLiquidityUsd', 'moonDemoteLiquidityUsd', 'moonDemoteMinGapSec']);
+    const dust = explainTier(facts({ tier: 'dust', volume24hUsd: 0 }), v5, 0, { inForce: new Set(['fadeAfterDays']) });
+    expect(dust.ruleIds).toEqual(['fadeAfterDays']);
+  });
   it('explains a promotion by liquidity alone, whatever the event holds', () => {
     const r = explainEvent(
       { kind: 'promoted', ruleId: 'moonLiquidityUsd', detail: { liquidityUsd: 61200, volume24hUsd: 7400 } },

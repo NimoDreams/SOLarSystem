@@ -12,7 +12,8 @@ const MARGIN = 8;
 
 /**
  * Where the popover goes, in viewport pixels: under its button, or over it when there is no room below; with
- * room for neither, as near under it as fits. Clamped inside the viewport on both axes, MARGIN from each edge.
+ * room for neither, as near under it as fits. Clamped inside the viewport on both axes, MARGIN from each edge;
+ * a box larger than the viewport less the margins sits at the top or left margin.
  */
 export function place(
   button: { top: number; bottom: number; left: number },
@@ -21,11 +22,13 @@ export function place(
   viewportWidth: number,
   viewportHeight: number,
 ): { top: number; left: number } {
+  // Between the margins when the box fits; at the first margin when it does not.
   const clamp = (v: number, max: number): number => Math.max(MARGIN, Math.min(v, max));
   const left = clamp(button.left, viewportWidth - width - MARGIN);
   const below = button.bottom + GAP;
   const above = button.top - GAP - height;
-  const top = below + height <= viewportHeight - MARGIN ? below : above >= MARGIN ? above : clamp(below, viewportHeight - height - MARGIN);
+  // A button scrolled out of view still gets a box on screen: whichever side is chosen, it is clamped.
+  const top = clamp(below + height <= viewportHeight - MARGIN || above < MARGIN ? below : above, viewportHeight - height - MARGIN);
   return { top: Math.round(top), left: Math.round(left) };
 }
 
@@ -87,6 +90,8 @@ export function Popover(p: { id: string; open: boolean; hide(): void; labelledBy
     return () => {
       window.removeEventListener('scroll', update, true);
       window.removeEventListener('resize', update);
+      // The next opening measures the box unplaced, as the first did.
+      setStyle(undefined);
     };
   }, [id, open]);
 
@@ -113,6 +118,9 @@ export function Popover(p: { id: string; open: boolean; hide(): void; labelledBy
     }
   };
 
+  // Only while open: a closed disclosure adds nothing to the body (the windowed table and the feed mount many).
+  // Its button's aria-controls then names an id that is absent, which is allowed while it is collapsed.
+  if (!open) return null;
   return createPortal(
     // A span, as it always was; cards.css makes it a block.
     <span
@@ -121,8 +129,7 @@ export function Popover(p: { id: string; open: boolean; hide(): void; labelledBy
       aria-labelledby={p.labelledBy ?? `${id}-button`}
       className="popover"
       data-disclosure={id}
-      hidden={!open}
-      style={open ? style : undefined}
+      style={style}
       onClick={keep}
       onKeyDown={onKeyDown}
     >

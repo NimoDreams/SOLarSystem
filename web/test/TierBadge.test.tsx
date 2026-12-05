@@ -33,7 +33,7 @@ describe('TierBadge', () => {
     fireEvent.click(badge);
     expect(badge.getAttribute('aria-expanded')).toBe('true');
     const reason = reasonOf(badge);
-    expect(reason.hidden).toBe(false);
+    expect(reason).not.toBeNull();
     expect(reason.textContent).toContain(
       `Moon since ${when(T0 - 86400)}: it had at least $25,000 of liquidity and $5,000 of 24 hour volume. Now: liquidity $61,200, 24 hour volume $9,000.`,
     );

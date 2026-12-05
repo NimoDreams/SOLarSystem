@@ -42,6 +42,12 @@ export interface InForce {
 /** Why a coin is in its tier, in words, from the facts and the rule values only. */
 export function explainTier(f: TierFacts, rules: Record<RuleId, Rule>, now: number, o: InForce = {}): Explanation {
   const inForce = o.inForce ?? ALL_RULES;
+  const r = explainTierText(f, rules, now, inForce);
+  // A link goes only to a rule the page explains.
+  return { ...r, ruleIds: r.ruleIds.filter((id) => inForce.has(id)) };
+}
+
+function explainTierText(f: TierFacts, rules: Record<RuleId, Rule>, now: number, inForce: ReadonlySet<RuleId>): Explanation {
   const B = usd(rules.moonLiquidityUsd.value);
   const V = usd(rules.moonVolumeUsd.value);
   const D = usd(rules.moonDemoteLiquidityUsd.value);

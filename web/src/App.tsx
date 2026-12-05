@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { ArrivalsFeed } from './cards/ArrivalsFeed.js';
+import { closeOpenDisclosure } from './cards/disclosure.js';
 import { SidePanel } from './cards/SidePanel.js';
 import { useData } from './data/store.js';
 import { HowItWorks } from './how/HowItWorks.js';
@@ -33,6 +35,10 @@ export function App() {
   const covered = useMediaQuery(NARROW, false) && view.company !== null;
   // The How it works page covers the whole app, which is inert behind it.
   const howOpen = view.how !== null;
+  // A popover whose button is about to turn inert closes, as it does when How it works opens.
+  useEffect(() => {
+    if (covered) closeOpenDisclosure();
+  }, [covered]);
   return (
     <>
       <div className="frame" inert={howOpen}>

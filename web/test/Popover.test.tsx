@@ -52,7 +52,6 @@ describe('Popover', () => {
     const pop = controlled(b);
     expect(pop.parentElement).toBe(document.body);
     expect(screen.getByTestId('owner').contains(pop)).toBe(false);
-    expect(pop.hidden).toBe(false);
   });
 
   it('its id matches aria-controls on the button, and it is a group named by its button', () => {
@@ -81,9 +80,29 @@ describe('Popover', () => {
     // Room neither below nor above: clamped inside on both axes.
     const tall = place({ top: 180, bottom: 200, left: 10 }, 280, 300, 320, 400);
     inside(tall, 280, 300);
+    // A button scrolled out of view above, or below: the box stays on screen.
+    expect(place({ top: -120, bottom: -100, left: 20 }, 280, 120, 320, 900)).toEqual({ top: 8, left: 20 });
+    expect(place({ top: 1000, bottom: 1020, left: 20 }, 280, 120, 320, 900)).toEqual({ top: 900 - 120 - 8, left: 20 });
+    // A box that just fits the height sits at the top margin; one taller than the room too.
+    expect(place({ top: 180, bottom: 200, left: 20 }, 280, 384, 320, 400).top).toBe(8);
+    expect(place({ top: 180, bottom: 200, left: 20 }, 280, 390, 320, 400).top).toBe(8);
     // A button off to the left, or wider than the room: never past the left margin.
     expect(place({ top: 40, bottom: 60, left: -50 }, 100, 50, 320, 400).left).toBe(8);
     expect(place({ top: 40, bottom: 60, left: 100 }, 400, 50, 320, 400).left).toBe(8);
+  });
+
+  it('puts nothing in document.body until a popover opens, then exactly one', () => {
+    const many = Array.from({ length: 43 }, (_, i) => <span key={i}>{badge()}</span>);
+    render(<div>{many}</div>);
+    const pops = (): number => document.body.querySelectorAll('.popover').length;
+    expect(screen.getAllByRole('button', { name: /moon/i })).toHaveLength(43);
+    expect(pops()).toBe(0);
+    const b = screen.getAllByRole('button', { name: /moon/i })[20]!;
+    fireEvent.click(b);
+    expect(pops()).toBe(1);
+    expect(controlled(b).parentElement).toBe(document.body);
+    fireEvent.click(b);
+    expect(pops()).toBe(0);
   });
 
   it('a click inside a portalled popover does not open the table row behind it, nor do Enter and Space', () => {

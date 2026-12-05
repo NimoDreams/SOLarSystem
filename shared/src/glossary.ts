@@ -106,8 +106,16 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
 ];
 
+export interface Limit {
+  id: string;
+  text: (rules: Rules) => string;
+  shownIn: 'tables' | 'sky';
+  /** A rule that ships with this limit: where that rule is not in force (an older recorder), the limit does not hold and is not shown. */
+  requires?: RuleId;
+}
+
 /** What the app cannot tell you, stated plainly (design section 6a). */
-export const LIMITS: ReadonlyArray<{ id: string; text: (rules: Rules) => string; shownIn: 'tables' | 'sky' }> = [
+export const LIMITS: readonly Limit[] = [
   { id: 'data-age', shownIn: 'tables', text: () => 'The data is up to a minute old, and some of it is older: every figure says how old it is.' },
   {
     id: 'details-age',
@@ -115,17 +123,21 @@ export const LIMITS: ReadonlyArray<{ id: string; text: (rules: Rules) => string;
     text: (r) =>
       "Token details (holders, authorities, locked liquidity) are read in turn: moons first, then asteroids, never for dust or faded tokens. " +
       "A moon's details can be hours old and an asteroid's days old; the token details section says how often each is read. Every token's details say how old they are, and a token with no details yet says so. " +
-      `A moon is demoted only on readings ${span(r.moonDemoteMinGapSec.value)} apart, so a drop can take that long to show.`,
+      `A moon is demoted for low liquidity only on readings ${span(r.moonDemoteMinGapSec.value)} apart, so a drop can take that long to show.`,
   },
   {
     id: 'not-memecoins',
     shownIn: 'tables',
+    // Listed assets and currencies are left out from recorder-v6 on, which ships with the volume bar.
+    requires: 'moonVolumeUsd',
     text: () =>
       'A token that is itself a listed tokenized asset, or one of the currencies stocks are quoted in, is not counted as a memecoin, even when it is pooled against a company\'s token.',
   },
   {
     id: 'wide-collection',
     shownIn: 'tables',
+    // The wider collection ships together with the volume bar, in recorder-v6.
+    requires: 'moonVolumeUsd',
     text: () =>
       "For stocks whose tokens CoinGecko's main pool listing does not cover, only memecoins that trade are collected: their dust is incomplete, and a new memecoin appears only once it trades.",
   },

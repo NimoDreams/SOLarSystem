@@ -174,7 +174,10 @@ function Heat({ rules, inForce, go }: { rules: Rules; inForce: InForce; go: Go }
   );
 }
 
-function Sources() {
+/** Whether an entry's rule, if it names one, is in force: a source or limit that ships with a rule is shown only with it. */
+const holds = (e: { requires?: RuleId }, inForce: InForce): boolean => e.requires === undefined || inForce.has(e.requires);
+
+function Sources({ inForce }: { inForce: InForce }) {
   return (
     <Section id="sources" title="Where the data comes from">
       <p>Every figure comes from the CoinGecko API, read by the recorder and published for this page.</p>
@@ -188,7 +191,7 @@ function Sources() {
             </tr>
           </thead>
           <tbody>
-            {SOURCES.map((s) => (
+            {SOURCES.filter((s) => holds(s, inForce)).map((s) => (
               <tr key={s.id}>
                 <td>{s.supplies}</td>
                 <td className="how-endpoint">{s.endpoint}</td>
@@ -235,11 +238,13 @@ function Details({ meta }: { meta: MetaFile | null }) {
   );
 }
 
-function Limits({ rules }: { rules: Rules }) {
+function Limits({ rules, inForce }: { rules: Rules; inForce: InForce }) {
   return (
     <Section id="limits" title="Known limits">
       <ul className="how-list">
-        {shownNow(LIMITS, SCENE_BUILT).map((l) => (
+        {shownNow(LIMITS, SCENE_BUILT)
+          .filter((l) => holds(l, inForce))
+          .map((l) => (
           <li key={l.id}>{l.text(rules)}</li>
         ))}
       </ul>
@@ -397,9 +402,9 @@ function HowPage({ section }: { section: string }) {
           <RuleSection key={id} rule={rules[id]} />
         ))}
         {loaded && <Heat rules={rules} inForce={rulesInForce} go={go} />}
-        <Sources />
+        <Sources inForce={rulesInForce} />
         <Details meta={meta} />
-        {loaded && <Limits rules={rules} />}
+        {loaded && <Limits rules={rules} inForce={rulesInForce} />}
         <Not />
         <Live meta={meta} />
       </div>

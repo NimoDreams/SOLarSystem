@@ -127,7 +127,7 @@ export function buildRules(values: Partial<Record<RuleId, number>> = {}, inForce
       value: V.moonDemoteMinGapSec,
       unit: 'seconds',
       statement: `A moon is only demoted by a fresh reading at least ${span(V.moonDemoteMinGapSec)} after its liquidity first dropped under ${usd(V.moonDemoteLiquidityUsd)}, as seen by a full or active sweep. If it recovers in between, the clock starts again at the next drop.`,
-      reason: `A brief dip in liquidity should not demote a moon, and a moon should lose the title only after staying low for ${span(V.moonDemoteMinGapSec)}.`,
+      reason: `A brief dip in liquidity should not demote a moon: a moon loses the title for low liquidity only after staying low for ${span(V.moonDemoteMinGapSec)}.`,
     },
     activeVolumeUsd: {
       id: 'activeVolumeUsd',
