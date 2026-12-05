@@ -7,7 +7,7 @@ import { SidePanel } from '../src/cards/SidePanel.js';
 import { when } from '../src/format.js';
 import type { LoadedPlanet } from '../src/data/store.js';
 import { at, dataFrom, fakeStore, filed, renderWith, type FakeStore } from './cards-helpers.js';
-import { addr, arrival, chunk, company, meta, moons, row, T0 } from './data-fixtures.js';
+import { addr, arrival, body, chunk, company, meta, moons, planetEntry, row, T0 } from './data-fixtures.js';
 
 beforeEach(() => at(''));
 afterEach(() => {
@@ -75,7 +75,11 @@ describe('the token card', () => {
     open({ tier: 'moon', liquidityUsd: 61200, details: DETAILS });
     const price = figure(/Price/);
     fireEvent.click(price);
-    expect(sourceOf(price)).toBe(`Source: CoinGecko on-chain pools. As of ${when(T0)}, under 1 min ago. Published at this time; read from CoinGecko shortly before.`);
+    expect(sourceOf(price)).toBe(
+      `Source: CoinGecko on-chain pools. As of ${when(T0)}, under 1 min ago. Published at this time. The reading behind it can be older; see Where the data comes from.`,
+    );
+    const popover = document.getElementById(price.getAttribute('aria-controls')!)!;
+    expect(within(popover).getByRole('link', { name: 'Where the data comes from' }).getAttribute('href')).toBe('?how=sources');
   });
 
   it('a dust token card shows no details and says why', () => {
@@ -196,6 +200,60 @@ describe('the token card', () => {
     await waitFor(() => expect(figure(/Liquidity/).textContent).toBe('$77,777'));
     expect(store.loadPlanet).toHaveBeenCalledTimes(2);
     expect(timeOf()).toContain(`As of ${when(T0 + 120)}`);
+  });
+
+  it('a row known only from a system.json body never replaces the planet file row, though newer', async () => {
+    for (const named of [true, false]) {
+      at(`?company=nvidia&coin=${MINT}`);
+      const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Fresh', priceUsd: 0.25, dexes: ['pump-fun', 'raydium'] })] };
+      const store = fakeStore(dataFrom({ companies: [company()] }), () => Promise.resolve(filed(file, T0)));
+      renderWith(store, <SidePanel />, T0 + 120);
+      await within(card()).findByRole('heading', { name: 'Fresh' });
+      // A minute later system.json names the coin as a body (it was just launched); the planet file is unchanged.
+      const launched = company({ planet: planetEntry({ bodies: [body(MINT, 1, 3000, 500)] }) });
+      store.update(
+        dataFrom({
+          companies: [launched],
+          meta: meta({ generatedAt: T0 + 60 }),
+          chunks: [chunk([])],
+          arrivals: named ? [arrival({ mint: MINT, name: 'Fresh' })] : [],
+        }),
+      );
+      expect(store.get().coins.find((c) => c.mint === MINT)?.nameFrom).toBe(named ? 'arrivals' : null);
+      expect(figure(/Price/).textContent).not.toBe('not available');
+      expect(card().textContent).toContain('pump-fun, raydium');
+      expect(within(card()).getByRole('heading', { level: 2 }).textContent).toBe('Fresh');
+      cleanup();
+    }
+  });
+
+  it('while no planet file row is held, the planet file is asked for again on each new meta', async () => {
+    at(`?company=nvidia&coin=${MINT}`);
+    const file: PlanetFile = { version: 1, companyId: 'nvidia', memecoins: [row({ mint: MINT, name: 'Late' })] };
+    // The first answer failed (a stale edge, a dropped request); the next has the coin.
+    let asked = 0;
+    const store = fakeStore(dataFrom({ companies: [company()], tablesState: 'unavailable' }), () => Promise.resolve(asked++ === 0 ? null : filed(file)));
+    renderWith(store, <SidePanel />);
+    await waitFor(() => expect(card().textContent).toContain(`Not found: ${short(MINT)}`));
+    expect(store.loadPlanet).toHaveBeenCalledTimes(1);
+    // A new meta naming the same planet hash: asked again (a cache hit costs nothing), and found.
+    store.update({ meta: meta({ generatedAt: T0 + 60 }) });
+    await within(card()).findByRole('heading', { name: 'Late' });
+    expect(store.loadPlanet).toHaveBeenCalledTimes(2);
+    // Once a row is held, a new meta with the same hash asks for nothing.
+    store.update({ meta: meta({ generatedAt: T0 + 120 }) });
+    await act(async () => {});
+    expect(store.loadPlanet).toHaveBeenCalledTimes(2);
+  });
+
+  it('the Not found card can be closed', async () => {
+    at(`?company=nvidia&coin=${MINT}`);
+    renderWith(fakeStore(dataFrom({ companies: [company()], tablesState: 'unavailable' })), <SidePanel />);
+    await waitFor(() => expect(card().textContent).toContain(`Not found: ${short(MINT)}`));
+    fireEvent.click(within(card()).getByRole('button', { name: 'Close card' }));
+    expect(new URLSearchParams(window.location.search).get('coin')).toBeNull();
+    expect(new URLSearchParams(window.location.search).get('company')).toBe('nvidia');
+    expect(document.querySelector('section.token-card')).toBeNull();
   });
 
   it('a newer moons.json row wins over an older planet file row', async () => {

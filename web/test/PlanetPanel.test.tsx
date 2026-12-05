@@ -120,7 +120,7 @@ describe('the planet panel', () => {
     panel({ companies: [company()], tablesState: 'unavailable' });
     expect(screen.getByRole('heading', { name: 'NVDA' })).toBeTruthy();
     const notFound = await screen.findByText(`Not found: ${addr('ghost').slice(0, 4)}\u2026${addr('ghost').slice(-4)}`);
-    expect(within(notFound.closest('section')!).queryAllByRole('button').map((b) => b.textContent)).toEqual([]);
+    expect(within(notFound.closest('section')!).queryAllByRole('button').map((b) => b.textContent)).toEqual(['Close card']);
     // The only address on the page is the planet's own token.
     expect(screen.getAllByRole('button', { name: /Copy address/ }).length).toBe(1);
   });

@@ -1,10 +1,11 @@
 // The token card (design 6, visual direction 7.3): one memecoin, every figure with its source and age, and
 // its details where they are collected. No trade button, no price chart.
 import { links, type MemecoinRow, type Tier, type TokenDetails } from '@solarsystem/shared';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CoinView, CompanyView } from '../data/merge.js';
 import { useData, useStore, type Data, type LoadedPlanet } from '../data/store.js';
 import { age, coinLabel, count, money, NA, percent, shortAddress } from '../format.js';
+import { HowLink } from '../how/HowLink.js';
 import { useNow } from '../state/now.js';
 import { useView } from '../state/useView.js';
 import { planetLabel } from '../table/columns.js';
@@ -12,7 +13,12 @@ import { Figure, SOURCE } from './Figure.js';
 import { CoinLinks, CopyAddress, ExternalLink } from './Links.js';
 import { TierBadge } from './TierBadge.js';
 
-export const PUBLISHED = 'Published at this time; read from CoinGecko shortly before.';
+// The publish time only: a quiet token is read by the sweeps alone, hours apart, so the reading can be older.
+const PUBLISHED = (
+  <>
+    Published at this time. The reading behind it can be older; see <HowLink to="sources">Where the data comes from</HowLink>.
+  </>
+);
 const FROM_TABLE = 'From the full list, written at this time.';
 const ZERO = 'A zero here can mean the listing gave no value.';
 const TIER_WORD: Record<Tier, string> = { moon: 'Moon', asteroid: 'Asteroid', dust: 'Dust', faded: 'Faded token' };
@@ -32,7 +38,7 @@ function knownRow(d: Data, companyId: string, mint: string): CoinView | null {
 /** A planet file's row as a card row. */
 const fromPlanet = (r: MemecoinRow, companyId: string): CoinView => ({ ...r, companyId, live: false, nameFrom: 'planet' });
 
-type Time = [number | null, string];
+type Time = [number | null, ReactNode];
 
 /**
  * When a row's figures were published, and what to say about it. A planet file's row is as old as the file
@@ -52,7 +58,14 @@ const knownAt = (row: CoinView, d: Data): number | null => figureTimes(row, null
 
 const share = (n: number | null): string => (n === null || !Number.isFinite(n) ? NA : `${(Math.round(n * 100) / 100).toFixed(2)}%`);
 const authority = (v: boolean | null, yes: string, no: string): string => (v === null ? NA : v ? yes : no);
-const withZero = (n: number | null, note: string): string => (n === 0 ? `${note} ${ZERO}` : note);
+const withZero = (n: number | null, note: ReactNode): ReactNode =>
+  n === 0 ? (
+    <>
+      {note} {ZERO}
+    </>
+  ) : (
+    note
+  );
 
 /** Holders and authorities by the time they were read; locked liquidity by its own time. */
 function Details({ tier, details }: { tier: Tier; details: TokenDetails | null }) {
@@ -100,10 +113,18 @@ function QuotedIn({ quoteMint, company }: { quoteMint: string | null; company: C
   );
 }
 
+function CloseCard() {
+  const { set } = useView();
+  return (
+    <button type="button" className="text-button card-close" onClick={() => set({ coin: null })}>
+      Close card
+    </button>
+  );
+}
+
 function CoinCard({ shown, company, headingId }: { shown: Shown; company: CompanyView; headingId: string }) {
   const data = useData();
   const now = useNow();
-  const { set } = useView();
   const { row } = shown;
   const times = figureTimes(row, shown.publishedAt, data);
   const [priceAt, priceNote] = times.price;
@@ -115,9 +136,7 @@ function CoinCard({ shown, company, headingId }: { shown: Shown; company: Compan
           <h2 id={headingId} className="card-title coin-title" tabIndex={-1}>
             {coinLabel(row)}
           </h2>
-          <button type="button" className="text-button card-close" onClick={() => set({ coin: null })}>
-            Close card
-          </button>
+          <CloseCard />
         </div>
         {row.name !== null && row.symbol !== null && <p className="card-name">{row.symbol}</p>}
         <p className="card-sub">
@@ -169,6 +188,11 @@ export function TokenCard({ company, mint }: { company: CompanyView; mint: strin
 
   // The planet file is asked for again when meta names a new one, so an open card follows the data.
   const planetHash = data.meta !== null && Object.hasOwn(data.meta.files.planets, company.id) ? data.meta.files.planets[company.id]! : null;
+  // While no planet file row is held, it is asked for again on each new meta (a cached file costs nothing): a
+  // stale or failed answer is retried, and a coin new since the file is found once the file has it.
+  const generatedAt = data.meta?.generatedAt ?? null;
+  const [askedFor, setAskedFor] = useState(generatedAt);
+  if (fromFile === null && askedFor !== generatedAt) setAskedFor(generatedAt);
 
   useEffect(() => {
     let current = true;
@@ -183,13 +207,14 @@ export function TokenCard({ company, mint }: { company: CompanyView; mint: strin
     return () => {
       current = false;
     };
-  }, [store, company.id, mint, planetHash]);
+  }, [store, company.id, mint, planetHash, askedFor]);
 
-  // Of the planet file's row and the row known at once, the one from the newer publish.
+  // Of the planet file's row and the row known at once, the one from the newer publish. A row known only from a
+  // system.json body has no price, DEXes, details or links: it never replaces a planet file's row.
   const shown = useMemo((): Shown | null => {
     const k = known === null ? null : { row: known, publishedAt: knownAt(known, data) };
     if (fromFile === null) return k;
-    if (k === null || k.publishedAt === null) return fromFile;
+    if (k === null || k.publishedAt === null || k.row.nameFrom === 'arrivals' || k.row.nameFrom === null) return fromFile;
     return fromFile.publishedAt !== null && fromFile.publishedAt >= k.publishedAt ? fromFile : k;
   }, [fromFile, known, data]);
   const row = shown?.row ?? null;
@@ -217,9 +242,12 @@ export function TokenCard({ company, mint }: { company: CompanyView; mint: strin
         <CoinCard shown={shown!} company={company} headingId={headingId} />
       ) : (
         <>
-          <h2 id={headingId} className="card-title coin-title" tabIndex={-1}>
-            {searching ? shortAddress(mint) : `Not found: ${shortAddress(mint)}`}
-          </h2>
+          <div className="card-title-row">
+            <h2 id={headingId} className="card-title coin-title" tabIndex={-1}>
+              {searching ? shortAddress(mint) : `Not found: ${shortAddress(mint)}`}
+            </h2>
+            {!searching && <CloseCard />}
+          </div>
           {searching && <p className="panel-note">Looking for this token in the full list.</p>}
         </>
       )}
