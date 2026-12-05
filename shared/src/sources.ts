@@ -1,4 +1,4 @@
-import type { SCHEDULE } from './schedule.js';
+import { ROLLING_WINDOW, type SCHEDULE } from './schedule.js';
 
 /** One recorder job: the CoinGecko endpoint it reads, what that supplies, and which SCHEDULE entries set its pace. */
 export interface Source {
@@ -14,21 +14,21 @@ export const SOURCES: readonly Source[] = [
     id: 'new-launches',
     job: 'newLaunches',
     endpoint: '/onchain/pools/megafilter',
-    supplies: 'The newest Solana pools quoted in a company token, newest first: their liquidity, daily volume, price and creation time. The next page is read too when the first held only new pools.',
+    supplies: `The newest Solana pools quoted in a company token, newest first: their liquidity, volume over ${ROLLING_WINDOW}, price and creation time. The next page is read too when the first held only new pools.`,
     every: ['newLaunchesSec'],
   },
   {
     id: 'most-active',
     job: 'mostActive',
     endpoint: '/onchain/pools/megafilter',
-    supplies: 'The top pages of those pools sorted by daily volume, so the busiest pools are always fresh.',
+    supplies: `The top pages of those pools sorted by volume over ${ROLLING_WINDOW}, so the busiest pools are always fresh.`,
     every: ['mostActiveSec'],
   },
   {
     id: 'active-sweep',
     job: 'activeSweep',
     endpoint: '/onchain/pools/megafilter',
-    supplies: 'Every pool with any daily volume, read volume-first until a page falls under the active bar. It lets the recorder see liquidity drops and pools that went quiet.',
+    supplies: `Every pool with any volume over ${ROLLING_WINDOW}, read volume-first until a page falls under the active bar. It lets the recorder see liquidity drops and pools that went quiet.`,
     every: ['activeSweepMinSec'],
   },
   {
@@ -42,7 +42,7 @@ export const SOURCES: readonly Source[] = [
     id: 'stock-markets',
     job: 'stockMarkets',
     endpoint: '/rwas/markets',
-    supplies: "Each tokenized stock's cross-chain price, market cap and daily figures.",
+    supplies: `Each tokenized stock's cross-chain price and market cap, and its figures over ${ROLLING_WINDOW}.`,
     every: ['stockMarketsSec'],
   },
   {
@@ -56,7 +56,7 @@ export const SOURCES: readonly Source[] = [
     id: 'stock-tokens-planets',
     job: 'stockTokensPlanets',
     endpoint: '/onchain/networks/solana/tokens/multi/{mints}',
-    supplies: "The Solana price, liquidity and daily volume of the stock tokens of companies that have memecoins, many mints in one call.",
+    supplies: `The Solana price, liquidity and volume over ${ROLLING_WINDOW} of the stock tokens of companies that have memecoins.`,
     every: ['stockTokensPlanetsSec'],
   },
   {
@@ -71,7 +71,7 @@ export const SOURCES: readonly Source[] = [
     job: 'tokenDetails',
     endpoint: '/onchain/networks/solana/tokens/{mint}/info',
     supplies:
-      'Holder count, the share held by the largest holders, and whether mint and freeze authority are still set, one token a call. Locked liquidity comes from /onchain/networks/solana/pools/multi/{addresses}, many pools in one call. Moons refresh first, then asteroids in turn.',
+      'Holder count, the share held by the largest holders, and whether mint and freeze authority are still set. Locked liquidity comes from /onchain/networks/solana/pools/multi/{addresses}. Moons refresh first, then asteroids in turn.',
     every: ['tokenDetailsRunSec', 'moonDetailsSec', 'asteroidDetailsSec'],
   },
 ];

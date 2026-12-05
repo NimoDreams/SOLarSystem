@@ -4,6 +4,7 @@ import { useId, useMemo, type MouseEvent } from 'react';
 import type { CompanyView } from '../data/merge.js';
 import { useData } from '../data/store.js';
 import { coinLabel, count, money } from '../format.js';
+import { HowLink, ruleSection } from '../how/HowLink.js';
 import { useView } from '../state/useView.js';
 import { planetLabel } from '../table/columns.js';
 import { CompanyHeader, MarketCap, SolanaFigures } from './CompanyParts.js';
@@ -11,7 +12,6 @@ import { useDisclosure } from './disclosure.js';
 import { Figure, SOURCE } from './Figure.js';
 import { IssuerTokens } from './IssuerChip.js';
 import { disclosureButton, Popover } from './Popover.js';
-import { ruleHref } from './TierBadge.js';
 
 export const UNLISTED = "Unlisted: this quote token is not in CoinGecko's tokenized-asset list, so only on-chain figures exist.";
 
@@ -36,9 +36,9 @@ function HeatRank({ company, of }: { company: CompanyView; of: number }) {
       <Popover id={id} open={d.open} hide={d.hide}>
         <span className="popover-text">{h.text}</span>
         {h.ruleIds[0] !== undefined && (
-          <a className="popover-link" href={ruleHref(h.ruleIds[0])}>
+          <HowLink className="popover-link" to={ruleSection(h.ruleIds[0])}>
             How this works
-          </a>
+          </HowLink>
         )}
       </Popover>
     </p>

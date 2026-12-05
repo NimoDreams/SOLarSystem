@@ -1,0 +1,309 @@
+import path from 'node:path';
+import {
+  buildRules,
+  detailsCadence,
+  GLOSSARY,
+  LIMITS,
+  RULE_VALUES,
+  SCHEDULE,
+  SOURCES,
+  span,
+  usd,
+  type RuleId,
+} from '@solarsystem/shared';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { App } from '../src/App.js';
+import { closeOpenDisclosure } from '../src/cards/disclosure.js';
+import { when } from '../src/format.js';
+import { HOW_OFTEN, period, shownNow } from '../src/how/howOften.js';
+import { at, dataFrom, fakeStore, renderWith, search } from './cards-helpers.js';
+import { company, meta } from './data-fixtures.js';
+import { read, WEB, walk } from './helpers.js';
+
+beforeEach(() => at(''));
+afterEach(() => {
+  cleanup();
+  closeOpenDisclosure();
+});
+
+const RULE_IDS = Object.keys(RULE_VALUES) as RuleId[];
+
+const open = (search = '?how=', data = dataFrom({ companies: [company()] })) => {
+  at(search);
+  return renderWith(fakeStore(data), <App />);
+};
+const page = (): HTMLElement => screen.getByRole('dialog', { name: 'How it works' });
+const section = (id: string): HTMLElement => {
+  const s = page().querySelector<HTMLElement>(`#${id}`);
+  if (s === null) throw new Error(`no section ${id}`);
+  return s;
+};
+const text = (el: Element): string => (el.textContent ?? '').replace(/\s+/g, ' ');
+
+describe('the How it works page', () => {
+  it('is closed without how in the URL and opens as a modal dialog over an inert app with how=', () => {
+    at('');
+    const { unmount } = renderWith(fakeStore(dataFrom({ companies: [company()] })), <App />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    unmount();
+    open();
+    expect(page().getAttribute('aria-modal')).toBe('true');
+    expect(document.querySelector('.frame')!.hasAttribute('inert')).toBe(true);
+    expect(page().closest('[inert]')).toBeNull();
+    expect(text(page())).toContain('Data by CoinGecko API');
+  });
+
+  it('has a section for every rule id, with its statement, its reason and its value', () => {
+    open();
+    const rules = buildRules(meta().rules);
+    for (const id of RULE_IDS) {
+      const s = section(`rule-${id}`);
+      expect(s.querySelector('h2'), id).not.toBeNull();
+      expect(text(s), id).toContain(rules[id].statement);
+      expect(text(s), id).toContain(`Why: ${rules[id].reason}`);
+    }
+    expect(text(section('rule-moonLiquidityUsd'))).toContain(usd(rules.moonLiquidityUsd.value));
+    expect(text(section('rule-moonDemoteMinGapSec'))).toContain(span(rules.moonDemoteMinGapSec.value));
+    expect(text(section('rule-fadeAfterDays'))).toContain(`${rules.fadeAfterDays.value} days`);
+    expect(text(section('rule-moonDemoteChecks'))).toContain(`${rules.moonDemoteChecks.value} readings`);
+    expect(text(section('rule-heatRatioCap'))).toContain(`${rules.heatRatioCap.value} times`);
+  });
+
+  it('puts the sections in order, each with an id and a heading', () => {
+    open();
+    const ids = [...page().querySelectorAll('section[id]')].map((s) => s.id);
+    expect(ids).toEqual(['bodies', ...RULE_IDS.map((id) => `rule-${id}`), 'heat', 'sources', 'details', 'limits', 'not', 'live']);
+    for (const id of ids) expect(section(id).querySelector('h2'), id).not.toBeNull();
+    const toc = within(screen.getByRole('navigation', { name: 'Contents' }));
+    for (const id of ids) expect(toc.getAllByRole('link').some((a) => a.getAttribute('href') === `?how=${id}`), id).toBe(true);
+  });
+
+  it('prints the values from meta.rules, not the bundled defaults', () => {
+    const data = dataFrom({ companies: [company()], meta: meta({ rules: { ...meta().rules, moonLiquidityUsd: 75000 } }) });
+    open('?how=', data);
+    expect(text(page())).toContain('$75,000');
+    expect(text(page())).not.toContain('$50,000');
+  });
+
+  it('lists every source with its endpoint and how often it is read', () => {
+    open();
+    const rows = within(section('sources')).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(SOURCES.length);
+    SOURCES.forEach((s, i) => {
+      const row = text(rows[i]!);
+      expect(row).toContain(s.endpoint);
+      for (const k of s.every) {
+        const wording = HOW_OFTEN[k];
+        expect(wording, k).not.toBeNull();
+        expect(row, k).toContain(wording!(period(SCHEDULE[k])));
+      }
+    });
+    expect(text(rows[0]!)).toContain('every 1 minute');
+    expect(text(rows[3]!)).toContain('at least 12 hours apart');
+    expect(text(rows[5]!)).toContain('every 7 days');
+    // An asteroid's period is not fixed: the table promises none.
+    const details = text(rows[SOURCES.findIndex((s) => s.id === 'token-details')]!.querySelectorAll('td')[2]!);
+    expect(details).toContain('each moon about every 6 hours');
+    expect(details).not.toMatch(/asteroid[^;]*every/);
+  });
+
+  it('words a period in hours or minutes, and in days from two days up', () => {
+    expect(period(60)).toBe('1 minute');
+    expect(period(1800)).toBe('30 minutes');
+    expect(period(86400)).toBe('24 hours');
+    expect(period(604800)).toBe('7 days');
+  });
+
+  it('shows only tables-era entries while the scene is not built', () => {
+    open();
+    const bodies = within(section('bodies'));
+    const headings = bodies.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual(GLOSSARY.filter((g) => g.shownIn === 'tables').map((g) => g.title));
+    expect(text(page())).not.toMatch(/belt|factory|constellation/i);
+    expect(within(section('limits')).getAllByRole('listitem')).toHaveLength(LIMITS.filter((l) => l.shownIn === 'tables').length);
+    // Plan 4 turns the sky on: then every entry shows.
+    expect(shownNow(GLOSSARY, true)).toHaveLength(GLOSSARY.length);
+    expect(shownNow(GLOSSARY, false).every((g) => g.shownIn === 'tables')).toBe(true);
+  });
+
+  it("links each body to its rules' sections", () => {
+    open();
+    const moon = section('bodies').querySelector('#body-moon')!;
+    const hrefs = [...moon.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(hrefs).toEqual(GLOSSARY.find((g) => g.id === 'moon')!.ruleIds.map((id) => `?how=rule-${id}`));
+  });
+
+  it('explains heat from the heat rules, and a planet with no days recorded yet', () => {
+    open();
+    const heat = text(section('heat'));
+    const rules = buildRules(meta().rules);
+    for (const id of ['heatLaunchUsd', 'heatCushionUsd', 'heatRatioCap', 'surgeRatio', 'surgeActivityUsd', 'normDays'] as const) {
+      expect(heat, id).toContain(rules[id].statement);
+    }
+    expect(heat).toMatch(/no days recorded/i);
+    expect(heat).toMatch(/compared with itself, so its ratio is one\./i);
+    // Whether it is surging is the surge rules' to say, not this sentence's.
+    expect(heat).not.toMatch(/not surging/i);
+    expect(heat).toMatch(/rank/i);
+  });
+
+  it("works out the token details cadence from today's counts", () => {
+    const m = meta();
+    const counts = { ...m.counts, memecoins: { moon: 27, asteroid: 1418, dust: 3000, faded: 400 } };
+    open('?how=', dataFrom({ companies: [company()], meta: meta({ counts }) }));
+    const details = text(section('details'));
+    const c = detailsCadence({ moon: 27, asteroid: 1418 });
+    expect(details).toContain(`about every ${span(SCHEDULE.moonDetailsSec)}`);
+    expect(details).toContain(`no sooner than ${span(SCHEDULE.asteroidDetailsSec)} after its last read`);
+    expect(details).toContain(`at least about ${Math.ceil(c.asteroidDaysAtBest!)} days`);
+    expect(details).toMatch(/newly seen/i);
+    expect(details).toMatch(/longest ago/i);
+    expect(details).toMatch(/dust and faded tokens are never read/i);
+    for (const n of [c.infoCallsPerDay, c.moonCallsPerDay, c.asteroidCallsPerDay]) expect(details).not.toContain(String(n));
+  });
+
+  it('says the round of the asteroids is not available before meta loads, and handles no asteroids', () => {
+    open('?how=', { ...dataFrom({ companies: [company()] }), meta: null });
+    expect(text(section('details'))).toContain('not available');
+    cleanup();
+    const counts = { ...meta().counts, memecoins: { moon: 2, asteroid: 0, dust: 0, faded: 0 } };
+    open('?how=', dataFrom({ companies: [company()], meta: meta({ counts }) }));
+    expect(text(section('details'))).toMatch(/no asteroids/i);
+  });
+
+  it('shows the recording start, the last update and the counts by tier from meta', () => {
+    const m = meta();
+    const counts = { ...m.counts, planets: 44, stars: 236, memecoins: { moon: 27, asteroid: 1418, dust: 3017, faded: 409 } };
+    open('?how=', dataFrom({ companies: [company()], meta: meta({ counts }) }));
+    const live = text(section('live'));
+    expect(live).toContain(when(m.recordingStartedAt));
+    expect(live).toContain(when(m.lastRecordedAt));
+    for (const n of ['44', '236', '27', '1,418', '3,017', '409']) expect(live).toContain(n);
+    expect(live).toMatch(/live/i);
+  });
+
+  it('says not available for every live figure when meta is missing', () => {
+    open('?how=', { ...dataFrom({ companies: [company()] }), meta: null });
+    const values = [...section('live').querySelectorAll('dd')].map((d) => d.textContent);
+    expect(values.length).toBeGreaterThanOrEqual(8);
+    for (const v of values) expect(v).toBe('not available');
+  });
+
+  it('says what the app does not do: trading, wallet, advice, affiliation', () => {
+    open();
+    const not = text(section('not'));
+    for (const word of [/trading/i, /wallet/i, /financial advice/i, /not affiliated/i, /CoinGecko/, /Superteam/, /Solana/, /issuer/, /launchpad/]) {
+      expect(not).toMatch(word);
+    }
+  });
+
+  it('mentions no quota, call count or budget', () => {
+    open();
+    const all = text(page());
+    expect(all).not.toMatch(/quota|budget|rate limit|calls? (a|per|each) day|\d[\d,]* calls|cost/i);
+  });
+
+  it('?how=rule-fadeAfterDays focuses that section', () => {
+    open('?how=rule-fadeAfterDays');
+    expect(document.activeElement).toBe(section('rule-fadeAfterDays').querySelector('h2'));
+  });
+
+  it('opens an unknown section at the top, focused on its title', () => {
+    open('?how=no-such-section');
+    expect(document.activeElement).toBe(within(page()).getByRole('heading', { level: 1, name: 'How it works' }));
+  });
+
+  it('moves to a section from the contents in the app, without loading a page', () => {
+    open();
+    const link = within(screen.getByRole('navigation', { name: 'Contents' })).getByRole('link', { name: 'Live figures' });
+    fireEvent.click(link);
+    expect(search().get('how')).toBe('live');
+    expect(document.activeElement).toBe(section('live').querySelector('h2'));
+  });
+
+  it('opens from the How it works link in the app and gives the focus back when it closes', () => {
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <App />);
+    const link = screen.getByRole('link', { name: 'How it works' });
+    expect(link.getAttribute('href')).toBe('?how=');
+    link.focus();
+    const before = history.length;
+    fireEvent.click(link);
+    expect(search().get('how')).toBe('');
+    expect(history.length).toBe(before + 1);
+    expect(document.activeElement).toBe(within(page()).getByRole('heading', { level: 1 }));
+    fireEvent.click(within(page()).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(search().has('how')).toBe(false);
+    expect(history.length).toBe(before + 2);
+    expect(document.activeElement).toBe(link);
+  });
+
+  it("opens the heat explanation's How this works link in place, at that rule, and closes the popover", () => {
+    open('?company=nvidia');
+    const badge = document.querySelector<HTMLButtonElement>('.heat-rank');
+    expect(badge).not.toBeNull();
+    fireEvent.click(badge!);
+    const link = screen.getByRole('link', { name: 'How this works' });
+    const href = link.getAttribute('href')!;
+    expect(href).toMatch(/^\?how=rule-[A-Za-z]+$/);
+    const before = history.length;
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    act(() => {
+      link.dispatchEvent(click);
+    });
+    expect(click.defaultPrevented).toBe(true);
+    expect(history.length).toBe(before + 1);
+    expect(search().get('how')).toBe(href.slice('?how='.length));
+    expect(search().get('company')).toBe('nvidia');
+    expect(document.activeElement).toBe(section(href.slice('?how='.length)).querySelector('h2'));
+    expect(screen.queryByRole('link', { name: 'How this works' })).toBeNull();
+  });
+
+  it('leaves a ctrl, meta, shift or middle click on a How link to the browser', () => {
+    const { container } = open('?company=nvidia');
+    // On the root, after the app's own handlers: notes what the app left to the browser, then keeps jsdom from navigating.
+    let leftToBrowser = false;
+    container.addEventListener('click', (e) => {
+      leftToBrowser = !e.defaultPrevented;
+      e.preventDefault();
+    });
+    fireEvent.click(document.querySelector<HTMLButtonElement>('.heat-rank')!);
+    const link = screen.getByRole('link', { name: 'How this works' });
+    const colophon = screen.getByRole('link', { name: 'How it works' });
+    for (const [el, init] of [
+      [link, { ctrlKey: true }],
+      [link, { metaKey: true }],
+      [link, { shiftKey: true }],
+      [link, { button: 1 }],
+      [colophon, { metaKey: true }],
+    ] as const) {
+      leftToBrowser = false;
+      act(() => {
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }));
+      });
+      expect(leftToBrowser, JSON.stringify(init)).toBe(true);
+      expect(search().has('how'), JSON.stringify(init)).toBe(false);
+    }
+  });
+
+  it('closes on Esc before the card behind it, which stays open', () => {
+    open('?company=nvidia&how=');
+    act(() => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(search().get('company')).toBe('nvidia');
+  });
+
+  it('the source files type no threshold or interval', () => {
+    const files = walk(path.join(WEB, 'src/how')).filter((f) => /\.tsx?$/.test(f));
+    expect(files.map((f) => path.basename(f)).sort()).toEqual(['HowItWorks.tsx', 'HowLink.tsx', 'howOften.ts']);
+    const typed = ['50,000', '25,000', '10,000', '1,000', '30 days', '7 days', '15 minutes', '30 minutes', '6 hours', '12 hours', '1 minute', '60 seconds', '24 hours'];
+    for (const f of files) {
+      const src = read(f);
+      expect(src, f).not.toMatch(/\$\d|\d\$/);
+      for (const t of typed) expect(src.includes(t), `${path.basename(f)} types ${t}`).toBe(false);
+    }
+  });
+});

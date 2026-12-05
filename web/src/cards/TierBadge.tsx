@@ -1,11 +1,9 @@
 // A memecoin's tier as a button that opens why it has it, with its own numbers and the rule's link.
 import { explainTier, type Rule, type RuleId, type TierFacts } from '@solarsystem/shared';
 import { useId, type MouseEvent } from 'react';
+import { HowLink, ruleSection } from '../how/HowLink.js';
 import { useDisclosure } from './disclosure.js';
 import { disclosureButton, Popover } from './Popover.js';
-
-/** The link to a rule's section of the How it works page. */
-export const ruleHref = (id: RuleId): string => `?how=rule-${id}`;
 
 export function TierBadge(p: { facts: TierFacts; rules: Record<RuleId, Rule>; now: number }) {
   const id = useId();
@@ -25,9 +23,9 @@ export function TierBadge(p: { facts: TierFacts; rules: Record<RuleId, Rule>; no
         <span className="popover-text">{e.text}</span>
         {e.pending !== null && <span className="popover-text popover-pending">{e.pending}</span>}
         {rule !== undefined && (
-          <a className="popover-link" href={ruleHref(rule)}>
+          <HowLink className="popover-link" to={ruleSection(rule)}>
             How this works
-          </a>
+          </HowLink>
         )}
       </Popover>
     </span>
