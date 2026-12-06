@@ -112,6 +112,8 @@ export const SCENE = {
   pickLinePx: 6,
   // The arrivals feed over the sky (call 11): it starts folded when the window is under this many css px tall.
   feedFoldBelowPx: 800,
+  // The sky as a strip over the tables under 900 px (call 10): the zoom it lands at and steps back to.
+  stripZoom: 2.6,
 } as const;
 
 /** The word a surging planet carries, in gold: under its name in the sky and beside its heat rank in its panel. */

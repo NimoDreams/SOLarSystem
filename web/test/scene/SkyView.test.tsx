@@ -1449,3 +1449,205 @@ describe('SkyView: replaying', () => {
     expect(sky.getAttribute('aria-label')).toBe(live);
   });
 });
+
+describe('SkyView compact: the strip over the tables under 900 px (call 10)', () => {
+  // A strip on a phone: 375 px wide, clamp(200px, 38vh, 340px) of an 812 px window tall.
+  const W = 375;
+  const H = 308;
+  const SVP: Viewport = { w: W, h: H, scale: Math.min(W / 1600, H / 900) };
+
+  function setup(o: { replay?: ReplayStore } = {}) {
+    const { calls, factory } = fakeRenderer();
+    const store = fakeStore(SAMPLE);
+    renderWith(store, <SkyView compact createRenderer={factory} />, undefined, o.replay);
+    sizeHost(W, H);
+    runFrame();
+    const sky = screen.getByRole('application');
+    const model = calls.models[0]!;
+    return { calls, store, sky, model };
+  }
+  const camera = (calls: ReturnType<typeof fakeRenderer>['calls']): Camera => calls.cameras.at(-1)!;
+  const time = (calls: ReturnType<typeof fakeRenderer>['calls']): number => calls.frames.at(-1)!;
+  const settle = (n = 80): void => {
+    for (let i = 0; i < n; i++) runFrame(100);
+  };
+  const tap = (el: Element, x: number, y: number): void => {
+    fireEvent.pointerDown(el, { button: 0, pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y });
+    fireEvent.pointerUp(el, { button: 0, pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y });
+  };
+  const drag = (el: Element, from: { x: number; y: number }, to: { x: number; y: number }): void => {
+    fireEvent.pointerDown(el, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: from.x, clientY: from.y });
+    for (let i = 1; i <= 5; i++) {
+      fireEvent.pointerMove(el, { pointerId: 1, pointerType: 'mouse', clientX: from.x + ((to.x - from.x) * i) / 5, clientY: from.y + ((to.y - from.y) * i) / 5 });
+    }
+    fireEvent.pointerUp(el, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: to.x, clientY: to.y });
+  };
+  const search = (): URLSearchParams => new URLSearchParams(window.location.search);
+  const goTo = (query: string): void =>
+    act(() => {
+      window.history.pushState(null, '', `/${query}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+  const inStrip = (x: number, y: number): boolean => x > 20 && x < W - 20 && y > 20 && y < H - 20;
+  /** A planet a tap at its centre picks, in view of `cam`. */
+  function tappablePlanet(m: SkyModel, cam: Camera): { planet: SkyPlanet; x: number; y: number } {
+    for (const planet of m.planets) {
+      const at = planetOnScreen(planet.place.dir, cam, SVP);
+      if (at === null || !inStrip(at.x, at.y)) continue;
+      const hit = pick(m, cam, SVP, at.x, at.y, null, 0);
+      if (hit?.kind === 'planet' && hit.id === planet.id) return { planet, x: at.x, y: at.y };
+    }
+    throw new Error('no planet in the strip');
+  }
+
+  it('lands at the strip zoom, level', () => {
+    const { calls } = setup();
+    expect(camera(calls)).toEqual({ az: 0, tilt: 0, zoom: SCENE.stripZoom });
+  });
+
+  it('compact: a sideways drag turns the sky and a vertical one does not tilt it', () => {
+    const { calls, sky } = setup();
+    drag(sky, { x: 200, y: 150 }, { x: 260, y: 150 });
+    settle();
+    const turned = camera(calls);
+    expect(turned.az).toBeLessThan(-1);
+    expect(turned.tilt).toBe(0);
+    drag(sky, { x: 200, y: 60 }, { x: 200, y: 260 });
+    settle();
+    expect(camera(calls)).toEqual(turned);
+    // A vertical drag that ends on something is not a tap.
+    expect(window.location.search).toBe('');
+    // Up and Down are left to the page, which scrolls; Left and Right turn.
+    for (const key of ['ArrowUp', 'ArrowDown']) {
+      const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      act(() => void sky.dispatchEvent(e));
+      expect(e.defaultPrevented, key).toBe(false);
+    }
+    settle();
+    expect(camera(calls)).toEqual(turned);
+    fireEvent.keyDown(sky, { key: 'ArrowRight' });
+    settle();
+    expect(camera(calls).az).toBeGreaterThan(turned.az);
+    expect(camera(calls).tilt).toBe(0);
+  });
+
+  it('compact: a tap on a planet selects it without zooming; belt pieces and moons are not picked', () => {
+    const { calls, sky, model } = setup();
+    const { planet, x, y } = tappablePlanet(model, camera(calls));
+    tap(sky, x, y);
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(planet.id)}`);
+    settle();
+    // Turned to it, centred, at the strip zoom: no focus zoom and no offset for a panel.
+    expect(camera(calls).az).toBeCloseTo(planet.place.dir.az, 3);
+    expect(camera(calls).tilt).toBeCloseTo(planet.place.dir.el, 3);
+    expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: planet.id, coin: null });
+
+    // A planet with moons, selected: a tap on its moon or a belt piece selects no coin.
+    const withMoons = model.planets.find((p) => p.moons.length > 0 && p.pieces.mints.length > 0)!;
+    goTo(`?company=${withMoons.id}`);
+    settle();
+    const cam = camera(calls);
+    const t = time(calls);
+    const centre = planetOnScreen(withMoons.place.dir, cam, SVP)!;
+    const unit = withMoons.place.radius * centre.px;
+    const m = moonPosition(withMoons.belt, withMoons.moons[0]!, t);
+    const moonAt = { x: centre.x + m.x * unit, y: centre.y + m.y * unit };
+    expect(pick(model, cam, SVP, moonAt.x, moonAt.y, withMoons.id, t)).toMatchObject({ kind: 'moon' });
+    tap(sky, moonAt.x, moonAt.y);
+    expect(search().get('coin')).toBeNull();
+    goTo(`?company=${withMoons.id}`);
+    settle();
+    const piece = piecePosition(withMoons.belt, withMoons.pieces, 0, time(calls));
+    const pieceAt = { x: centre.x + piece.x * unit, y: centre.y + piece.y * unit };
+    tap(sky, pieceAt.x, pieceAt.y);
+    expect(search().get('coin')).toBeNull();
+  });
+
+  it('compact: renders no compass and no scrubber, and the clock stays live', () => {
+    const replay = createReplayStore({ nowSec: () => SAMPLE.meta!.generatedAt, raf: () => 0, caf: () => {}, reducedMotion: () => false });
+    const { calls, sky, model } = setup({ replay });
+    expect(screen.queryByRole('group', { name: /^Compass/ })).toBeNull();
+    expect(document.querySelector('.compass')).toBeNull();
+    expect(document.querySelector('.scrubber')).toBeNull();
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(replay.get().t).toBeNull();
+    // No hover tip either.
+    const { x, y } = tappablePlanet(model, camera(calls));
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y });
+    expect(document.querySelector('.sky-tip')).toBeNull();
+    expect(sky.getAttribute('aria-label')).toMatch(/left and right arrow keys turn it/i);
+  });
+
+  it('a selected star above the strip brings the camera to its elevation; stepping back levels it', () => {
+    const { calls, sky, model } = setup();
+    const high = model.stars.find((s) => !s.vertex && s.dir.el > 20 && s.dir.el < SCENE.tiltLimitDeg && Math.abs(s.dir.az) > 40)!;
+    const higher = model.stars.find((s) => !s.vertex && s.dir.el > SCENE.tiltLimitDeg + 5)!;
+    goTo(`?company=${encodeURIComponent(high.id)}`);
+    settle();
+    expect(camera(calls).az).toBeCloseTo(high.dir.az, 3);
+    expect(camera(calls).tilt).toBeCloseTo(high.dir.el, 3);
+    expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+    // A sideways drag keeps the elevation the selection gave.
+    drag(sky, { x: 200, y: 150 }, { x: 140, y: 150 });
+    settle();
+    expect(camera(calls).tilt).toBeCloseTo(high.dir.el, 3);
+    // Esc steps back: level, at the strip zoom, facing the same way.
+    const az = camera(calls).az;
+    fireEvent.keyDown(sky, { key: 'Escape' });
+    expect(window.location.search).toBe('');
+    settle();
+    expect(camera(calls)).toMatchObject({ tilt: 0, zoom: SCENE.stripZoom });
+    expect(camera(calls).az).toBeCloseTo(az, 3);
+    // Higher than the tilt limit: as far as the limit; the panel closed elsewhere levels it too.
+    goTo(`?company=${encodeURIComponent(higher.id)}`);
+    settle();
+    expect(camera(calls).tilt).toBeCloseTo(SCENE.tiltLimitDeg, 3);
+    goTo('');
+    settle();
+    expect(camera(calls).tilt).toBe(0);
+    expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+  });
+
+  it('a selected constellation is turned to, and a tap on its line in view selects it', () => {
+    const { calls, sky, model } = setup();
+    const solana = model.constellations.find((c) => c.id === 'solana')!;
+    // At landing it is above the strip.
+    for (const v of solana.vertices) {
+      const at = project(v.dir, camera(calls), SVP);
+      expect(at === null || at.y < 0).toBe(true);
+    }
+    goTo('?constellation=solana');
+    settle();
+    expect(camera(calls).az).toBeCloseTo(solana.centre.az, 3);
+    expect(camera(calls).tilt).toBeCloseTo(solana.centre.el, 3);
+    expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+    // Its member star chosen from a table: the camera turns to the star, the constellation stays.
+    const member = solana.vertices.find((v) => v.star !== null)!;
+    goTo(`?company=${encodeURIComponent(member.star!)}&constellation=solana`);
+    settle();
+    expect(camera(calls).tilt).toBeCloseTo(member.dir.el, 3);
+    expect(calls.selections.at(-1)).toMatchObject({ star: member.star, constellation: 'solana' });
+    // From a star alone, a tap on the constellation's line in view selects the constellation.
+    goTo(`?company=${encodeURIComponent(member.star!)}`);
+    settle();
+    const cam = camera(calls);
+    let spot: { x: number; y: number } | null = null;
+    for (const [i, j] of solana.lines) {
+      const a = project(solana.vertices[i]!.dir, cam, SVP);
+      const b = project(solana.vertices[j]!.dir, cam, SVP);
+      if (a === null || b === null) continue;
+      for (const t of [0.5, 0.3, 0.7]) {
+        const x = a.x + (b.x - a.x) * t;
+        const y = a.y + (b.y - a.y) * t;
+        if (inStrip(x, y) && pick(model, cam, SVP, x, y, null, 0)?.kind === 'constellation') spot ??= { x, y };
+      }
+    }
+    expect(spot).not.toBeNull();
+    tap(sky, spot!.x, spot!.y);
+    expect(window.location.search).toBe('?constellation=solana');
+    settle();
+    expect(camera(calls).tilt).toBeCloseTo(solana.centre.el, 3);
+    expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+  });
+});

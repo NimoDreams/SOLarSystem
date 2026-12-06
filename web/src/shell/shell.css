@@ -359,6 +359,29 @@
   }
 }
 
+/* ---- The sky as a strip on the tables page under 900 px (call 10): between the masthead and the workspace, inside the
+   atlas double rule (the outer rule its border, the inner one 5 px inside it, drawn over the sky's canvases). It keeps
+   its height: the column it sits in never squeezes it. */
+.sky-strip {
+  position: relative;
+  flex: none;
+  height: clamp(200px, 38vh, 340px);
+  margin-top: 18px;
+  border: 1px solid var(--ink-70);
+  background-color: var(--paper);
+  /* The inner rule stacks over the canvases here, not over the page. */
+  isolation: isolate;
+}
+
+.sky-strip::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: 2;
+  border: 1px solid var(--ink-35);
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .drawer,
   .drawer-open {

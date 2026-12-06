@@ -48,10 +48,12 @@ interface Glide {
 
 /**
  * `rerankEverySec` is the beat (SCENE's by default; only a dev build's replay switch passes a shorter one, to show a
- * glide without waiting).
+ * glide without waiting). `landingZoom` is the zoom of the landing view and of every step back (1 by default; the
+ * strip under 900 px lands closer in).
  */
-export function createController(o: { reducedMotion: boolean; rerankEverySec?: number | undefined }) {
+export function createController(o: { reducedMotion: boolean; rerankEverySec?: number | undefined; landingZoom?: number | undefined }) {
   let reduced = o.reducedMotion;
+  const landing: Camera = clampCamera({ ...LANDING, zoom: o.landingZoom ?? LANDING.zoom });
   const beatMs = (o.rerankEverySec ?? SCENE.rerankEverySec) * 1000;
   /** The newest model offered: its content is always what is drawn. */
   let newest: SkyModel | null = null;
@@ -64,8 +66,8 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   let appliedMs = Number.NEGATIVE_INFINITY;
   let glide: Glide | null = null;
   let vp: Viewport | null = null;
-  let camera: Camera = { ...LANDING };
-  let target: Camera = { ...LANDING };
+  let camera: Camera = { ...landing };
+  let target: Camera = { ...landing };
   let selection: Selection = NOTHING;
   let dragging = false;
   /** The press being followed: where it went down, and where the pointer was at the last move that turned the sky. */
@@ -216,7 +218,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     held = null;
     selection = selection.hover === null ? NOTHING : { ...NOTHING, hover: selection.hover };
     // The current direction, at the landing zoom.
-    aim({ az: camera.az, tilt: camera.tilt, zoom: LANDING.zoom });
+    aim({ az: camera.az, tilt: camera.tilt, zoom: landing.zoom });
   }
 
   /**
@@ -255,7 +257,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       selection = { planet: null, coin: null, star: star.id, constellation: c?.id ?? null, hover: selection.hover };
       if (!so.turn || wasLit) return;
       if (c !== undefined) aimAt(c);
-      else aim({ az: star.dir.az, tilt: star.dir.el, zoom: LANDING.zoom });
+      else aim({ az: star.dir.az, tilt: star.dir.el, zoom: landing.zoom });
       return;
     }
     stepBack();
@@ -402,9 +404,9 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       else if (k === 'ArrowDown') aim({ ...t, tilt: t.tilt - tilt });
     },
 
-    /** Turns to an azimuth and levels the tilt, at the zoom it has. */
-    turnTo(az: number): void {
-      aim({ az, tilt: 0, zoom: target.zoom });
+    /** Turns to an azimuth and an elevation (level when none is given, within the tilt limit), at the zoom it has. */
+    turnTo(az: number, tilt = 0): void {
+      aim({ az, tilt, zoom: target.zoom });
     },
 
     /**

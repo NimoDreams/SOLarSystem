@@ -92,6 +92,13 @@ export interface SkyViewProps {
   createRenderer?: RendererFactory;
   /** Called once when the WebGL context is lost or no renderer can be made: the page falls back to the tables. */
   onContextLost?: () => void;
+  /**
+   * The strip over the tables under 900 px (call 10): no compass (so no scrubber), no hover tip; it lands at
+   * SCENE.stripZoom, never zooms in, and the visitor cannot tilt it (a vertical drag and the Up and Down keys are the
+   * page's, which scrolls). A selection turns it to the selection's azimuth and elevation; stepping back levels it.
+   * A tap picks planets, stars and constellations, never a moon or a belt piece.
+   */
+  compact?: boolean;
 }
 
 /**
@@ -103,6 +110,7 @@ export interface SkyViewProps {
  * in it as text.
  */
 export function SkyView(p: SkyViewProps): JSX.Element {
+  const compact = p.compact === true;
   const data = useData();
   const { moons, meta } = data;
   const store = useStore();
@@ -163,7 +171,11 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // Followed while the page is open: a change of the setting makes a renderer for the new one.
   const still = useMediaQuery(REDUCED_MOTION, false);
   const made = useRef<Controller | null>(null);
-  made.current ??= createController({ reducedMotion: still, rerankEverySec: import.meta.env.DEV && replay === 'glide' ? GLIDE_BEAT_SEC : undefined });
+  made.current ??= createController({
+    reducedMotion: still,
+    rerankEverySec: import.meta.env.DEV && replay === 'glide' ? GLIDE_BEAT_SEC : undefined,
+    landingZoom: compact ? SCENE.stripZoom : undefined,
+  });
   const controller = made.current;
 
   const host = useRef<HTMLDivElement>(null);
@@ -200,6 +212,24 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const ringFor = (company: string | null, coin: string | null, constellation: string | null): { key: string; coin: string | null } => {
     const c = ringedCoin(company, coin, lifeNow.current);
     return { key: keyOf(company, c, constellation), coin: c };
+  };
+  /**
+   * The strip's turn (compact only): to the selection's azimuth and elevation, centred, at the zoom it has (the strip
+   * never zooms in); with nothing selected, level, facing the way it faces.
+   */
+  const turnStrip = (): void => {
+    const s = controller.state().selection;
+    const m = controller.drawn() ?? live.current.model;
+    const dir =
+      s.planet !== null
+        ? m.planets.find((x) => x.id === s.planet)?.place.dir
+        : s.star !== null
+          ? m.stars.find((x) => x.id === s.star)?.dir
+          : s.constellation !== null
+            ? m.constellations.find((x) => x.id === s.constellation)?.centre
+            : undefined;
+    if (dir !== undefined) controller.turnTo(dir.az, dir.el);
+    else if (s.planet === null && s.star === null && s.constellation === null) controller.turnTo(controller.state().target.az);
   };
   const { createRenderer } = p;
   const [tip, setTip] = useState<Tip | null>(null);
@@ -362,6 +392,9 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     controller.holdCoins(replayedNow.current);
     controller.offerModel(model, wallMs());
     const after = controller.state().selection;
+    // The data let go of all that was selected: the strip steps back level, as from Esc.
+    const nothing = (x: Selection): boolean => x.planet === null && x.star === null && x.constellation === null;
+    if (compact && !nothing(before) && nothing(after)) controller.turnTo(controller.state().target.az);
     state.push();
     const v = latestView.current;
     const patch: { company?: null; coin?: null; constellation?: null } = {};
@@ -380,7 +413,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     const next = ringFor('company' in patch ? null : v.company, 'coin' in patch ? null : v.coin, 'constellation' in patch ? null : v.constellation);
     applied.current = { key: next.key, pending: false, model, stale: ringFor(v.company, v.coin, v.constellation).key };
     set(patch, { push: false });
-  }, [model, controller, set]);
+  }, [model, controller, set, compact]);
 
   // A life starting or ending changes what is ringed on the selected planet; the sky does not turn for it. Only when
   // the URL holds what was last applied: a URL that changed too is the next effect's, which turns to it.
@@ -413,7 +446,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       last.stale = null;
       if (!(last.pending && last.model !== model)) return;
     } else if (key === last.stale) return;
-    controller.select({ company: view.company, coin, constellation: view.constellation }, { turn: true });
+    controller.select({ company: view.company, coin, constellation: view.constellation }, { turn: !compact });
+    if (compact) turnStrip();
     const s = controller.state().selection;
     const found = view.company === null || (s.planet ?? s.star) === view.company;
     if (found && view.company !== null && view.constellation !== null && s.constellation === null) {
@@ -424,7 +458,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     }
     applied.current = { key, pending: !found, model, stale: null };
     live.current.push();
-  }, [view.company, view.coin, view.constellation, model, controller, set]);
+  }, [view.company, view.coin, view.constellation, model, controller, set, compact]);
 
   // The selected planet's names, from the store's planet file. Until they arrive its pieces are not pickable.
   const selectedPlanet = view.company !== null && model.planets.some((x) => x.id === view.company) ? view.company : null;
@@ -574,8 +608,10 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     const state = live.current;
     if (state.vp === null) return null;
     const s = controller.state();
-    // What is drawn: the held places, or mid-glide the planets on their way.
-    const drawn = controller.drawn() ?? state.model;
+    // What is drawn: the held places, or mid-glide the planets on their way. The strip picks no moon or belt piece:
+    // a tap there is a tap on what lies under them.
+    const all = controller.drawn() ?? state.model;
+    const drawn = compact ? { ...all, planets: all.planets.map((p) => ({ ...p, moons: [], pieces: NO_PIECES })) } : all;
     const hit = pick(drawn, s.camera, state.vp, x, y, s.selection.planet, state.time);
     if (hit?.kind !== 'body' || rows.current?.id === hit.companyId) return hit;
     const beltless = { ...drawn, planets: drawn.planets.map((p) => (p.id === hit.companyId ? { ...p, pieces: NO_PIECES } : p)) };
@@ -632,7 +668,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       turn = true;
     }
     const sel = ringFor(what.company, what.coin, what.constellation);
-    controller.select({ company: what.company, coin: sel.coin, constellation: what.constellation }, { turn });
+    controller.select({ company: what.company, coin: sel.coin, constellation: what.constellation }, { turn: turn && !compact });
+    if (compact) turnStrip();
     applied.current = { key: sel.key, pending: false, model: live.current.model, stale: null };
     live.current.push();
     set(what);
@@ -641,6 +678,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
 
   // One press is followed at a time; a second finger is ignored.
   const pressing = useRef<number | null>(null);
+  // Where the press went down: the strip turns only sideways, and a press that went up or down is not a tap.
+  const pressedAt = useRef({ x: 0, y: 0 });
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>): void => {
     if (e.button !== 0) return;
@@ -657,6 +696,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       // Not every pointer can be captured; the press still works while it stays over the sky.
     }
     const { x, y } = local(e);
+    pressedAt.current = { x, y };
     controller.dragStart(x, y);
   };
 
@@ -664,7 +704,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     const { x, y } = local(e);
     if (pressing.current !== null) {
       if (e.pointerId !== pressing.current) return;
-      controller.dragMove(x, y);
+      // The strip is not tilted by the visitor: only the sideways part of a drag turns it.
+      controller.dragMove(x, compact ? pressedAt.current.y : y);
       if (controller.state().dragging) {
         controller.hover(null);
         setTip(null);
@@ -674,7 +715,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     if (e.pointerType === 'touch') return;
     const hit = hitAt(x, y);
     controller.hover(hit);
-    setTip(hit === null ? null : tipFor(hit, x, y));
+    if (!compact) setTip(hit === null ? null : tipFor(hit, x, y));
   };
 
   const release = (e: PointerEvent<HTMLDivElement>, click: boolean): void => {
@@ -684,6 +725,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     controller.dragEnd();
     if (!click || wasDrag) return;
     const { x, y } = local(e);
+    if (compact && Math.abs(y - pressedAt.current.y) >= SCENE.clickPx) return;
     choose(hitAt(x, y));
   };
 
@@ -706,6 +748,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (KEYS.has(e.key)) {
+      // The strip is not tilted by the visitor: Up and Down are the page's, which scrolls.
+      if (compact && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
       e.preventDefault();
       controller.key(e.key as ControllerKey);
       return;
@@ -739,7 +783,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
 
   const replayed = sky.replaying && sky.nowSec !== null ? ` Replaying ${hourText(sky.nowSec)}.` : '';
   const label =
-    `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}.${replayed} The arrow keys turn it. ` +
+    `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}.${replayed} ` +
+    (compact ? 'The left and right arrow keys turn it. ' : 'The arrow keys turn it. ') +
     'Page Down and Page Up step through the planets, hottest first. Search and the tables reach everything else.';
   return (
     <div className="sky-view">
@@ -783,18 +828,21 @@ export function SkyView(p: SkyViewProps): JSX.Element {
           {tip.sub !== null && <span className="sky-tip-sub">{tip.sub}</span>}
         </div>
       )}
-      <Compass
-        planets={dots}
-        selected={view.company}
-        turnTo={turnTo}
-        follow={follow}
-        pings={pings}
-        constellations={marks}
-        selectConstellation={selectConstellation}
-        selectedConstellation={view.constellation}
-        foot={FEATURES.replay ? <Scrubber /> : null}
-        note={import.meta.env.DEV && stress !== null ? STRESS_LABEL : import.meta.env.DEV && replay !== null ? replayLabel(replay) : null}
-      />
+      {/* The strip has no compass, and so no scrubber: the replay clock is never started there. */}
+      {!compact && (
+        <Compass
+          planets={dots}
+          selected={view.company}
+          turnTo={turnTo}
+          follow={follow}
+          pings={pings}
+          constellations={marks}
+          selectConstellation={selectConstellation}
+          selectedConstellation={view.constellation}
+          foot={FEATURES.replay ? <Scrubber /> : null}
+          note={import.meta.env.DEV && stress !== null ? STRESS_LABEL : import.meta.env.DEV && replay !== null ? replayLabel(replay) : null}
+        />
+      )}
     </div>
   );
 }
