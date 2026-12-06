@@ -300,6 +300,28 @@ describe('the replay scrubber', () => {
     expect(replay.get()).toMatchObject({ t: null, life: null, from: FROM, to: T0 });
   });
 
+  it("a life launched 200 days ago is on a ruler from its launch, launches-only up to the recorder's start; its end is live on the 30-day ruler", () => {
+    const mint = addr('olde');
+    const launchedAt = T0 - 200 * DAY;
+    mount({ ...dataFrom({ companies: [company()], chunks: [chunk([...ROWS, row({ mint, symbol: 'OLDE', firstPoolCreatedAt: launchedAt })])], meta: meta() }), replay: { status: 'ready', state: STATE } });
+    act(() => replay.dispatch({ type: 'life', companyId: 'nvidia', mint, launchedAt }));
+    // The ruler starts at the launch, not 30 days back.
+    expect(slider().getAttribute('aria-valuemin')).toBe(String(launchedAt));
+    expect(slider().getAttribute('aria-valuemax')).toBe(String(T0));
+    expect(document.querySelector('.scrub-end-from')!.textContent).toBe('19 May 2026 UTC');
+    expect(line()).toContain('The life of OLDE');
+    // Launches only from the launch up to the recorder's start (STATE.from), labelled on the ruler.
+    const band = document.querySelector('.scrub-band')!;
+    const share = (STATE.from! - launchedAt) / (T0 - launchedAt);
+    expect(num(band, 'width')).toBeCloseTo(share * rulerWidth(), 3);
+    expect(document.querySelector('.scrub-band-label')!.textContent).toBe('launches only');
+    // Played to its end: live, on the 30-day ruler.
+    act(() => frames(60 * (REPLAY.playSec + 1)));
+    expect(replay.get()).toMatchObject({ t: null, life: null, playing: false, from: FROM, to: T0 });
+    expect(status()).toBe('LIVE');
+    expect(line()).toBeNull();
+  });
+
   it('has no style attribute in its markup', () => {
     const { container } = mount();
     fireEvent.click(play());

@@ -1,13 +1,17 @@
 import type { PlanetFile, TableRow, TokenDetails } from '@solarsystem/shared';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App, type SkyComponent } from '../src/App.js';
 import { ArrivalsFeed } from '../src/cards/ArrivalsFeed.js';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
 import { SidePanel } from '../src/cards/SidePanel.js';
 import { TablesPage } from '../src/table/TablesPage.js';
 import { when } from '../src/format.js';
-import type { LoadedPlanet } from '../src/data/store.js';
-import { at, dataFrom, fakeStore, filed, renderWith, type FakeStore } from './cards-helpers.js';
+import type { Data, LoadedPlanet } from '../src/data/store.js';
+import { REPLAY } from '../src/replay/config.js';
+import { NARROW } from '../src/state/media.js';
+import { FEATURES, type Features } from '../src/state/scene.js';
+import { at, dataFrom, fakeStore, filed, renderWith, search, stillReplay, type FakeStore } from './cards-helpers.js';
 import { addr, arrival, body, chunk, company, meta, moons, planetEntry, row, T0 } from './data-fixtures.js';
 
 beforeEach(() => at(''));
@@ -419,5 +423,115 @@ describe('the token card with the feed', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Coin' }));
     expect(within(card()).getByRole('heading', { name: 'Coin' })).toBeTruthy();
+  });
+});
+
+describe("replaying a coin's life from its card", () => {
+  const REPLAY_LIFE = "Replay this coin's life";
+  const STOP = 'Stop the replay';
+  const LAUNCHED = T0 - 3 * 86400;
+
+  /** A window whose media queries answer as a screen `narrow` or not would. */
+  function screenIs(o: { narrow: boolean }): void {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q === NARROW ? o.narrow : false,
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  /**
+   * The whole page with a coin's card open: the sky page (its sky a plain stand-in) unless narrow or without WebGL.
+   * The card's row comes from the table chunks; the tables are loaded unless `tablesState` says otherwise.
+   */
+  async function page(o: { r?: Partial<TableRow>; others?: TableRow[]; narrow?: boolean; webgl?: boolean; features?: Features; tablesState?: Data['tablesState'] } = {}) {
+    screenIs({ narrow: o.narrow ?? false });
+    const full = row({ mint: MINT, firstPoolCreatedAt: LAUNCHED, ...o.r });
+    at(`?company=${full.companyId}&coin=${full.mint}`);
+    const data = dataFrom({ companies: [company()], chunks: [chunk([full, ...(o.others ?? [])])] });
+    const store = fakeStore(o.tablesState === undefined ? data : { ...data, tablesState: o.tablesState, tablesAsOf: null });
+    const needReplay = vi.spyOn(store, 'needReplay').mockImplementation(() => {});
+    const replay = stillReplay();
+    const sky: SkyComponent = () => <div className="sky" />;
+    renderWith(store, <App webgl={() => o.webgl ?? true} loadSky={() => Promise.resolve(sky)} features={o.features ?? FEATURES} />, T0, replay);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    return { store, needReplay, replay };
+  }
+
+  const lifeButton = (name: string): HTMLButtonElement | null => within(card()).queryByRole('button', { name }) as HTMLButtonElement | null;
+
+  it('on the sky page a coin with a launch time has the button; pressing it replays its life and selects the coin', async () => {
+    const { needReplay, replay } = await page();
+    const button = lifeButton(REPLAY_LIFE)!;
+    expect(button).not.toBeNull();
+    expect(button.getAttribute('style')).toBeNull();
+    fireEvent.click(button);
+    expect(needReplay).toHaveBeenCalledTimes(1);
+    // A ruler from the coin's launch, playing at the fast speed.
+    expect(replay.get()).toMatchObject({ life: { companyId: 'nvidia', mint: MINT }, from: LAUNCHED, t: LAUNCHED, to: T0, playing: true, speed: 'fast' });
+    expect(search().get('company')).toBe('nvidia');
+    expect(search().get('coin')).toBe(MINT);
+    // The card stays open, and its button now stops the replay.
+    expect(lifeButton(REPLAY_LIFE)).toBeNull();
+    fireEvent.click(lifeButton(STOP)!);
+    expect(replay.get()).toMatchObject({ t: null, life: null, playing: false, from: T0 - REPLAY.rulerDays * 86400, to: T0 });
+    expect(lifeButton(STOP)).toBeNull();
+    expect(lifeButton(REPLAY_LIFE)).not.toBeNull();
+    expect(card().querySelectorAll('[style]')).toHaveLength(0);
+  });
+
+  it("while another coin's life is on the ruler the card offers this coin's life, and pressing it replays this one", async () => {
+    const other = addr('othr');
+    const { replay } = await page();
+    act(() => replay.dispatch({ type: 'life', companyId: 'nvidia', mint: other, launchedAt: T0 - 86400 }));
+    expect(lifeButton(STOP)).toBeNull();
+    fireEvent.click(lifeButton(REPLAY_LIFE)!);
+    expect(replay.get()).toMatchObject({ life: { companyId: 'nvidia', mint: MINT }, from: LAUNCHED });
+    expect(lifeButton(STOP)).not.toBeNull();
+  });
+
+  it('pressed before the launch record is in, the life waits at its launch, paused, until played from the scrubber', async () => {
+    const { needReplay, replay } = await page({ tablesState: 'loading' });
+    fireEvent.click(lifeButton(REPLAY_LIFE)!);
+    expect(needReplay).toHaveBeenCalledTimes(1);
+    expect(replay.get()).toMatchObject({ life: { companyId: 'nvidia', mint: MINT }, t: LAUNCHED, playing: false });
+    expect(lifeButton(STOP)).not.toBeNull();
+  });
+
+  it('a coin without a usable launch time has no button', async () => {
+    for (const firstPoolCreatedAt of [null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await page({ r: { firstPoolCreatedAt } });
+      expect(card(), String(firstPoolCreatedAt)).not.toBeNull();
+      expect(lifeButton(REPLAY_LIFE), String(firstPoolCreatedAt)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('with replay switched off there is no button', async () => {
+    await page({ features: { ...FEATURES, replay: false } });
+    expect(card()).not.toBeNull();
+    expect(lifeButton(REPLAY_LIFE)).toBeNull();
+  });
+
+  it('the tables-only page (under 900 px, or without WebGL) renders no button and never asks for the replay state file', async () => {
+    for (const o of [{ narrow: true, webgl: true }, { narrow: false, webgl: false }]) {
+      const { needReplay, replay } = await page(o);
+      expect(card(), JSON.stringify(o)).not.toBeNull();
+      expect(lifeButton(REPLAY_LIFE), JSON.stringify(o)).toBeNull();
+      expect(lifeButton(STOP), JSON.stringify(o)).toBeNull();
+      // Every button pressed, everything pointed at and focused: still no replay.
+      for (const el of document.body.querySelectorAll<HTMLElement>('*')) {
+        fireEvent.pointerEnter(el);
+        fireEvent.focus(el);
+      }
+      for (const b of within(card()).queryAllByRole('button')) fireEvent.click(b);
+      expect(needReplay, JSON.stringify(o)).not.toHaveBeenCalled();
+      expect(replay.get().t, JSON.stringify(o)).toBeNull();
+      cleanup();
+    }
   });
 });

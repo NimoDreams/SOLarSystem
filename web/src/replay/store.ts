@@ -169,6 +169,12 @@ export function useReplaySkyTime(): ReplaySkyTime {
   return useSyncExternalStore(store.subscribe, store.sky);
 }
 
+/** The coin whose life is on the ruler, or null. Re-renders only when that changes (play keeps the same object). */
+export function useReplayLife(): ReplayClock['life'] {
+  const store = useReplayStore();
+  return useSyncExternalStore(store.subscribe, () => store.get().life);
+}
+
 export function useReplayDispatch(): (a: ClockAction) => void {
   return useReplayStore().dispatch;
 }

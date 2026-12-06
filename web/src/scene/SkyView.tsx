@@ -4,7 +4,7 @@ import { issuerName } from '../cards/IssuerChip.js';
 import { useData, useStore } from '../data/store.js';
 import { count, money } from '../format.js';
 import { hourText, Scrubber } from '../replay/Scrubber.js';
-import { useReplaying } from '../replay/store.js';
+import { useReplayLife, useReplaying } from '../replay/store.js';
 import { useReplaySky } from '../replay/useReplaySky.js';
 import { useMediaQuery } from '../state/media.js';
 import { FEATURES } from '../state/scene.js';
@@ -43,6 +43,15 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${count(n)
 
 /** A company and coin as one string, to tell one URL selection from another. */
 const keyOf = (company: string | null, coin: string | null): string => JSON.stringify([company, coin]);
+
+type Life = { companyId: string; mint: string } | null;
+
+/**
+ * The coin the sky rings for a selection: its own coin, or, with its company selected and no coin (its card closed),
+ * the coin whose life is replaying, so the eye can follow it until the life ends.
+ */
+const ringedCoin = (company: string | null, coin: string | null, life: Life): string | null =>
+  coin ?? (life !== null && company !== null && life.companyId === company ? life.mint : null);
 
 /** The tooltip: text only, next to the pointer, on the side of it with room. */
 interface Tip {
@@ -153,6 +162,15 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const rows = useRef<{ id: string; names: Map<string, string | null> } | null>(null);
   const latestView = useRef(view);
   latestView.current = view;
+  // The coin whose life is on the ruler: it stays ringed with its card closed (see ringedCoin).
+  const life = useReplayLife();
+  const lifeNow = useRef(life);
+  lifeNow.current = life;
+  /** The selection key and coin the sky applies for a URL selection, with the life now on the ruler. */
+  const ringFor = (company: string | null, coin: string | null): { key: string; coin: string | null } => {
+    const c = ringedCoin(company, coin, lifeNow.current);
+    return { key: keyOf(company, c), coin: c };
+  };
   const { createRenderer } = p;
   const [tip, setTip] = useState<Tip | null>(null);
 
@@ -316,29 +334,47 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     const v = latestView.current;
     const had = before.planet ?? before.star;
     if (had === null || v.company !== had) return;
-    const stale = keyOf(v.company, v.coin);
+    const stale = ringFor(v.company, v.coin).key;
     if ((after.planet ?? after.star) === null) {
       applied.current = { key: keyOf(null, null), pending: false, model, stale };
       set({ company: null, coin: null }, { push: false });
     } else if (before.coin !== null && after.coin === null && v.coin === before.coin && controller.heldCoin() !== before.coin) {
-      applied.current = { key: keyOf(v.company, null), pending: false, model, stale };
+      applied.current = { key: ringFor(v.company, null).key, pending: false, model, stale };
       set({ coin: null }, { push: false });
     }
   }, [model, controller, set]);
+
+  // A life starting or ending changes what is ringed on the selected planet; the sky does not turn for it. Only when
+  // the URL holds what was last applied: a URL that changed too is the next effect's, which turns to it.
+  const lifeBefore = useRef(life);
+  useEffect(() => {
+    const prev = lifeBefore.current;
+    lifeBefore.current = life;
+    if (prev === life) return;
+    const v = latestView.current;
+    const last = applied.current;
+    if (last.pending || last.key !== keyOf(v.company, ringedCoin(v.company, v.coin, prev))) return;
+    const coin = ringedCoin(v.company, v.coin, life);
+    const key = keyOf(v.company, coin);
+    if (key === last.key) return;
+    controller.select({ company: v.company, coin }, { turn: false });
+    applied.current = { ...last, key, stale: null };
+    live.current.push();
+  }, [life, controller]);
 
   // A selection that arrives in the URL from elsewhere (a table or feed row, a shared link, Back) turns the sky to
   // it. One the sky wrote itself is already applied. A company the data does not have yet is tried again with the
   // next model; before any data, nothing is tried.
   useEffect(() => {
     if (model.planets.length === 0 && model.stars.length === 0) return;
-    const key = keyOf(view.company, view.coin);
+    const { key, coin } = ringFor(view.company, view.coin);
     const last = applied.current;
     if (last.key === key) {
       // The URL now holds what the sky wrote: the selection it replaced is history like any other.
       last.stale = null;
       if (!(last.pending && last.model !== model)) return;
     } else if (key === last.stale) return;
-    controller.select({ company: view.company, coin: view.coin }, { turn: true });
+    controller.select({ company: view.company, coin }, { turn: true });
     const s = controller.state().selection;
     applied.current = { key, pending: view.company !== null && (s.planet ?? s.star) !== view.company, model, stale: null };
     live.current.push();
@@ -535,8 +571,9 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       turn = true;
     } else if (hit?.kind === 'moon' || hit?.kind === 'body') what = { company: hit.companyId, coin: hit.mint };
     else if (hit?.kind === 'star') what = { company: hit.id, coin: null };
-    controller.select(what, { turn });
-    applied.current = { key: keyOf(what.company, what.coin), pending: false, model: live.current.model, stale: null };
+    const sel = ringFor(what.company, what.coin);
+    controller.select({ company: what.company, coin: sel.coin }, { turn });
+    applied.current = { key: sel.key, pending: false, model: live.current.model, stale: null };
     live.current.push();
     set(what);
   };
@@ -606,8 +643,9 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       choose(null);
       return;
     }
-    controller.select({ company: v.company, coin: null }, { turn: false });
-    applied.current = { key: keyOf(v.company, null), pending: false, model: live.current.model, stale: null };
+    const sel = ringFor(v.company, null);
+    controller.select({ company: v.company, coin: sel.coin }, { turn: false });
+    applied.current = { key: sel.key, pending: false, model: live.current.model, stale: null };
     live.current.push();
     set({ coin: null });
   };

@@ -1018,6 +1018,69 @@ describe('SkyView: replaying', () => {
     expect(pushes).not.toHaveBeenCalled();
   });
 
+  it("while a coin's life replays it is ringed, its card open or closed, whenever it is a body; when the life ends the URL's selection is back, unturned", () => {
+    const mint = hot.planet!.bodies[0]![0];
+    const { calls, go } = setup({ data: { coins: [...COINS, coin({ mint, firstPoolCreatedAt: L + 600 })] } });
+    const sky = screen.getByRole('img');
+    act(() => {
+      window.history.pushState(null, '', `/?company=${hot.id}&coin=${mint}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    const settle = (): void => {
+      for (let i = 0; i < 80; i++) runFrame(100);
+    };
+    settle();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: mint });
+    // A life whose ruler starts an hour before the coin is a body (its launch record is later): nothing is ringed.
+    go({ type: 'life', companyId: hot.id, mint, launchedAt: L - 3600 });
+    go({ type: 'pause' });
+    runFrame();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: null });
+    // Esc on the sky closes the card; the life goes on, and its coin is ringed once it is a body.
+    fireEvent.keyDown(sky, { key: 'Escape' });
+    expect(search().get('coin')).toBeNull();
+    expect(search().get('company')).toBe(hot.id);
+    go({ type: 'step', bySec: REPLAY.keyStepSec });
+    go({ type: 'step', bySec: REPLAY.keyStepSec });
+    runFrame();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: mint });
+    // Esc from the page (the card's own listener writes the URL): still ringed.
+    act(() => {
+      window.history.pushState(null, '', `/?company=${hot.id}&coin=${mint}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    act(() => {
+      window.history.pushState(null, '', `/?company=${hot.id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    runFrame();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: mint });
+    // The visitor turns the sky; the life ends: nothing is ringed (the URL has no coin), and the sky does not turn back.
+    fireEvent.keyDown(sky, { key: 'ArrowRight' });
+    settle();
+    const turned = calls.cameras.at(-1)!;
+    go({ type: 'live' });
+    settle();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: null });
+    expect(calls.cameras.at(-1)).toEqual(turned);
+    expect(search().get('coin')).toBeNull();
+  });
+
+  it("a life of another company's coin rings nothing on the selected planet", () => {
+    const mint = hot.planet!.bodies[0]![0];
+    const { calls, go } = setup({ data: { coins: [...COINS, coin({ mint, firstPoolCreatedAt: L + 600 })] } });
+    act(() => {
+      window.history.pushState(null, '', `/?company=${hot.id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    runFrame();
+    go({ type: 'life', companyId: 'another', mint, launchedAt: L + 600 });
+    go({ type: 'pause' });
+    go({ type: 'step', bySec: REPLAY.keyStepSec });
+    runFrame();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: null });
+  });
+
   it('a new system.json mid-replay changes no replayed body; back to live, the renderer has the newest data at once', () => {
     const { calls, store, go } = setup();
     go({ type: 'seek', t: L - H });

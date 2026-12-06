@@ -522,3 +522,13 @@
     animation: none;
   }
 }
+
+/* ---- "Replay this coin's life": a quiet text button under the figures, as the card's other links. */
+.life-line {
+  margin-top: 10px;
+}
+
+.card-life {
+  font-style: italic;
+  color: var(--ink-70);
+}
