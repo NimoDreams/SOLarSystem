@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrivalsFeed } from './cards/ArrivalsFeed.js';
 import { closeOpenDisclosure } from './cards/disclosure.js';
@@ -17,8 +17,8 @@ import './shell/shell.css';
 
 const TABLES_ID = 'tables';
 
-/** The sky as the page mounts it; `onContextLost` hands the page back to the tables. */
-export type SkyComponent = ComponentType<{ onContextLost?: () => void }>;
+/** The sky as the page mounts it; `onContextLost` hands the page back to the tables; `compact` makes it the strip. */
+export type SkyComponent = ComponentType<{ onContextLost?: () => void; compact?: boolean }>;
 
 /**
  * The sky, fetched only when it is shown: it and three.js are in chunks of their own, so the page around it and the
@@ -75,10 +75,34 @@ function Colophon({ className }: { className: string }) {
 }
 
 /**
+ * The sky's component, once its chunk is in; null until then. A chunk that cannot be fetched hands the page back to
+ * the tables (`onLost`): they hold the same data.
+ */
+function useSkyComponent(loadSky: () => Promise<SkyComponent>, onLost: () => void): SkyComponent | null {
+  const [Sky, setSky] = useState<SkyComponent | null>(null);
+  useEffect(() => {
+    let current = true;
+    loadSky().then(
+      (component) => {
+        if (current) setSky(() => component);
+      },
+      () => {
+        if (current) onLost();
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [loadSky, onLost]);
+  return Sky;
+}
+
+/**
  * The tables page, exactly as it was before the sky: wordmark, freshness label, the ruled frame, the feed, the
  * tables, the panel and the attribution. `notice` says why the sky is not shown, when there is a reason to say.
+ * `strip` is the sky as a strip between the masthead and the workspace (under 900 px with WebGL, call 10).
  */
-function TablesOnly({ notice }: { notice: string | null }) {
+function TablesOnly({ notice, strip }: { notice: string | null; strip?: ReactNode }) {
   const { view } = useView();
   // A company's panel or a constellation's is open.
   const panel = view.company !== null || view.constellation !== null;
@@ -92,13 +116,18 @@ function TablesOnly({ notice }: { notice: string | null }) {
   }, [covered]);
   return (
     <>
-      <div className="frame" inert={howOpen}>
+      <div className={strip === undefined ? 'frame' : 'frame frame-strip'} inert={howOpen}>
         <SkipLink />
         <Masthead className="masthead" search />
         {notice !== null && (
           <p className="notice" role="status">
             {notice}
           </p>
+        )}
+        {strip !== undefined && (
+          // An open panel covers the workspace only: the strip above it stays in view and takes input, so a tap there
+          // changes the selection and the panel with it.
+          <div className="sky-strip">{strip}</div>
         )}
         <div className={panel ? 'workspace workspace-panel' : 'workspace'}>
           <ArrivalsFeed inert={covered} />
@@ -114,6 +143,20 @@ function TablesOnly({ notice }: { notice: string | null }) {
   );
 }
 
+/** The sky in the strip, once its chunk is in. */
+function SkyStrip({ loadSky, onLost }: { loadSky: () => Promise<SkyComponent>; onLost: () => void }) {
+  const Sky = useSkyComponent(loadSky, onLost);
+  return Sky === null ? null : <Sky compact onContextLost={onLost} />;
+}
+
+/**
+ * The page under 900 px with WebGL (call 10): the tables page, with the sky as a strip between the masthead and the
+ * workspace. No feed, compass or scrubber over the sky; no coin's life replay.
+ */
+function StripPage({ loadSky, onLost }: { loadSky: () => Promise<SkyComponent>; onLost: () => void }) {
+  return <TablesOnly notice={null} strip={<SkyStrip loadSky={loadSky} onLost={onLost} />} />;
+}
+
 /**
  * The sky as the page (visual direction 7.1): the sky fills the window; over it the wordmark and freshness label,
  * the view switch, the search box, the arrivals feed, the selection's panel and card, the tables' drawer, the compass strip (drawn
@@ -122,22 +165,7 @@ function TablesOnly({ notice }: { notice: string | null }) {
 function SkyPage({ loadSky, onLost, replay }: { loadSky: () => Promise<SkyComponent>; onLost: () => void; replay: boolean }) {
   const { view, set } = useView();
   const howOpen = view.how !== null;
-  const [Sky, setSky] = useState<SkyComponent | null>(null);
-  useEffect(() => {
-    let current = true;
-    loadSky().then(
-      (component) => {
-        if (current) setSky(() => component);
-      },
-      // The chunk could not be fetched: the tables hold the same data.
-      () => {
-        if (current) onLost();
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [loadSky, onLost]);
+  const Sky = useSkyComponent(loadSky, onLost);
   return (
     <>
       <div className="sky-page" inert={howOpen}>
@@ -173,8 +201,9 @@ function SkyPage({ loadSky, onLost, replay }: { loadSky: () => Promise<SkyCompon
 }
 
 /**
- * The page: the sky with the tables in a drawer, or the tables alone (under 900 px wide, without WebGL, and after the
- * sky lost its WebGL context, until a reload). WebGL is asked about once, before the sky's chunk is requested.
+ * The page: the sky with the tables in a drawer; under 900 px wide the tables with the sky as a strip above; or the
+ * tables alone (without WebGL, and after the sky failed, until a reload). WebGL is asked about once, at any width,
+ * before the sky's chunk is requested. Crossing 900 px swaps the strip and the sky: one sky is mounted at a time.
  * `webgl` and `loadSky` are this browser's by default; tests give their own.
  */
 export function App(p: { features?: Features; webgl?: () => boolean; loadSky?: () => Promise<SkyComponent> } = {}) {
@@ -182,9 +211,11 @@ export function App(p: { features?: Features; webgl?: () => boolean; loadSky?: (
   const narrow = useMediaQuery(NARROW, false);
   const [lost, setLost] = useState(false);
   const webgl = useRef<boolean | null>(null);
-  if (features.sky && !narrow && webgl.current === null) webgl.current = (p.webgl ?? hasWebGL)();
+  if (features.sky && webgl.current === null) webgl.current = (p.webgl ?? hasWebGL)();
   const page = pageMode(features, webgl.current ?? false, narrow, lost);
   const onLost = useCallback(() => setLost(true), []);
-  if (page.mode === 'sky') return <SkyPage loadSky={p.loadSky ?? loadSkyView} onLost={onLost} replay={features.replay} />;
+  const loadSky = p.loadSky ?? loadSkyView;
+  if (page.mode === 'sky') return <SkyPage loadSky={loadSky} onLost={onLost} replay={features.replay} />;
+  if (page.mode === 'strip') return <StripPage loadSky={loadSky} onLost={onLost} />;
   return <TablesOnly notice={page.notice} />;
 }

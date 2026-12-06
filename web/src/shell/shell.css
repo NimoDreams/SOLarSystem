@@ -359,6 +359,54 @@
   }
 }
 
+/* ---- The sky as a strip on the tables page under 900 px (call 10): between the masthead and the workspace, inside the
+   atlas double rule (the outer rule its border, the inner one 5 px inside it, drawn over the sky's canvases). It keeps
+   its height: the column it sits in never squeezes it. */
+.sky-strip {
+  position: relative;
+  flex: none;
+  height: clamp(200px, 38vh, 340px);
+  margin-top: 18px;
+  border: 1px solid var(--ink-70);
+  background-color: var(--paper);
+  /* The inner rule stacks over the canvases here, not over the page. */
+  isolation: isolate;
+}
+
+.sky-strip::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: 2;
+  border: 1px solid var(--ink-35);
+  pointer-events: none;
+}
+
+/* The sky inside the inner rule, clipped there (.sky-view hides its overflow): nothing it draws, a planet's label
+   included, shows over the rules. */
+.sky-strip > .sky-view {
+  inset: 5px;
+}
+
+/* The page with the strip grows with its content and the document scrolls as a whole: at least one screen tall,
+   the workspace one screen (less the frame's padding) so the tables and an open panel scroll inside it, and the
+   footer after them, never over them. The page without a strip keeps its one-screen frame (base.css). */
+.frame.frame-strip {
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.frame-strip .workspace {
+  flex: none;
+  height: calc(100vh - 64px);
+  height: calc(100dvh - 64px);
+}
+
+.frame-strip .colophon {
+  margin-top: 14px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .drawer,
   .drawer-open {

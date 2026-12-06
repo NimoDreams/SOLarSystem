@@ -7,6 +7,7 @@ banner ""
   combobox "Search" [expanded=false]
   listbox "Search results"
   status ""
+status "Your browser cannot show the sky (WebGL is unavailable). The tables hold the same data."
 group ""
   summary "New arrivals"
   list ""
@@ -62,7 +63,7 @@ contentinfo ""
   link "How it works""
 `;
 
-exports[`the page under 900 px > is the tables page of before the sky, unchanged 2`] = `"Skip to the tablesSOLarSystemLoadingSearchNew arrivalsNewcomer → launched on NVDApump-fun, 2 min agoWhy: Newcomer launchedSource: Recorded by SOLarSystem. As of 5 Dec 00:20 UTC, under 1 min ago.PlanetsMoonsAsteroidsStarsFilterHeat rank, Paired memecoins, Moons and Launches in 24h: Recorded by SOLarSystem. Solana price and Solana 24h volume: CoinGecko on-chain pools. Market cap (all chains): CoinGecko RWA markets (all chains). As of 5 Dec 00:20 UTC, under 1 min ago.Planets: 1 of 1NameTickerTypeIssuersHeat rank▲Solana priceSolana 24h volumeMarket cap (all chains)Paired memecoinsMoonsLaunches in 24hNVIDIANVDAstockxStocks1$180.00$9,000$4.00T102How it worksData by CoinGecko API"`;
+exports[`the page under 900 px > is the tables page of before the sky, unchanged 2`] = `"Skip to the tablesSOLarSystemLoadingSearchYour browser cannot show the sky (WebGL is unavailable). The tables hold the same data.New arrivalsNewcomer → launched on NVDApump-fun, 2 min agoWhy: Newcomer launchedSource: Recorded by SOLarSystem. As of 5 Dec 00:20 UTC, under 1 min ago.PlanetsMoonsAsteroidsStarsFilterHeat rank, Paired memecoins, Moons and Launches in 24h: Recorded by SOLarSystem. Solana price and Solana 24h volume: CoinGecko on-chain pools. Market cap (all chains): CoinGecko RWA markets (all chains). As of 5 Dec 00:20 UTC, under 1 min ago.Planets: 1 of 1NameTickerTypeIssuersHeat rank▲Solana priceSolana 24h volumeMarket cap (all chains)Paired memecoinsMoonsLaunches in 24hNVIDIANVDAstockxStocks1$180.00$9,000$4.00T102How it worksData by CoinGecko API"`;
 
 exports[`the page under 900 px > with a panel open is the tables page of before the sky, unchanged 1`] = `
 "link "Skip to the tables"
@@ -71,6 +72,7 @@ banner ""
   combobox "Search" [expanded=false]
   listbox "Search results"
   status ""
+status "Your browser cannot show the sky (WebGL is unavailable). The tables hold the same data."
 group "" [inert]
   summary "New arrivals"
   list ""
@@ -153,4 +155,4 @@ contentinfo ""
   link "How it works""
 `;
 
-exports[`the page under 900 px > with a panel open is the tables page of before the sky, unchanged 2`] = `"Skip to the tablesSOLarSystemLoadingSearchNew arrivalsNewcomer → launched on NVDApump-fun, 2 min agoWhy: Newcomer launchedSource: Recorded by SOLarSystem. As of 5 Dec 00:20 UTC, under 1 min ago.PlanetsMoonsAsteroidsStarsFilterLiquidity, 24h volume, 24h change, Age and Origin: CoinGecko on-chain pools. Moon since: Recorded by SOLarSystem. As of 5 Dec 00:20 UTC, under 1 min ago.Moons: 1 of 1NamePlanetLiquidity▼24h volume24h changeAgeOriginMoon sinceMoonish COINNVDA$3,000$500.00+1.50%1 dpump-fun5 Dec 00:10 UTCNVDACloseNVIDIATokenized stock, a planetHeat rank 1 of 1xStocksnvdaxstoc…xxxxCopy addressSolscanSolana price$180.00Solana 24h change-1.00%Solana liquidity$50,000Solana 24h volume$9,000Market cap (all chains)$4.00TPaired memecoinsMoons0Asteroids1Dust0Faded0Combined 24h volume$20,000Launches in 24h2Moons of NVDANameLiquidity24h volumeMoonish$3,000$500.00Source: CoinGecko on-chain pools. As of 5 Dec 00:20 UTC, under 1 min ago.See all in tableHow it worksData by CoinGecko API"`;
+exports[`the page under 900 px > with a panel open is the tables page of before the sky, unchanged 2`] = `"Skip to the tablesSOLarSystemLoadingSearchYour browser cannot show the sky (WebGL is unavailable). The tables hold the same data.New arrivalsNewcomer → launched on NVDApump-fun, 2 min agoWhy: Newcomer launchedSource: Recorded by SOLarSystem. As of 5 Dec 00:20 UTC, under 1 min ago.PlanetsMoonsAsteroidsStarsFilterLiquidity, 24h volume, 24h change, Age and Origin: CoinGecko on-chain pools. Moon since: Recorded by SOLarSystem. As of 5 Dec 00:20 UTC, under 1 min ago.Moons: 1 of 1NamePlanetLiquidity▼24h volume24h changeAgeOriginMoon sinceMoonish COINNVDA$3,000$500.00+1.50%1 dpump-fun5 Dec 00:10 UTCNVDACloseNVIDIATokenized stock, a planetHeat rank 1 of 1xStocksnvdaxstoc…xxxxCopy addressSolscanSolana price$180.00Solana 24h change-1.00%Solana liquidity$50,000Solana 24h volume$9,000Market cap (all chains)$4.00TPaired memecoinsMoons0Asteroids1Dust0Faded0Combined 24h volume$20,000Launches in 24h2Moons of NVDANameLiquidity24h volumeMoonish$3,000$500.00Source: CoinGecko on-chain pools. As of 5 Dec 00:20 UTC, under 1 min ago.See all in tableHow it worksData by CoinGecko API"`;

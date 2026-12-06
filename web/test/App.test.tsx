@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, type SkyComponent } from '../src/App.js';
 import { CONSTELLATIONS } from '../src/constellations/defs.js';
 import { SCENE } from '../src/scene/legend.js';
+import { pick } from '../src/scene/pick.js';
+import { project } from '../src/scene/sky/project.js';
 import { SkyView } from '../src/scene/SkyView.js';
-import type { RendererFactory, Selection } from '../src/scene/types.js';
+import type { Camera, RendererFactory, Selection, SkyModel, Viewport } from '../src/scene/types.js';
 import { NARROW } from '../src/state/media.js';
 import { createReplayStore } from '../src/replay/store.js';
 import { at, dataFrom, fakeStore, renderWith } from './cards-helpers.js';
@@ -43,10 +45,10 @@ afterEach(() => {
 
 describe('the page under 900 px', () => {
   // The snapshots were taken from the page as it was before the sky became the page (plan 4, task 5): under 900 px
-  // it must stay exactly that page.
+  // without WebGL it must stay exactly that page, but for the notice saying why it has no sky (plan 6, task 7).
   it('is the tables page of before the sky, unchanged', () => {
     screenIs({ narrow: true });
-    const { container } = renderWith(fakeStore(DATA), <App />);
+    const { container } = renderWith(fakeStore(DATA), <App webgl={() => false} />);
     expect(rolesAndNames(container)).toMatchSnapshot();
     expect(pageText(container)).toMatchSnapshot();
   });
@@ -54,7 +56,7 @@ describe('the page under 900 px', () => {
   it('with a panel open is the tables page of before the sky, unchanged', () => {
     screenIs({ narrow: true });
     at('?tab=moons&company=nvidia');
-    const { container } = renderWith(fakeStore(DATA), <App />);
+    const { container } = renderWith(fakeStore(DATA), <App webgl={() => false} />);
     expect(rolesAndNames(container)).toMatchSnapshot();
     expect(pageText(container)).toMatchSnapshot();
   });
@@ -261,6 +263,268 @@ describe('the page at 900 px and wider', () => {
   });
 });
 
+describe('the page under 900 px with WebGL: the sky as a strip (call 10, Review Focus 6)', () => {
+  /** A window whose width the test changes, telling the page as a resize would. */
+  function resizable(narrow: boolean) {
+    const w = { narrow };
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      get matches() {
+        return q === NARROW ? w.narrow : false;
+      },
+      media: q,
+      addEventListener: (_: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => void listeners.delete(fn),
+    }));
+    const set = async (to: boolean): Promise<void> => {
+      w.narrow = to;
+      await act(async () => {
+        for (const fn of [...listeners]) fn();
+        await Promise.resolve();
+      });
+    };
+    return set;
+  }
+
+  /** The page under 900 px with WebGL, its strip drawing through a fake renderer; resolves once the strip is in. */
+  async function stripPage() {
+    screenIs({ narrow: true });
+    const { calls, factory } = fakeRenderer();
+    const loadSky = vi.fn(() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />));
+    const webgl = vi.fn(() => true);
+    renderWith(fakeStore(DATA), <App webgl={webgl} loadSky={loadSky} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    return { calls, loadSky, webgl };
+  }
+  const strip = (): HTMLElement | null => document.querySelector<HTMLElement>('.sky-strip');
+
+  it('under 900 px with WebGL it shows the tables page with the sky strip above, and no compass, scrubber or feed over the sky', async () => {
+    const { calls, loadSky, webgl } = await stripPage();
+    expect(webgl).toHaveBeenCalledTimes(1);
+    expect(loadSky).toHaveBeenCalledTimes(1);
+    expect(calls.made).toBe(1);
+    // The tables page: wordmark, the strip between the masthead and the workspace, the feed and the tables in it.
+    const box = strip()!;
+    expect(box.querySelector('.sky')).toBe(skyHost());
+    expect(box.previousElementSibling?.classList.contains('masthead')).toBe(true);
+    expect(box.nextElementSibling?.classList.contains('workspace')).toBe(true);
+    // The frame grows with the strip and the tables (shell.css .frame-strip).
+    expect(box.closest('.frame')!.classList.contains('frame-strip')).toBe(true);
+    expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
+    // Under 900 px the feed is the tables page's folded list, in the workspace.
+    expect(document.querySelector('.feed')!.closest('.workspace')).not.toBeNull();
+    expect(box.querySelector('.feed')).toBeNull();
+    expect(screen.queryByRole('group', { name: /^Compass/ })).toBeNull();
+    expect(document.querySelector('.scrubber')).toBeNull();
+    expect(document.querySelector('.drawer')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
+    expect(notice()).toBeNull();
+    expect(screen.getByText('Data by CoinGecko API')).toBeTruthy();
+    expect(screen.getAllByRole('combobox', { name: 'Search' })).toHaveLength(1);
+    // An open panel covers the workspace only: the strip above it stays in view and takes input.
+    expect(box.hasAttribute('inert')).toBe(false);
+    at('?company=nvidia');
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+    expect(screen.getByRole('complementary', { name: 'Selection' })).toBeTruthy();
+    expect(strip()!.hasAttribute('inert')).toBe(false);
+    expect(screen.getByRole('main', { name: 'Tables', hidden: true }).hasAttribute('inert')).toBe(true);
+    expect(calls.selections.at(-1)?.planet).toBe('nvidia');
+  });
+
+  it('without WebGL under 900 px it asks for no sky script and says why', async () => {
+    screenIs({ narrow: true });
+    const loadSky = vi.fn(() => Promise.resolve<SkyComponent>(() => <div className="sky" />));
+    const webgl = vi.fn(() => false);
+    renderWith(fakeStore(DATA), <App webgl={webgl} loadSky={loadSky} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(webgl).toHaveBeenCalledTimes(1);
+    expect(loadSky).not.toHaveBeenCalled();
+    expect(notice()).toBe(NOTICE);
+    expect(strip()).toBeNull();
+    expect(document.querySelector('.frame')!.classList.contains('frame-strip')).toBe(false);
+    expect(skyHost()).toBeNull();
+  });
+
+  it('crossing 900 px swaps strip and sky with one sky mounted at a time', async () => {
+    const set = resizable(true);
+    const { calls, factory } = fakeRenderer();
+    const webgl = vi.fn(() => true);
+    renderWith(fakeStore(DATA), <App webgl={webgl} loadSky={() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />)} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(strip()).not.toBeNull();
+    expect(document.querySelectorAll('.sky')).toHaveLength(1);
+    for (const [i, narrow] of [false, true, false].entries()) {
+      await set(narrow);
+      expect(document.querySelectorAll('.sky'), String(narrow)).toHaveLength(1);
+      expect(strip() !== null).toBe(narrow);
+      expect(document.querySelector('.compass') !== null).toBe(!narrow);
+      // Every renderer made but the last is disposed.
+      expect(calls.made).toBe(i + 2);
+      expect(calls.disposed).toBe(i + 1);
+    }
+    // WebGL is asked about once.
+    expect(webgl).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lost context in the strip leaves the tables page with the notice', async () => {
+    const { calls } = await stripPage();
+    expect(skyHost()).not.toBeNull();
+    act(() => calls.lost[0]!());
+    expect(strip()).toBeNull();
+    expect(skyHost()).toBeNull();
+    expect(calls.disposed).toBe(1);
+    expect(notice()).toBe(FAILED);
+    expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
+    expect(screen.getByText('Data by CoinGecko API')).toBeTruthy();
+    expect(calls.made).toBe(1);
+  });
+
+  it('the strip never offers a coin\u2019s life replay', async () => {
+    const REPLAY_LIFE = "Replay this coin's life";
+    at(`?company=nvidia&coin=${addr('moon')}`);
+    // On the sky page the card offers it.
+    await skyPage();
+    expect(screen.getByRole('button', { name: REPLAY_LIFE })).toBeTruthy();
+    cleanup();
+    await stripPage();
+    expect(skyHost()).not.toBeNull();
+    expect(screen.getByRole('complementary', { name: 'Selection' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: REPLAY_LIFE })).toBeNull();
+  });
+});
+
+describe('the strip takes input while a panel is open: the panel covers only the workspace (call 10, fix round 1)', () => {
+  const SOLANA = CONSTELLATIONS.find((d) => d.id === 'solana')!;
+  const { planet: _q, ...MEMBER } = company({ id: SOLANA.stars[0]!, symbol: 'ivv', name: 'Member', kind: 'star' });
+  const WITH_MEMBER = dataFrom({ companies: [company(), MEMBER], moons: moons([]), arrivals: [arrival()] });
+  // A phone's strip: 375 px wide, 308 px tall.
+  const W = 375;
+  const H = 308;
+  const SVP: Viewport = { w: W, h: H, scale: Math.min(W / 1600, H / 900) };
+  let queued: FrameRequestCallback[] = [];
+  let clock = 0;
+
+  beforeEach(() => {
+    queued = [];
+    clock = 0;
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => queued.push(fn));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    // The strip's host has its size at once.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly fn: ResizeObserverCallback) {}
+        observe(target: Element): void {
+          this.fn([{ target, contentRect: { width: W, height: H } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => false);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Long enough for any camera move to arrive. */
+  function settle(): void {
+    for (let i = 0; i < 80; i++) {
+      clock += 100;
+      const due = queued;
+      queued = [];
+      act(() => {
+        for (const fn of due) fn(clock);
+      });
+    }
+  }
+
+  async function stripAt(query: string) {
+    at(query);
+    screenIs({ narrow: true });
+    const seen = { models: [] as SkyModel[], cameras: [] as Camera[] };
+    const factory: RendererFactory = () => ({
+      setModel: (m) => void seen.models.push(m),
+      setLayoutBlend: () => {},
+      play: () => {},
+      setCamera: (c) => void seen.cameras.push(c),
+      setSelection: () => {},
+      resize: () => {},
+      frame: () => {},
+      dispose: () => {},
+    });
+    renderWith(fakeStore(WITH_MEMBER), <App webgl={() => true} loadSky={() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />)} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    settle();
+    return { model: () => seen.models.at(-1)!, camera: () => seen.cameras.at(-1)! };
+  }
+  const tap = (x: number, y: number): void => {
+    const sky = skyHost()!;
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y });
+  };
+  const panelTitle = (): string | null => screen.getByRole('complementary', { name: 'Selection' }).querySelector('h2')?.textContent ?? null;
+
+  it('with a constellation selected the strip is not inert, and a tap on a member star selects it and the panel changes to it', async () => {
+    const sky = await stripAt('?constellation=solana');
+    expect(panelTitle()).toBe('Solana');
+    expect(document.querySelector('.sky-strip')!.hasAttribute('inert')).toBe(false);
+    expect(skyHost()!.closest('[inert]')).toBeNull();
+    // The covered workspace is inert.
+    expect(screen.getByRole('main', { name: 'Tables', hidden: true }).hasAttribute('inert')).toBe(true);
+    const solana = sky.model().constellations.find((c) => c.id === 'solana')!;
+    expect(sky.camera().tilt).toBeCloseTo(solana.centre.el, 3);
+    const vertex = solana.vertices.find((v) => v.star === MEMBER.id)!;
+    const at = project(vertex.dir, sky.camera(), SVP)!;
+    expect(pick(sky.model(), sky.camera(), SVP, at.x, at.y, null, 0)).toEqual({ kind: 'star', id: MEMBER.id });
+    tap(at.x, at.y);
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(MEMBER.id)}&constellation=solana`);
+    expect(panelTitle()).toBe('IVV');
+    settle();
+    expect(sky.camera().tilt).toBeCloseTo(vertex.dir.el, 3);
+  });
+
+  it('with a member star selected, a sideways drag keeps its elevation and a tap on the constellation line selects the constellation', async () => {
+    const sky = await stripAt(`?company=${encodeURIComponent(MEMBER.id)}`);
+    expect(panelTitle()).toBe('IVV');
+    const solana = sky.model().constellations.find((c) => c.id === 'solana')!;
+    const el = solana.vertices.find((v) => v.star === MEMBER.id)!.dir.el;
+    expect(sky.camera().tilt).toBeCloseTo(el, 3);
+    const host = skyHost()!;
+    fireEvent.pointerDown(host, { button: 0, pointerId: 2, pointerType: 'mouse', clientX: 200, clientY: 150 });
+    for (const x of [190, 180, 170, 160]) fireEvent.pointerMove(host, { pointerId: 2, pointerType: 'mouse', clientX: x, clientY: 150 });
+    fireEvent.pointerUp(host, { button: 0, pointerId: 2, pointerType: 'mouse', clientX: 160, clientY: 150 });
+    settle();
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(MEMBER.id)}`);
+    expect(sky.camera().tilt).toBeCloseTo(el, 3);
+    const cam = sky.camera();
+    let spot: { x: number; y: number } | null = null;
+    for (const [i, j] of solana.lines) {
+      const a = project(solana.vertices[i]!.dir, cam, SVP);
+      const b = project(solana.vertices[j]!.dir, cam, SVP);
+      if (a === null || b === null) continue;
+      for (const t of [0.5, 0.3, 0.7]) {
+        const x = a.x + (b.x - a.x) * t;
+        const y = a.y + (b.y - a.y) * t;
+        if (x > 20 && x < W - 20 && y > 20 && y < H - 20 && pick(sky.model(), cam, SVP, x, y, null, 0)?.kind === 'constellation') spot ??= { x, y };
+      }
+    }
+    expect(spot).not.toBeNull();
+    tap(spot!.x, spot!.y);
+    expect(window.location.search).toBe('?constellation=solana');
+    expect(panelTitle()).toBe('Solana');
+  });
+});
+
 describe('replay and the page mode', () => {
   /** Points at, focuses and clicks everything on the page, as a visitor reaching for anything would. */
   function reachForEverything(): void {
@@ -275,7 +539,8 @@ describe('replay and the page mode', () => {
       screenIs({ narrow: o.narrow });
       const store = fakeStore(DATA);
       const needReplay = vi.spyOn(store, 'needReplay');
-      const loadSky = vi.fn(() => Promise.resolve<SkyComponent>(() => <div className="sky" />));
+      const { factory } = fakeRenderer();
+      const loadSky = vi.fn(() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />));
       renderWith(store, <App webgl={() => o.webgl} loadSky={loadSky} />);
       await act(async () => {
         await Promise.resolve();
@@ -284,7 +549,9 @@ describe('replay and the page mode', () => {
       expect(document.querySelector('.scrubber'), JSON.stringify(o)).toBeNull();
       expect(screen.queryByRole('slider')).toBeNull();
       expect(needReplay, JSON.stringify(o)).not.toHaveBeenCalled();
-      expect(loadSky).not.toHaveBeenCalled();
+      // Under 900 px with WebGL the strip is fetched and shown; without WebGL nothing is.
+      expect(loadSky).toHaveBeenCalledTimes(o.webgl ? 1 : 0);
+      expect(skyHost() !== null, JSON.stringify(o)).toBe(o.webgl);
       cleanup();
     }
   });

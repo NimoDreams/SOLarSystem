@@ -107,6 +107,11 @@ interface LabelBox {
   subSize: number;
 }
 
+/** A text size floored at `minPx` (0: no floor): the strip's names stay readable on a phone (call 10). */
+export function textPx(size: number, minPx: number): number {
+  return Math.max(size, minPx);
+}
+
 const display = (px: number): string => `${px}px ${TYPE['--font-display']}`;
 const italic = (px: number): string => `italic ${px}px ${TYPE['--font-text']}`;
 const italicDisplay = (px: number): string => `italic ${px}px ${TYPE['--font-display']}`;
@@ -125,8 +130,17 @@ export interface Overlay {
   fontsChanged(): void;
 }
 
-/** `reducedMotion`: constellation lines do not breathe, and a hovered one lights at once instead of easing. */
-export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: false }): Overlay {
+/**
+ * `reducedMotion`: constellation lines do not breathe, and a hovered one lights at once instead of easing.
+ * `compact`: the strip under 900 px (call 10). No text is drawn smaller than SCENE.stripTextMinPx, and a planet's
+ * label is its name alone: the "N bodies" line is dropped rather than crowd the names at that size. At that size the
+ * callouts would overlap one another too, so a selected planet draws no moon names or leader-line notes and a selected
+ * constellation no vertex tickers: the panel under the strip lists them all.
+ */
+export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } = { reducedMotion: false }): Overlay {
+  const minPx = o.compact === true ? SCENE.stripTextMinPx : 0;
+  /** A text size as drawn: floored in the strip. */
+  const tx = (size: number): number => textPx(size, minPx);
   let texts = new WeakMap<SkyPlanet, LabelText>();
   /** How lit each constellation is, 0 at rest to 1 hovered or selected, and the scene time it was last worked out at. */
   const lit = new Map<string, { k: number; at: number }>();
@@ -209,9 +223,10 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
       const hovered = s.selection.hover?.kind === 'moon' && s.selection.hover.mint === m.mint && s.selection.hover.companyId === p.id;
       if (s.selection.coin === m.mint) ring(ctx, mx, my, r + 3.5 * hair, PALETTE['--focus'], 1.2 * hair);
       else if (hovered) ring(ctx, mx, my, r + 3.5 * hair, PALETTE['--ink'], ORBIT_WIDTH * hair);
-      // Every moon is named in the focused view: its name, or its shortened address when the data has none.
-      if (s.fonts) {
-        ctx.font = italic(TYPE['--size-sub-label'] * s.vp.scale);
+      // Every moon is named in the focused view: its name, or its shortened address when the data has none. Not in
+      // the strip, where the panel lists them.
+      if (s.fonts && minPx === 0) {
+        ctx.font = italic(tx(TYPE['--size-sub-label'] * s.vp.scale));
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         haloText(ctx, coinName(m.name, m.mint), mx + r + 5 * hair, my, PALETTE['--ink'], s.vp.scale);
@@ -226,7 +241,7 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
   function drawNotes(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number): void {
     const k = s.vp.scale;
     const unit = p.place.radius * px;
-    ctx.font = italic(TYPE['--size-sub-label'] * k);
+    ctx.font = italic(tx(TYPE['--size-sub-label'] * k));
     ctx.textBaseline = 'middle';
     ctx.lineWidth = NOTE_LINE_WIDTH;
 
@@ -250,7 +265,7 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
     const outerMid = (named.at(-1)!.radius + named.at(-1)!.width / 2) * px;
     const top = y - Math.max(beltDrop(p) * unit, globeExtent(p) * px) - NOTE_CLEAR * k;
     const textX = x + outerMid * Math.cos(ISSUER_NOTE_ANGLE) + NOTE_REACH * k;
-    const line = TYPE['--size-sub-label'] * k * 1.5;
+    const line = tx(TYPE['--size-sub-label'] * k) * 1.5;
     named.forEach((r, i) => {
       const mid = (r.radius + r.width / 2) * px;
       const anchor = { x: x + mid * Math.cos(ISSUER_NOTE_ANGLE), y: y + mid * Math.sin(ISSUER_NOTE_ANGLE) };
@@ -341,7 +356,7 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
    */
   function drawConstellationNames(ctx: CanvasRenderingContext2D, s: OverlayScene): void {
     const k = s.vp.scale;
-    const tickerFont = italic(TYPE['--size-sub-label'] * k * 1.1);
+    const tickerFont = italic(tx(TYPE['--size-sub-label'] * k * 1.1));
     const tickerGap = (STAR_RING + 6) * k;
     for (const c of s.model.constellations) {
       const at = corners.get(c.id);
@@ -354,12 +369,12 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
         const p = at[i];
         if (p == null) return;
         right = Math.max(right, p.x);
-        if (!selected || v.star === null) return;
+        if (!selected || v.star === null || minPx > 0) return;
         const text = sceneLabel(v.ticker).toUpperCase();
         right = Math.max(right, p.x + tickerGap + ctx.measureText(text).width);
         if (v.star !== s.selection.star) tickers.push({ text, x: p.x + tickerGap, y: p.y });
       });
-      if (selected) {
+      if (selected && minPx === 0) {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = PALETTE['--ink'];
@@ -367,7 +382,7 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
       }
       const centre = project(c.centre, s.cam, s.vp);
       if (centre === null || right === Number.NEGATIVE_INFINITY) continue;
-      ctx.font = italicDisplay(NAME_SIZE * k);
+      ctx.font = italicDisplay(tx(NAME_SIZE * k));
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.globalAlpha = SCENE.nameRest + (1 - SCENE.nameRest) * (lit.get(c.id)?.k ?? 0);
@@ -376,6 +391,9 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
       ctx.globalAlpha = 1;
     }
   }
+
+  /** Whether a planet's label carries its "N bodies" line: not in the strip, unless the planet has no name to show. */
+  const hasSub = (text: LabelText): boolean => minPx === 0 || text.ticker === '';
 
   /** The label boxes of the planets in view, and which of them are shown. */
   function layoutLabels(ctx: CanvasRenderingContext2D, s: OverlayScene): void {
@@ -387,10 +405,11 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
       // Mid-glide the planet is drawn bigger or smaller than its model; its words keep their size.
       const drawnPx = px * s.placed.k[i]!;
       const text = textOf(ctx, p);
-      const size = (p.place.radius > SCENE.bigPlanetRadius ? TYPE['--size-planet-label'] : TYPE['--size-planet-label-small']) * px * shrink;
-      const subSize = TYPE['--size-sub-label'] * px * shrink;
-      const w = Math.max((text.tickerWidth * size) / MEASURE_PX, (text.subWidth * subSize) / MEASURE_PX);
-      const h = (text.ticker === '' ? 0 : size * 1.3) + subSize * 1.3;
+      const size = tx((p.place.radius > SCENE.bigPlanetRadius ? TYPE['--size-planet-label'] : TYPE['--size-planet-label-small']) * px * shrink);
+      const subSize = tx(TYPE['--size-sub-label'] * px * shrink);
+      const sub = hasSub(text);
+      const w = Math.max((text.tickerWidth * size) / MEASURE_PX, sub ? (text.subWidth * subSize) / MEASURE_PX : 0);
+      const h = (text.ticker === '' ? 0 : size * 1.3) + (sub ? subSize * 1.3 : 0);
       // Below the belt's lowest point, and never on the globe's own rings.
       const top = s.placed.y[i]! + Math.max(beltDrop(p) * p.place.radius, globeExtent(p)) * drawnPx + LABEL_GAP * px * shrink;
       boxes.push({ id: p.id, x: s.placed.x[i]! - w / 2, y: top, w, h, radius: p.place.radius, index: i, size, subSize });
@@ -420,6 +439,7 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
         setTracking(ctx, 0);
         y += b.size * 1.3;
       }
+      if (!hasSub(text)) continue;
       ctx.font = italic(b.subSize);
       if (text.surge === '') {
         ctx.fillStyle = SUB_STYLE;
@@ -481,7 +501,7 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
       ctx.stroke();
       ctx.restore();
       if (!s.fonts) continue;
-      const size = TYPE['--size-sub-label'] * px * s.cam.zoom ** -0.75;
+      const size = tx(TYPE['--size-sub-label'] * px * s.cam.zoom ** -0.75);
       ctx.font = italic(size);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
@@ -501,7 +521,7 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
       const r = STAR_RING * s.vp.scale;
       ring(ctx, at.x, at.y, r, chosen ? PALETTE['--focus'] : PALETTE['--ink'], (chosen ? 1.2 : ORBIT_WIDTH) * s.vp.scale);
       if (!chosen || !s.fonts) return;
-      ctx.font = italic(TYPE['--size-sub-label'] * s.vp.scale * 1.1);
+      ctx.font = italic(tx(TYPE['--size-sub-label'] * s.vp.scale * 1.1));
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = PALETTE['--ink'];
@@ -551,7 +571,7 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
         if (s.changed) layoutLabels(ctx, s);
         drawLabels(ctx, s);
         const focused = s.selection.planet === null ? -1 : model.planets.findIndex((p) => p.id === s.selection.planet);
-        if (focused >= 0 && placed.seen[focused] === 1) drawNotes(ctx, s, model.planets[focused]!, placed.x[focused]!, placed.y[focused]!, placed.px[focused]! * placed.k[focused]!);
+        if (minPx === 0 && focused >= 0 && placed.seen[focused] === 1) drawNotes(ctx, s, model.planets[focused]!, placed.x[focused]!, placed.y[focused]!, placed.px[focused]! * placed.k[focused]!);
       }
 
       // The double ruled frame, fixed to the screen. Its insets scale with the window as every scene size does;
