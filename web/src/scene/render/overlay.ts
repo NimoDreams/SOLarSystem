@@ -133,7 +133,9 @@ export interface Overlay {
 /**
  * `reducedMotion`: constellation lines do not breathe, and a hovered one lights at once instead of easing.
  * `compact`: the strip under 900 px (call 10). No text is drawn smaller than SCENE.stripTextMinPx, and a planet's
- * label is its name alone: the "N bodies" line is dropped rather than crowd the names at that size.
+ * label is its name alone: the "N bodies" line is dropped rather than crowd the names at that size. At that size the
+ * callouts would overlap one another too, so a selected planet draws no moon names or leader-line notes and a selected
+ * constellation no vertex tickers: the panel under the strip lists them all.
  */
 export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } = { reducedMotion: false }): Overlay {
   const minPx = o.compact === true ? SCENE.stripTextMinPx : 0;
@@ -221,8 +223,9 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const hovered = s.selection.hover?.kind === 'moon' && s.selection.hover.mint === m.mint && s.selection.hover.companyId === p.id;
       if (s.selection.coin === m.mint) ring(ctx, mx, my, r + 3.5 * hair, PALETTE['--focus'], 1.2 * hair);
       else if (hovered) ring(ctx, mx, my, r + 3.5 * hair, PALETTE['--ink'], ORBIT_WIDTH * hair);
-      // Every moon is named in the focused view: its name, or its shortened address when the data has none.
-      if (s.fonts) {
+      // Every moon is named in the focused view: its name, or its shortened address when the data has none. Not in
+      // the strip, where the panel lists them.
+      if (s.fonts && minPx === 0) {
         ctx.font = italic(tx(TYPE['--size-sub-label'] * s.vp.scale));
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -366,12 +369,12 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         const p = at[i];
         if (p == null) return;
         right = Math.max(right, p.x);
-        if (!selected || v.star === null) return;
+        if (!selected || v.star === null || minPx > 0) return;
         const text = sceneLabel(v.ticker).toUpperCase();
         right = Math.max(right, p.x + tickerGap + ctx.measureText(text).width);
         if (v.star !== s.selection.star) tickers.push({ text, x: p.x + tickerGap, y: p.y });
       });
-      if (selected) {
+      if (selected && minPx === 0) {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = PALETTE['--ink'];
@@ -568,7 +571,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         if (s.changed) layoutLabels(ctx, s);
         drawLabels(ctx, s);
         const focused = s.selection.planet === null ? -1 : model.planets.findIndex((p) => p.id === s.selection.planet);
-        if (focused >= 0 && placed.seen[focused] === 1) drawNotes(ctx, s, model.planets[focused]!, placed.x[focused]!, placed.y[focused]!, placed.px[focused]! * placed.k[focused]!);
+        if (minPx === 0 && focused >= 0 && placed.seen[focused] === 1) drawNotes(ctx, s, model.planets[focused]!, placed.x[focused]!, placed.y[focused]!, placed.px[focused]! * placed.k[focused]!);
       }
 
       // The double ruled frame, fixed to the screen. Its insets scale with the window as every scene size does;

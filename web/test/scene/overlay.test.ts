@@ -3,7 +3,7 @@ import { SCENE } from '../../src/scene/legend.js';
 import { PALETTE } from '../../src/scene/palette.js';
 import { createOverlay, textPx, type OverlayScene } from '../../src/scene/render/overlay.js';
 import type { Camera, Hit, Selection, SkyConstellation, Viewport } from '../../src/scene/types.js';
-import { constellation, model, moon, planet, star } from './sky-fixtures.js';
+import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
 const VP: Viewport = { w: 1600, h: 900, scale: 1 };
 const CAM: Camera = { az: 10, tilt: 20, zoom: 1 };
@@ -172,7 +172,7 @@ describe('the overlay in the strip (call 10): text never smaller than SCENE.stri
   /** A phone's strip: 375 x 308 css px, its scale about 0.23; a planet with a moon, a factory and a star, all selected. */
   function phoneScene(): OverlayScene {
     const vp: Viewport = { w: 375, h: 308, scale: 375 / 1600 };
-    const p = planet('mcd', { az: 10, el: 20 }, 14, { bodies: 348, moons: [moon('m1', 2.95, 0, { name: 'Moonish' })] });
+    const p = planet('mcd', { az: 10, el: 20 }, 14, { bodies: 348, moons: [moon('m1', 2.95, 0, { name: 'Moonish' })], pieces: pieces([{ mint: 'p1', t: 0.5, phase: 0 }]) });
     const m = { ...model([p], [star('a', solana.vertices[0]!.dir), star('b', solana.vertices[1]!.dir)], [solana]), factories: [{ dex: 'pump-fun', name: 'pump.fun', dir: { az: 14, el: 18 } }] };
     return {
       model: m,
@@ -187,19 +187,36 @@ describe('the overlay in the strip (call 10): text never smaller than SCENE.stri
   }
   const sizeOf = (font: string): number => Number(/([\d.]+)px/.exec(font)?.[1] ?? NaN);
 
-  it('wide, the same scene draws text under the floor and the "N bodies" line', () => {
+  it('wide, the same scene draws text under the floor, the "N bodies" line, every callout and every vertex ticker', () => {
     const r = recorder();
     createOverlay().draw(r.ctx, phoneScene());
     expect(Math.min(...r.texts.map((t) => sizeOf(t.font)))).toBeLessThan(SCENE.stripTextMinPx);
-    expect(r.texts.some((t) => t.text.includes('bodies'))).toBe(true);
+    const drawn = r.texts.map((t) => t.text);
+    expect(drawn.some((t) => t.includes('bodies'))).toBe(true);
+    for (const want of ['MCD', 'Moonish', 'xStocks', 'new arrivals', 'oldest', 'Solana', 'B', 'A', 'pump.fun']) expect(drawn, want).toContain(want);
   });
 
-  it('compact: every text (planet name, moon name, notes, constellation name and tickers, star ticker, factory) is at least the floor, and the "N bodies" line is dropped', () => {
+  it('compact: every text is at least the floor; a selected planet keeps its name but draws no callouts, a selected constellation its name but no vertex tickers', () => {
     const r = recorder();
     createOverlay({ reducedMotion: false, compact: true }).draw(r.ctx, phoneScene());
     const drawn = r.texts.map((t) => t.text);
-    for (const want of ['MCD', 'Moonish', 'xStocks', 'Solana', 'B', 'A', 'pump.fun']) expect(drawn, want).toContain(want);
+    // The planet's name, the constellation's name, the selected star's own ticker, the factory.
+    for (const want of ['MCD', 'Solana', 'A', 'pump.fun']) expect(drawn, want).toContain(want);
     for (const t of r.texts) expect(sizeOf(t.font), t.text).toBeGreaterThanOrEqual(SCENE.stripTextMinPx);
     expect(drawn.some((t) => t.includes('bodies'))).toBe(false);
+    // No issuer, moon-name or belt notes (the panel lists them), and no vertex ticker of the constellation.
+    for (const gone of ['Moonish', 'xStocks', 'new arrivals', 'oldest', 'B']) expect(drawn, gone).not.toContain(gone);
+  });
+
+  it('compact changes no stroke of a selected planet or constellation: only text is left out', () => {
+    const wide = recorder();
+    createOverlay().draw(wide.ctx, phoneScene());
+    const strip = recorder();
+    createOverlay({ reducedMotion: false, compact: true }).draw(strip.ctx, phoneScene());
+    // The constellation's gold lines (drawn lit, under full alpha) are drawn the same; the gold leader line of the
+    // "new arrivals" note goes with its note.
+    const lines = (r: ReturnType<typeof recorder>) => r.gold().filter((x) => x.alpha < 1);
+    expect(lines(wide).length).toBeGreaterThan(0);
+    expect(lines(strip)).toEqual(lines(wide));
   });
 });
