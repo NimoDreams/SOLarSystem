@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
 import { PALETTE } from '../../src/scene/palette.js';
-import { createOverlay, type OverlayScene } from '../../src/scene/render/overlay.js';
+import { createOverlay, textPx, type OverlayScene } from '../../src/scene/render/overlay.js';
 import type { Camera, Hit, Selection, SkyConstellation, Viewport } from '../../src/scene/types.js';
-import { constellation, model, star } from './sky-fixtures.js';
+import { constellation, model, moon, planet, star } from './sky-fixtures.js';
 
 const VP: Viewport = { w: 1600, h: 900, scale: 1 };
 const CAM: Camera = { az: 10, tilt: 20, zoom: 1 };
@@ -160,3 +160,46 @@ describe('the overlay draws constellations (visual direction 5.7)', () => {
   });
 });
 
+
+describe('the overlay in the strip (call 10): text never smaller than SCENE.stripTextMinPx', () => {
+  it('textPx floors a size at the minimum, and leaves a larger one or no minimum alone', () => {
+    expect(textPx(4.2, SCENE.stripTextMinPx)).toBe(SCENE.stripTextMinPx);
+    expect(textPx(16, SCENE.stripTextMinPx)).toBe(16);
+    expect(textPx(4.2, 0)).toBe(4.2);
+    expect(SCENE.stripTextMinPx).toBeGreaterThanOrEqual(10);
+  });
+
+  /** A phone's strip: 375 x 308 css px, its scale about 0.23; a planet with a moon, a factory and a star, all selected. */
+  function phoneScene(): OverlayScene {
+    const vp: Viewport = { w: 375, h: 308, scale: 375 / 1600 };
+    const p = planet('mcd', { az: 10, el: 20 }, 14, { bodies: 348, moons: [moon('m1', 2.95, 0, { name: 'Moonish' })] });
+    const m = { ...model([p], [star('a', solana.vertices[0]!.dir), star('b', solana.vertices[1]!.dir)], [solana]), factories: [{ dex: 'pump-fun', name: 'pump.fun', dir: { az: 14, el: 18 } }] };
+    return {
+      model: m,
+      placed: { x: Float32Array.of(187), y: Float32Array.of(154), px: Float32Array.of(vp.scale), k: Float32Array.of(1), seen: Uint8Array.of(1) },
+      cam: { az: 10, tilt: 20, zoom: SCENE.stripZoom },
+      vp,
+      selection: { ...NONE, planet: 'mcd', star: 'a', constellation: 'solana' },
+      timeSec: 0,
+      fonts: true,
+      changed: true,
+    };
+  }
+  const sizeOf = (font: string): number => Number(/([\d.]+)px/.exec(font)?.[1] ?? NaN);
+
+  it('wide, the same scene draws text under the floor and the "N bodies" line', () => {
+    const r = recorder();
+    createOverlay().draw(r.ctx, phoneScene());
+    expect(Math.min(...r.texts.map((t) => sizeOf(t.font)))).toBeLessThan(SCENE.stripTextMinPx);
+    expect(r.texts.some((t) => t.text.includes('bodies'))).toBe(true);
+  });
+
+  it('compact: every text (planet name, moon name, notes, constellation name and tickers, star ticker, factory) is at least the floor, and the "N bodies" line is dropped', () => {
+    const r = recorder();
+    createOverlay({ reducedMotion: false, compact: true }).draw(r.ctx, phoneScene());
+    const drawn = r.texts.map((t) => t.text);
+    for (const want of ['MCD', 'Moonish', 'xStocks', 'Solana', 'B', 'A', 'pump.fun']) expect(drawn, want).toContain(want);
+    for (const t of r.texts) expect(sizeOf(t.font), t.text).toBeGreaterThanOrEqual(SCENE.stripTextMinPx);
+    expect(drawn.some((t) => t.includes('bodies'))).toBe(false);
+  });
+});

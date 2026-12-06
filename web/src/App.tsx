@@ -116,7 +116,7 @@ function TablesOnly({ notice, strip }: { notice: string | null; strip?: ReactNod
   }, [covered]);
   return (
     <>
-      <div className="frame" inert={howOpen}>
+      <div className={strip === undefined ? 'frame' : 'frame frame-strip'} inert={howOpen}>
         <SkipLink />
         <Masthead className="masthead" search />
         {notice !== null && (
@@ -125,10 +125,9 @@ function TablesOnly({ notice, strip }: { notice: string | null; strip?: ReactNod
           </p>
         )}
         {strip !== undefined && (
-          // An open panel covers the page under 900 px: the strip is inert behind it, as the feed and tables are.
-          <div className="sky-strip" inert={covered}>
-            {strip}
-          </div>
+          // An open panel covers the workspace only: the strip above it stays in view and takes input, so a tap there
+          // changes the selection and the panel with it.
+          <div className="sky-strip">{strip}</div>
         )}
         <div className={panel ? 'workspace workspace-panel' : 'workspace'}>
           <ArrivalsFeed inert={covered} />

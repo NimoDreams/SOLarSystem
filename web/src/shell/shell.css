@@ -382,6 +382,31 @@
   pointer-events: none;
 }
 
+/* The sky inside the inner rule, clipped there (.sky-view hides its overflow): nothing it draws, a planet's label
+   included, shows over the rules. */
+.sky-strip > .sky-view {
+  inset: 5px;
+}
+
+/* The page with the strip grows with its content and the document scrolls as a whole: at least one screen tall,
+   the workspace one screen (less the frame's padding) so the tables and an open panel scroll inside it, and the
+   footer after them, never over them. The page without a strip keeps its one-screen frame (base.css). */
+.frame.frame-strip {
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.frame-strip .workspace {
+  flex: none;
+  height: calc(100vh - 64px);
+  height: calc(100dvh - 64px);
+}
+
+.frame-strip .colophon {
+  margin-top: 14px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .drawer,
   .drawer-open {

@@ -1609,6 +1609,40 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
     expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
   });
 
+  it('tells the renderer it is the strip, so its text has a floor', () => {
+    const { calls } = setup();
+    expect(calls.options[0]).toMatchObject({ compact: true });
+  });
+
+  it('levels when the data lets go of the selected star', () => {
+    const { calls, store, model } = setup();
+    const high = model.stars.find((s) => !s.vertex && s.dir.el > 20 && s.dir.el < SCENE.tiltLimitDeg)!;
+    goTo(`?company=${encodeURIComponent(high.id)}`);
+    settle();
+    expect(camera(calls).tilt).toBeCloseTo(high.dir.el, 3);
+    store.update({ companies: SAMPLE.companies!.filter((c) => c.id !== high.id) });
+    expect(window.location.search).toBe('');
+    settle();
+    expect(camera(calls).tilt).toBe(0);
+    expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+  });
+
+  it('a touch press the browser cancels (a vertical swipe taken by the page) neither taps nor turns', () => {
+    const { calls, sky, model } = setup();
+    const { x, y } = tappablePlanet(model, camera(calls));
+    const before = camera(calls);
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 3, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y });
+    fireEvent.pointerMove(sky, { pointerId: 3, pointerType: 'touch', clientX: x, clientY: y + 3 });
+    fireEvent.pointerCancel(sky, { pointerId: 3, pointerType: 'touch', clientX: x, clientY: y + 3 });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 3, pointerType: 'touch', clientX: x, clientY: y + 3 });
+    expect(window.location.search).toBe('');
+    settle();
+    expect(camera(calls)).toEqual(before);
+    // The next tap works.
+    tap(sky, x, y);
+    expect(search().get('company')).not.toBeNull();
+  });
+
   it('a selected constellation is turned to, and a tap on its line in view selects it', () => {
     const { calls, sky, model } = setup();
     const solana = model.constellations.find((c) => c.id === 'solana')!;

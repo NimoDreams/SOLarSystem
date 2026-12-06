@@ -335,6 +335,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         state.renderer = make(el, {
           reducedMotion: still,
           onContextLost: loseSky,
+          compact,
         });
       } catch {
         // No WebGL after all: nothing is drawn, and the page falls back to the tables.
@@ -376,7 +377,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       state.drawn = null;
       state.push = () => {};
     };
-  }, [createRenderer, still, controller]);
+  }, [createRenderer, still, controller, compact]);
 
   // A new model is offered to the controller, which shows its content at once and its layout on the beat, and the
   // renderer draws what the controller shows. What the controller had to let go of (a company gone from the data, a

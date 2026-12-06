@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, type SkyComponent } from '../src/App.js';
 import { CONSTELLATIONS } from '../src/constellations/defs.js';
 import { SCENE } from '../src/scene/legend.js';
+import { pick } from '../src/scene/pick.js';
+import { project } from '../src/scene/sky/project.js';
 import { SkyView } from '../src/scene/SkyView.js';
-import type { RendererFactory, Selection } from '../src/scene/types.js';
+import type { Camera, RendererFactory, Selection, SkyModel, Viewport } from '../src/scene/types.js';
 import { NARROW } from '../src/state/media.js';
 import { createReplayStore } from '../src/replay/store.js';
 import { at, dataFrom, fakeStore, renderWith } from './cards-helpers.js';
@@ -308,6 +310,8 @@ describe('the page under 900 px with WebGL: the sky as a strip (call 10, Review 
     expect(box.querySelector('.sky')).toBe(skyHost());
     expect(box.previousElementSibling?.classList.contains('masthead')).toBe(true);
     expect(box.nextElementSibling?.classList.contains('workspace')).toBe(true);
+    // The frame grows with the strip and the tables (shell.css .frame-strip).
+    expect(box.closest('.frame')!.classList.contains('frame-strip')).toBe(true);
     expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
     // Under 900 px the feed is the tables page's folded list, in the workspace.
     expect(document.querySelector('.feed')!.closest('.workspace')).not.toBeNull();
@@ -319,12 +323,13 @@ describe('the page under 900 px with WebGL: the sky as a strip (call 10, Review 
     expect(notice()).toBeNull();
     expect(screen.getByText('Data by CoinGecko API')).toBeTruthy();
     expect(screen.getAllByRole('combobox', { name: 'Search' })).toHaveLength(1);
-    // An open panel covers the page under 900 px: the strip is inert behind it with the feed and the tables.
+    // An open panel covers the workspace only: the strip above it stays in view and takes input.
     expect(box.hasAttribute('inert')).toBe(false);
     at('?company=nvidia');
     act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
     expect(screen.getByRole('complementary', { name: 'Selection' })).toBeTruthy();
-    expect(strip()!.hasAttribute('inert')).toBe(true);
+    expect(strip()!.hasAttribute('inert')).toBe(false);
+    expect(screen.getByRole('main', { name: 'Tables', hidden: true }).hasAttribute('inert')).toBe(true);
     expect(calls.selections.at(-1)?.planet).toBe('nvidia');
   });
 
@@ -340,6 +345,7 @@ describe('the page under 900 px with WebGL: the sky as a strip (call 10, Review 
     expect(loadSky).not.toHaveBeenCalled();
     expect(notice()).toBe(NOTICE);
     expect(strip()).toBeNull();
+    expect(document.querySelector('.frame')!.classList.contains('frame-strip')).toBe(false);
     expect(skyHost()).toBeNull();
   });
 
@@ -390,6 +396,132 @@ describe('the page under 900 px with WebGL: the sky as a strip (call 10, Review 
     expect(skyHost()).not.toBeNull();
     expect(screen.getByRole('complementary', { name: 'Selection' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: REPLAY_LIFE })).toBeNull();
+  });
+});
+
+describe('the strip takes input while a panel is open: the panel covers only the workspace (call 10, fix round 1)', () => {
+  const SOLANA = CONSTELLATIONS.find((d) => d.id === 'solana')!;
+  const { planet: _q, ...MEMBER } = company({ id: SOLANA.stars[0]!, symbol: 'ivv', name: 'Member', kind: 'star' });
+  const WITH_MEMBER = dataFrom({ companies: [company(), MEMBER], moons: moons([]), arrivals: [arrival()] });
+  // A phone's strip: 375 px wide, 308 px tall.
+  const W = 375;
+  const H = 308;
+  const SVP: Viewport = { w: W, h: H, scale: Math.min(W / 1600, H / 900) };
+  let queued: FrameRequestCallback[] = [];
+  let clock = 0;
+
+  beforeEach(() => {
+    queued = [];
+    clock = 0;
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => queued.push(fn));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    // The strip's host has its size at once.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly fn: ResizeObserverCallback) {}
+        observe(target: Element): void {
+          this.fn([{ target, contentRect: { width: W, height: H } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => false);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Long enough for any camera move to arrive. */
+  function settle(): void {
+    for (let i = 0; i < 80; i++) {
+      clock += 100;
+      const due = queued;
+      queued = [];
+      act(() => {
+        for (const fn of due) fn(clock);
+      });
+    }
+  }
+
+  async function stripAt(query: string) {
+    at(query);
+    screenIs({ narrow: true });
+    const seen = { models: [] as SkyModel[], cameras: [] as Camera[] };
+    const factory: RendererFactory = () => ({
+      setModel: (m) => void seen.models.push(m),
+      setLayoutBlend: () => {},
+      play: () => {},
+      setCamera: (c) => void seen.cameras.push(c),
+      setSelection: () => {},
+      resize: () => {},
+      frame: () => {},
+      dispose: () => {},
+    });
+    renderWith(fakeStore(WITH_MEMBER), <App webgl={() => true} loadSky={() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />)} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    settle();
+    return { model: () => seen.models.at(-1)!, camera: () => seen.cameras.at(-1)! };
+  }
+  const tap = (x: number, y: number): void => {
+    const sky = skyHost()!;
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y });
+  };
+  const panelTitle = (): string | null => screen.getByRole('complementary', { name: 'Selection' }).querySelector('h2')?.textContent ?? null;
+
+  it('with a constellation selected the strip is not inert, and a tap on a member star selects it and the panel changes to it', async () => {
+    const sky = await stripAt('?constellation=solana');
+    expect(panelTitle()).toBe('Solana');
+    expect(document.querySelector('.sky-strip')!.hasAttribute('inert')).toBe(false);
+    expect(skyHost()!.closest('[inert]')).toBeNull();
+    // The covered workspace is inert.
+    expect(screen.getByRole('main', { name: 'Tables', hidden: true }).hasAttribute('inert')).toBe(true);
+    const solana = sky.model().constellations.find((c) => c.id === 'solana')!;
+    expect(sky.camera().tilt).toBeCloseTo(solana.centre.el, 3);
+    const vertex = solana.vertices.find((v) => v.star === MEMBER.id)!;
+    const at = project(vertex.dir, sky.camera(), SVP)!;
+    expect(pick(sky.model(), sky.camera(), SVP, at.x, at.y, null, 0)).toEqual({ kind: 'star', id: MEMBER.id });
+    tap(at.x, at.y);
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(MEMBER.id)}&constellation=solana`);
+    expect(panelTitle()).toBe('IVV');
+    settle();
+    expect(sky.camera().tilt).toBeCloseTo(vertex.dir.el, 3);
+  });
+
+  it('with a member star selected, a sideways drag keeps its elevation and a tap on the constellation line selects the constellation', async () => {
+    const sky = await stripAt(`?company=${encodeURIComponent(MEMBER.id)}`);
+    expect(panelTitle()).toBe('IVV');
+    const solana = sky.model().constellations.find((c) => c.id === 'solana')!;
+    const el = solana.vertices.find((v) => v.star === MEMBER.id)!.dir.el;
+    expect(sky.camera().tilt).toBeCloseTo(el, 3);
+    const host = skyHost()!;
+    fireEvent.pointerDown(host, { button: 0, pointerId: 2, pointerType: 'mouse', clientX: 200, clientY: 150 });
+    for (const x of [190, 180, 170, 160]) fireEvent.pointerMove(host, { pointerId: 2, pointerType: 'mouse', clientX: x, clientY: 150 });
+    fireEvent.pointerUp(host, { button: 0, pointerId: 2, pointerType: 'mouse', clientX: 160, clientY: 150 });
+    settle();
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(MEMBER.id)}`);
+    expect(sky.camera().tilt).toBeCloseTo(el, 3);
+    const cam = sky.camera();
+    let spot: { x: number; y: number } | null = null;
+    for (const [i, j] of solana.lines) {
+      const a = project(solana.vertices[i]!.dir, cam, SVP);
+      const b = project(solana.vertices[j]!.dir, cam, SVP);
+      if (a === null || b === null) continue;
+      for (const t of [0.5, 0.3, 0.7]) {
+        const x = a.x + (b.x - a.x) * t;
+        const y = a.y + (b.y - a.y) * t;
+        if (x > 20 && x < W - 20 && y > 20 && y < H - 20 && pick(sky.model(), cam, SVP, x, y, null, 0)?.kind === 'constellation') spot ??= { x, y };
+      }
+    }
+    expect(spot).not.toBeNull();
+    tap(spot!.x, spot!.y);
+    expect(window.location.search).toBe('?constellation=solana');
+    expect(panelTitle()).toBe('Solana');
   });
 });
 
