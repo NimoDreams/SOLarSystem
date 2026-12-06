@@ -47,6 +47,19 @@ describe('seatConstellations', () => {
     expect(memberIds(two[1]!)).toEqual(['r1', 'r2']);
   });
 
+  it('seats every constellation\'s own stocks before any reserve: an earlier reserve never takes a later own star', () => {
+    // The first's reserve r1 is the second's own star; the first's vertex for 'a' has no star.
+    const first = { ...def, id: 'f', stars: ['a', 'b'], reserves: ['r1', 'r2'] };
+    const second = { ...def, id: 's', stars: ['r1', 'c'], reserves: [] };
+    const [f, s] = seatConstellations([first, second], stars('b', 'c', 'r1', 'r2'));
+    expect(s!.vertices.map((v) => v.star)).toEqual(['r1', 'c']);
+    expect(f!.vertices.map((v) => v.star)).toEqual(['r2', 'b']);
+    // With no other reserve the first's vertex stays empty.
+    const [f2, s2] = seatConstellations([{ ...first, reserves: ['r1'] }, second], stars('b', 'c', 'r1'));
+    expect(s2!.vertices.map((v) => v.star)).toEqual(['r1', 'c']);
+    expect(f2!.vertices.map((v) => v.star)).toEqual([null, 'b']);
+  });
+
   it('never seats a star twice inside one constellation, whatever the file names', () => {
     const [c] = seatConstellations([{ ...def, stars: ['a', 'a'] }], stars('a', 'r1'));
     expect(c!.vertices.map((v) => v.star)).toEqual(['a', 'r1']);

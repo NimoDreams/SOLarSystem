@@ -3,10 +3,10 @@ import FILE from '../src/content/constellations.json';
 import { readConstellations } from '../src/constellations/defs.js';
 import { DEFAULT_VIEW, parseView, toSearch } from '../src/state/url.js';
 
-// The shipped file with one more shape that is in the file but not approved, as CoinGecko's is until the owner says so.
+// The shipped file with one more shape that is in the file but not approved, as Superteam's is until the owner says so.
 vi.mock('../src/content/constellations.json', async (importOriginal) => {
   const real = (await importOriginal<{ default: { constellations: Array<Record<string, unknown>> } }>()).default;
-  return { default: { constellations: [...real.constellations, { ...real.constellations[0], id: 'coingecko', name: 'CoinGecko', approved: false }] } };
+  return { default: { constellations: [...real.constellations, { ...real.constellations[0], id: 'superteam', name: 'Superteam', approved: false }] } };
 });
 
 const MINT = 'Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8';
@@ -178,9 +178,9 @@ describe('a constellation in the URL (Review Focus 3)', () => {
 
   it('drops an id that is in the file but not approved', () => {
     // It is in the file and well formed: only its approval keeps it out.
-    expect(readConstellations(FILE).find((d) => d.id === 'coingecko')).toMatchObject({ approved: false });
-    expect(parseView('?constellation=coingecko').constellation).toBeNull();
-    expect(toSearch(parseView('?company=securitize&constellation=coingecko'))).toBe('?company=securitize');
+    expect(readConstellations(FILE).find((d) => d.id === 'superteam')).toMatchObject({ approved: false });
+    expect(parseView('?constellation=superteam').constellation).toBeNull();
+    expect(toSearch(parseView('?company=securitize&constellation=superteam'))).toBe('?company=securitize');
   });
 
   it('reads a link with a coin and a constellation as written; which wins is decided where the data is', () => {
