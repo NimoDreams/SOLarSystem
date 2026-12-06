@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { SOURCE, sourceLine } from '../cards/Figure.js';
 import { count, NA } from '../format.js';
 import type { View } from '../state/url.js';
 import { sortRows, type Column } from './columns.js';
@@ -57,6 +58,8 @@ export interface DataTableProps<T> {
   onSort: (s: NonNullable<View['sort']>) => void;
   onOpen: (r: T) => void;
   now: number;
+  /** The time of the file the figures come from, said with each column's source as a numeric cell's title. */
+  at: number | null;
   /** Said when no row is left. */
   empty: string;
   /** The scroll area's height in pixels; measured when left out. */
@@ -94,6 +97,13 @@ export function DataTable<T>(p: DataTableProps<T>) {
     setScrollTop(0);
     setFocusKey(null);
   }, [active, desc]);
+
+  // A cell's title: the column's own, else its source and the file's age, the same for every cell of the column.
+  const sourceTitles = useMemo(
+    () => new Map(p.columns.flatMap((c) => (c.source === undefined ? [] : [[c.id, sourceLine(SOURCE[c.source], p.at, now)] as const]))),
+    [p.columns, p.at, now],
+  );
+  const titleOf = (c: Column<T>, r: T): string | undefined => c.title?.(r) ?? sourceTitles.get(c.id);
 
   const { start, end } = visibleRange(scrollTop, height, ROW_HEIGHT, sorted.length, OVERSCAN);
   const span = p.columns.length;
@@ -198,7 +208,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
                 onKeyDown={(e) => onKeyDown(e, r, index)}
               >
                 {p.columns.map((c) => (
-                  <td key={c.id} className={c.numeric ? 'num' : undefined} title={c.title?.(r)}>
+                  <td key={c.id} className={c.numeric ? 'num' : undefined} title={titleOf(c, r)}>
                     {c.cell !== undefined ? c.cell(r, now) : textOf(c.value(r, now))}
                   </td>
                 ))}

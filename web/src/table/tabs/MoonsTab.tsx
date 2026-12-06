@@ -8,6 +8,7 @@ import { useView } from '../../state/useView.js';
 import { DEFAULT_VIEW } from '../../state/url.js';
 import { coinRows, filterCoins, MOON_COLUMNS, resolveSort, type CoinRow } from '../columns.js';
 import { DataTable } from '../DataTable.js';
+import { TableSource } from '../TableSource.js';
 import { TextFilter } from '../Filters.js';
 import { LOADING_TABLES, NO_MATCH, TABLES_UNAVAILABLE } from './copy.js';
 
@@ -17,7 +18,7 @@ const rowKey = (r: CoinRow): string => coinKey(r);
 export function MoonsTab() {
   const { view, set } = useView();
   const choose = useChooseRow();
-  const { meta, moons, companies, tablesState } = useData();
+  const { meta, moons, companies, tablesState, publishedAt, tablesAsOf } = useData();
   const store = useStore();
   const now = useNow();
   const fromTables = meta !== null && !hasMoonsFile(meta);
@@ -28,6 +29,8 @@ export function MoonsTab() {
   const all = useMemo(() => coinRows(moons, companies).filter((r) => r.tier === 'moon'), [moons, companies]);
   const rows = useMemo(() => filterCoins(all, { ...DEFAULT_VIEW, q: view.q, tiers: ['moon'] }, now), [all, view.q, now]);
   const sort = resolveSort('moons', MOON_COLUMNS, view.sort);
+  // From moons.json, else from the full tables when the server publishes no moons.json.
+  const at = publishedAt.moons ?? tablesAsOf;
 
   if (fromTables && tablesState !== 'ready') {
     return <p className="table-note">{tablesState === 'unavailable' ? TABLES_UNAVAILABLE : LOADING_TABLES}</p>;
@@ -37,6 +40,7 @@ export function MoonsTab() {
       <div className="filters">
         <TextFilter />
       </div>
+      <TableSource columns={MOON_COLUMNS} at={at} />
       <DataTable
         label="Moons"
         columns={MOON_COLUMNS}
@@ -47,6 +51,7 @@ export function MoonsTab() {
         onSort={(s) => set({ sort: s })}
         onOpen={(r) => choose({ company: r.companyId, coin: r.mint })}
         now={now}
+        at={at}
         empty={NO_MATCH}
       />
     </>

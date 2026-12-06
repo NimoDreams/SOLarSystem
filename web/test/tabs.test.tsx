@@ -6,6 +6,9 @@ import { coinViews, companyViews } from '../src/data/merge.js';
 import { createStore, StoreProvider, type Data, type Store } from '../src/data/store.js';
 import { NowProvider } from '../src/state/now.js';
 import { TablesPage } from '../src/table/TablesPage.js';
+import { SOURCE, sourceLine } from '../src/cards/Figure.js';
+import { ASTEROID_COLUMNS, MOON_COLUMNS, PLANET_COLUMNS, STAR_COLUMNS, type Column } from '../src/table/columns.js';
+import { tableSourceText } from '../src/table/TableSource.js';
 import { addr, body, company, meta, planetEntry, row, sampleFiles, system, T0 } from './data-fixtures.js';
 
 const BASE = '/data/v1/';
@@ -207,6 +210,35 @@ describe('the tabs over fixtures', () => {
     page(old);
     expect(old.needTables).toHaveBeenCalled();
     expect(screen.getByText('Loading the full list.')).toBeTruthy();
+  });
+
+  it('each tab says, between its filters and its table, where its figures come from and the time of their file', () => {
+    const published: Partial<Data> = { ...ready, publishedAt: { system: T0 - 300, moons: T0 - 60, arrivals: T0 } };
+    const cases: [string, ReadonlyArray<Column<never>>, number | null][] = [
+      ['', PLANET_COLUMNS, T0 - 300],
+      ['?tab=stars', STAR_COLUMNS, T0 - 300],
+      ['?tab=moons', MOON_COLUMNS, T0 - 60],
+      ['?tab=asteroids', ASTEROID_COLUMNS, T0 - 1200],
+    ];
+    for (const [search, columns, time] of cases) {
+      at(search);
+      page(fakeStore(published));
+      const line = screen.getByText(tableSourceText(columns, time, T0));
+      expect(line.previousElementSibling!.classList.contains('filters')).toBe(true);
+      expect(line.nextElementSibling!.querySelector('table')).not.toBeNull();
+      // Every numeric cell says the same source and time as its hover title.
+      const heads = [...screen.getAllByRole('columnheader')];
+      const cells = [...bodyRows()[0]!.querySelectorAll('td')];
+      columns.forEach((c, i) => {
+        expect(heads[i]!.textContent).toContain(c.heading);
+        if (c.numeric) expect(cells[i]!.getAttribute('title'), c.id).toBe(sourceLine(SOURCE[c.source!], time, T0));
+      });
+      cleanup();
+    }
+    // A server without moons.json: the Moons tab is as old as the full list.
+    at('?tab=moons');
+    page(fakeStore({ ...published, meta: meta({}, { moons: '' }), publishedAt: { system: T0 - 300, moons: null, arrivals: T0 } }));
+    expect(screen.getByText(tableSourceText(MOON_COLUMNS, T0 - 1200, T0))).toBeTruthy();
   });
 
   it('without the time of the full list, the note says only that it is the full list', () => {

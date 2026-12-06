@@ -191,3 +191,35 @@ describe('issuer colours', () => {
     ]);
   });
 });
+
+describe('the sources of the columns', () => {
+  it('every numeric column of the four tables names a source', () => {
+    for (const c of [...PLANET_COLUMNS, ...STAR_COLUMNS, ...MOON_COLUMNS, ...ASTEROID_COLUMNS]) if (c.numeric) expect(c.source, c.id).toBeDefined();
+  });
+
+  it('the columns name the sources the design gives them', () => {
+    const sources = Object.fromEntries([...PLANET_COLUMNS, ...STAR_COLUMNS, ...MOON_COLUMNS, ...ASTEROID_COLUMNS].map((c) => [c.heading, c.source ?? null]));
+    expect(sources).toEqual({
+      Name: null,
+      Ticker: null,
+      Type: null,
+      Issuers: null,
+      Planet: null,
+      'Heat rank': 'recorded',
+      'Solana price': 'pools',
+      'Solana 24h volume': 'pools',
+      'Market cap (all chains)': 'markets',
+      'Paired memecoins': 'recorded',
+      Moons: 'recorded',
+      'Launches in 24h': 'recorded',
+      Liquidity: 'pools',
+      '24h volume': 'pools',
+      '24h change': 'pools',
+      Age: 'pools',
+      Origin: 'pools',
+      'Moon since': 'recorded',
+      Tier: 'recorded',
+      'Last active': 'recorded',
+    });
+  });
+});

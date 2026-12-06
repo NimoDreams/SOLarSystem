@@ -3,6 +3,7 @@ import { explainHeat } from '@solarsystem/shared';
 import { useId, useMemo, type MouseEvent } from 'react';
 import type { CompanyView } from '../data/merge.js';
 import { useData } from '../data/store.js';
+import { useNow } from '../state/now.js';
 import { coinLabel, count, money } from '../format.js';
 import { HowLink, ruleSection } from '../how/HowLink.js';
 import { SURGING_WORD } from '../scene/legend.js';
@@ -10,7 +11,7 @@ import { useView } from '../state/useView.js';
 import { planetLabel } from '../table/columns.js';
 import { CompanyHeader, MarketCap, SolanaFigures } from './CompanyParts.js';
 import { useDisclosure } from './disclosure.js';
-import { Figure, SOURCE } from './Figure.js';
+import { Figure, SOURCE, sourceLine } from './Figure.js';
 import { IssuerTokens } from './IssuerChip.js';
 import { disclosureButton, Popover } from './Popover.js';
 
@@ -46,9 +47,10 @@ function HeatRank({ company, of }: { company: CompanyView; of: number }) {
   );
 }
 
-/** The planet's moons from moons.json, deepest first; each opens its card. */
+/** The planet's moons from moons.json, deepest first; each opens its card. It ends with where they come from and when. */
 function MoonList({ company, title }: { company: CompanyView; title: string }) {
-  const { moons } = useData();
+  const { moons, publishedAt } = useData();
+  const now = useNow();
   const { set } = useView();
   const mine = useMemo(
     () => moons.filter((m) => m.companyId === company.id).sort((a, b) => (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1) || (a.mint < b.mint ? -1 : 1)),
@@ -59,33 +61,36 @@ function MoonList({ company, title }: { company: CompanyView; title: string }) {
     return <p className="panel-note">{expected === 0 ? 'No moons yet.' : 'The list of its moons is not available yet.'}</p>;
   }
   return (
-    <table className="mini-table">
-      <caption>Moons of {title}</caption>
-      <thead>
-        <tr>
-          <th scope="col">Name</th>
-          <th scope="col" className="num">
-            Liquidity
-          </th>
-          <th scope="col" className="num">
-            24h volume
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {mine.map((m) => (
-          <tr key={m.mint}>
-            <td>
-              <button type="button" className="text-button" onClick={() => set({ company: company.id, coin: m.mint })}>
-                {coinLabel(m)}
-              </button>
-            </td>
-            <td className="num">{money(m.liquidityUsd)}</td>
-            <td className="num">{money(m.volume24hUsd)}</td>
+    <>
+      <table className="mini-table">
+        <caption>Moons of {title}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col" className="num">
+              Liquidity
+            </th>
+            <th scope="col" className="num">
+              24h volume
+            </th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {mine.map((m) => (
+            <tr key={m.mint}>
+              <td>
+                <button type="button" className="text-button" onClick={() => set({ company: company.id, coin: m.mint })}>
+                  {coinLabel(m)}
+                </button>
+              </td>
+              <td className="num">{money(m.liquidityUsd)}</td>
+              <td className="num">{money(m.volume24hUsd)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="panel-note">{sourceLine(SOURCE.pools, publishedAt.moons, now)}</p>
+    </>
   );
 }
 

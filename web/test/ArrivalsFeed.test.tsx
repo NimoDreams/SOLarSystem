@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ArrivalsFeed } from '../src/cards/ArrivalsFeed.js';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
+import { SOURCE, sourceLine } from '../src/cards/Figure.js';
+import { when } from '../src/format.js';
 import { at, dataFrom, fakeStore, renderWith, search, stillReplay } from './cards-helpers.js';
 import { addr, arrival, company, T0 } from './data-fixtures.js';
 
@@ -69,7 +71,36 @@ describe('the arrivals feed', () => {
     fireEvent.click(why);
     expect(why.getAttribute('aria-expanded')).toBe('true');
     expect(reasonOf(why).textContent).toContain('Launched on pump-fun with $2,500 of liquidity.');
-    expect(within(reasonOf(why)).queryByRole('link')).toBeNull();
+  });
+
+  it('a launch reason links to How it works at sky-factories, a new planet at body-planet', () => {
+    feed([
+      { mint: addr('new'), name: 'Newcomer' },
+      { kind: 'star_to_planet', at: T0 - 1800, name: null, symbol: null },
+    ]);
+    const [launch, star] = rows();
+    for (const [r, to] of [
+      [launch!, '?how=sky-factories'],
+      [star!, '?how=body-planet'],
+    ] as const) {
+      const why = within(r).getByRole('button', { name: /Why/ });
+      fireEvent.click(why);
+      const links = within(reasonOf(why)).getAllByRole('link');
+      expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([['How this works', to]]);
+      fireEvent.click(why);
+    }
+  });
+
+  it('the feed says where it comes from and when, and each time names its moment in UTC', () => {
+    const data = dataFrom({ companies: [company()], arrivals: [arrival({ at: T0 - 120, name: 'Newcomer' })] });
+    renderWith(fakeStore({ ...data, publishedAt: { system: T0, moons: null, arrivals: T0 - 60 } }), <ArrivalsFeed fold={false} />);
+    const region = screen.getByRole('region', { name: 'New arrivals' });
+    const note = region.lastElementChild!;
+    expect(note.classList.contains('panel-note')).toBe(true);
+    expect(note.textContent).toBe(sourceLine(SOURCE.recorded, T0 - 60, T0));
+    const time = rows()[0]!.querySelector('[title]')!;
+    expect(time.getAttribute('title')).toBe(when(T0 - 120));
+    expect(time.textContent).toContain('2 min ago');
   });
 
   it('the feed explains a promotion with the values stored with the event', () => {

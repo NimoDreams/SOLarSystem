@@ -8,6 +8,7 @@ import { useChooseRow } from '../../shell/Drawer.js';
 import { useView } from '../../state/useView.js';
 import { ASTEROID_COLUMNS, coinRows, filterCoins, planetLabel, resolveSort, type CoinRow } from '../columns.js';
 import { DataTable } from '../DataTable.js';
+import { TableSource } from '../TableSource.js';
 import { AsteroidFilters, TextFilter } from '../Filters.js';
 import { LOADING_TABLES, NO_MATCH, TABLES_UNAVAILABLE } from './copy.js';
 
@@ -48,6 +49,7 @@ export function AsteroidsTab() {
         <TextFilter />
         <AsteroidFilters planets={planets} origins={origins} />
       </div>
+      <TableSource columns={ASTEROID_COLUMNS} at={tablesAsOf} />
       <DataTable
         label="Asteroids"
         columns={ASTEROID_COLUMNS}
@@ -58,6 +60,7 @@ export function AsteroidsTab() {
         onSort={(s) => set({ sort: s })}
         onOpen={(r) => choose({ company: r.companyId, coin: r.mint })}
         now={now}
+        at={tablesAsOf}
         empty={NO_MATCH}
       />
     </>

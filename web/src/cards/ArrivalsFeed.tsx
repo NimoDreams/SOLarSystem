@@ -5,13 +5,14 @@ import { memo, useEffect, useId, useMemo, useRef, useState, type MouseEvent, typ
 import type { CompanyView } from '../data/merge.js';
 import { useData } from '../data/store.js';
 import { HowLink, ruleSection } from '../how/HowLink.js';
-import { age, coinLabel } from '../format.js';
+import { age, coinLabel, when } from '../format.js';
 import { useReplaying } from '../replay/store.js';
 import { useMediaQuery, WIDE } from '../state/media.js';
 import { useChooseRow } from '../shell/Drawer.js';
 import { useNow } from '../state/now.js';
 import { planetLabel } from '../table/columns.js';
 import { useDisclosure } from './disclosure.js';
+import { SOURCE, sourceLine } from './Figure.js';
 import { disclosureButton, Popover } from './Popover.js';
 import './cards.css';
 
@@ -85,14 +86,23 @@ function whyAbout(e: ArrivalEvent, planet: string): string {
   }
 }
 
+/** Where How it works explains an event that names no rule: a launch at the factories, a new planet at what a planet is. */
+const HOW_SECTION: ReadonlyMap<string, string> = new Map([
+  ['launch', 'sky-factories'],
+  ['star_to_planet', 'body-planet'],
+]);
+
 const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNew: boolean; rules: Record<RuleId, Rule>; inForce: ReadonlySet<RuleId>; now: number }) {
   const choose = useChooseRow();
   const id = useId();
   const d = useDisclosure(id);
   const { e } = p;
   const why = explainEvent(e, p.rules, { origin: e.originDex, inForce: p.inForce });
-  const ago = `${age(e.at, p.now)} ago`;
-  const second = e.kind === 'launch' ? `${e.originDex ?? 'origin not available'}, ${ago}` : ago;
+  // The age, with the full moment in UTC as its title.
+  const ago = <span title={when(e.at)}>{`${age(e.at, p.now)} ago`}</span>;
+  const second = e.kind === 'launch' ? <>{`${e.originDex ?? 'origin not available'}, `}{ago}</> : ago;
+  const rule = why.ruleIds[0];
+  const section = rule !== undefined ? ruleSection(rule) : HOW_SECTION.get(e.kind);
   const onWhy = (ev: MouseEvent): void => {
     ev.stopPropagation();
     d.toggle();
@@ -118,8 +128,8 @@ const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNe
       </span>
       <Popover id={id} open={d.open} hide={d.hide}>
         <span className="popover-text">{why.text}</span>
-        {why.ruleIds[0] !== undefined && (
-          <HowLink className="popover-link" to={ruleSection(why.ruleIds[0])}>
+        {section !== undefined && (
+          <HowLink className="popover-link" to={section}>
             How this works
           </HowLink>
         )}
@@ -133,7 +143,7 @@ const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNe
  * 1,200 px; over the sky (`fold` false) it is always the open list in its box at the top left.
  */
 export function ArrivalsFeed({ inert = false, fold = true }: { inert?: boolean; fold?: boolean }) {
-  const { arrivals, companies, meta, rules, rulesInForce } = useData();
+  const { arrivals, companies, meta, rules, rulesInForce, publishedAt } = useData();
   const now = useNow();
   const wide = useMediaQuery(WIDE, true);
   // While a replay is on screen the feed, which shows today's arrivals, dims (visual direction 7.4); it stays usable.
@@ -160,12 +170,15 @@ export function ArrivalsFeed({ inert = false, fold = true }: { inert?: boolean; 
     ) : events.length === 0 ? (
       <p className="panel-note">No arrivals recorded yet.</p>
     ) : (
-      <ol className="feed-list">
-        {events.map((e, i) => {
-          const c = byId.get(e.companyId);
-          return <FeedRow key={keys[i]} e={e} planet={c === undefined ? e.companyId : planetLabel(c)} isNew={fresh.has(keys[i]!)} rules={rules} inForce={rulesInForce} now={now} />;
-        })}
-      </ol>
+      <>
+        <ol className="feed-list">
+          {events.map((e, i) => {
+            const c = byId.get(e.companyId);
+            return <FeedRow key={keys[i]} e={e} planet={c === undefined ? e.companyId : planetLabel(c)} isNew={fresh.has(keys[i]!)} rules={rules} inForce={rulesInForce} now={now} />;
+          })}
+        </ol>
+        <p className="panel-note feed-source">{sourceLine(SOURCE.recorded, publishedAt.arrivals, now)}</p>
+      </>
     );
 
   const title = (

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataTable, visibleRange } from '../src/table/DataTable.js';
 import type { Column } from '../src/table/columns.js';
+import { SOURCE, sourceLine } from '../src/cards/Figure.js';
 import { readChunk } from '../src/data/validate.js';
 import { chunk, row } from './data-fixtures.js';
 
@@ -32,6 +33,7 @@ function table(o: { rows?: Item[]; sort?: { col: string; desc: boolean } | null;
       onSort={o.onSort ?? (() => {})}
       onOpen={o.onOpen ?? (() => {})}
       now={0}
+      at={null}
       empty="Nothing matches these filters."
       viewportHeight={o.viewportHeight ?? 600}
     />,
@@ -65,6 +67,29 @@ describe('DataTable', () => {
     expect(screen.getByText(name)).toBeTruthy();
   });
 
+  it('a numeric cell carries its source and age as its title; a column with its own title keeps it', () => {
+    const columns: Column<Item>[] = [
+      { id: 'name', heading: 'Name', numeric: false, value: (r) => r.name, title: (r) => `Full ${r.name}` },
+      { id: 'size', heading: 'Size', numeric: true, value: (r) => r.size, source: 'pools' },
+      { id: 'plain', heading: 'Plain', numeric: false, value: (r) => r.name },
+    ];
+    const at = 1796529600;
+    const now = at + 720;
+    const draw = (when: number | null) =>
+      render(
+        <DataTable label="Things" columns={columns} rows={items(1)} total={1} rowKey={(r) => r.id} sort={null} onSort={() => {}} onOpen={() => {}} now={now} at={when} empty="x" viewportHeight={600} />,
+      );
+    draw(at);
+    const [name, size, plain] = [...bodyRows()[0]!.querySelectorAll('td')];
+    expect(name!.getAttribute('title')).toBe('Full Row 0');
+    expect(size!.getAttribute('title')).toBe(sourceLine(SOURCE.pools, at, now));
+    expect(size!.getAttribute('title')).toContain('12 min ago.');
+    expect(plain!.hasAttribute('title')).toBe(false);
+    cleanup();
+    draw(null);
+    expect(bodyRows()[0]!.querySelectorAll('td')[1]!.getAttribute('title')).toBe(`Source: ${SOURCE.pools}. Time not recorded.`);
+  });
+
   it('renders at most a window of rows out of 20,000', () => {
     const { container } = table({ rows: items(20000) });
     const rendered = bodyRows();
@@ -89,7 +114,7 @@ describe('DataTable', () => {
 
   it('has a caption with the label and the counts', () => {
     render(
-      <DataTable label="Asteroids" columns={COLUMNS} rows={items(1912)} total={7104} rowKey={(r) => r.id} sort={null} onSort={() => {}} onOpen={() => {}} now={0} empty="x" viewportHeight={300} />,
+      <DataTable label="Asteroids" columns={COLUMNS} rows={items(1912)} total={7104} rowKey={(r) => r.id} sort={null} onSort={() => {}} onOpen={() => {}} now={0} at={null} empty="x" viewportHeight={300} />,
     );
     expect(screen.getByRole('table').querySelector('caption')!.textContent).toBe('Asteroids: 1,912 of 7,104');
   });
@@ -107,7 +132,7 @@ describe('DataTable', () => {
     fireEvent.click(within(size).getByRole('button'));
     expect(onSort).toHaveBeenLastCalledWith({ col: 'size', desc: true });
     rerender(
-      <DataTable label="Things" columns={COLUMNS} rows={items(3)} total={3} rowKey={(r) => r.id} sort={{ col: 'size', desc: true }} onSort={onSort} onOpen={() => {}} now={0} empty="x" viewportHeight={600} />,
+      <DataTable label="Things" columns={COLUMNS} rows={items(3)} total={3} rowKey={(r) => r.id} sort={{ col: 'size', desc: true }} onSort={onSort} onOpen={() => {}} now={0} at={null} empty="x" viewportHeight={600} />,
     );
     expect(screen.getByRole('columnheader', { name: /Size/ }).getAttribute('aria-sort')).toBe('descending');
     expect(bodyRows().map((r) => r.getAttribute('data-key'))).toEqual(['r2', 'r1', 'r0']);
@@ -164,6 +189,7 @@ describe('DataTable from the keyboard', () => {
       onSort={() => {}}
       onOpen={onOpen}
       now={0}
+      at={null}
       empty="Nothing matches these filters."
       viewportHeight={600}
     />

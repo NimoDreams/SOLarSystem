@@ -305,3 +305,8 @@
 .col-origin { width: 140px; }
 .col-since { width: 150px; }
 .col-active { width: 110px; }
+
+/* Between the filters and the table: where each column's figures come from and the time of their file. */
+.table-source {
+  margin: 0 0 8px;
+}

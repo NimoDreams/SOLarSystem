@@ -14,10 +14,14 @@ export const SOURCE = {
   recorded: 'Recorded by SOLarSystem',
 } as const;
 
+/** The time of a file and its age, or that the time is not recorded: said the same way wherever a source is named. */
+export function asOf(at: number | null, now: number): string {
+  return at === null ? 'Time not recorded.' : `As of ${when(at)}, ${age(at, now)} ago.`;
+}
+
 /** What the popover says first: the source, then the time and age, or that the time is not recorded. The note follows. */
 export function sourceLine(source: string, at: number | null, now: number): string {
-  const time = at === null ? 'Time not recorded.' : `As of ${when(at)}, ${age(at, now)} ago.`;
-  return `Source: ${source}. ${time}`;
+  return `Source: ${source}. ${asOf(at, now)}`;
 }
 
 export function Figure(p: { label: string; value: string; source: string; at: number | null; note?: ReactNode }) {

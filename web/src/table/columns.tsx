@@ -5,6 +5,7 @@ import type { CoinView, CompanyView } from '../data/merge.js';
 import { age, coinLabel, count, money, NA, percent, when } from '../format.js';
 import type { Tab, View } from '../state/url.js';
 import { IssuerChips, issuerName } from '../cards/IssuerChip.js';
+import type { SOURCE } from '../cards/Figure.js';
 import { TierBadge } from '../cards/TierBadge.js';
 import { useData } from '../data/store.js';
 import { knownRank } from './issuers.js';
@@ -22,6 +23,8 @@ export interface Column<T> {
   title?: (row: T) => string;
   /** The first click on this heading sorts biggest first. */
   defaultDesc?: boolean;
+  /** Where the column's figures come from; every cell of a column has the same source and file time. */
+  source?: keyof typeof SOURCE;
 }
 
 /** A memecoin row with what the tables show of its planet. */
@@ -86,8 +89,8 @@ const C = {
   ticker: { id: 'ticker', heading: 'Ticker', numeric: false, value: ticker, title: (c) => ticker(c) ?? NA },
   type: { id: 'type', heading: 'Type', numeric: false, value: (c) => c.assetType, title: (c) => c.assetType ?? NA },
   issuers: { id: 'issuers', heading: 'Issuers', numeric: false, value: issuersText, cell: (c) => <IssuerChips issuers={c.issuers} />, title: issuersText },
-  price: { id: 'price', heading: 'Solana price', numeric: true, value: (c) => c.solana.priceUsd, cell: (c) => money(c.solana.priceUsd), defaultDesc: true },
-  mcap: { id: 'mcap', heading: 'Market cap (all chains)', numeric: true, value: (c) => c.marketCapUsd, cell: (c) => money(c.marketCapUsd), defaultDesc: true },
+  price: { id: 'price', heading: 'Solana price', numeric: true, value: (c) => c.solana.priceUsd, cell: (c) => money(c.solana.priceUsd), defaultDesc: true, source: 'pools' },
+  mcap: { id: 'mcap', heading: 'Market cap (all chains)', numeric: true, value: (c) => c.marketCapUsd, cell: (c) => money(c.marketCapUsd), defaultDesc: true, source: 'markets' },
 } satisfies Record<string, Column<CompanyView>>;
 
 const counts = (c: CompanyView) => c.planet?.counts ?? null;
@@ -97,9 +100,9 @@ export const PLANET_COLUMNS: Column<CompanyView>[] = [
   C.ticker,
   C.type,
   C.issuers,
-  { id: 'heat', heading: 'Heat rank', numeric: true, value: (c) => c.heatRank, cell: (c) => (c.unlisted ? 'unlisted' : count(c.heatRank)) },
+  { id: 'heat', heading: 'Heat rank', numeric: true, value: (c) => c.heatRank, cell: (c) => (c.unlisted ? 'unlisted' : count(c.heatRank)), source: 'recorded' },
   C.price,
-  { id: 'volume', heading: 'Solana 24h volume', numeric: true, value: (c) => c.solana.volume24hUsd, cell: (c) => money(c.solana.volume24hUsd), defaultDesc: true },
+  { id: 'volume', heading: 'Solana 24h volume', numeric: true, value: (c) => c.solana.volume24hUsd, cell: (c) => money(c.solana.volume24hUsd), defaultDesc: true, source: 'pools' },
   C.mcap,
   {
     id: 'coins',
@@ -110,9 +113,10 @@ export const PLANET_COLUMNS: Column<CompanyView>[] = [
       return n === null ? null : n.moon + n.asteroid + n.dust + n.faded;
     },
     defaultDesc: true,
+    source: 'recorded',
   },
-  { id: 'moons', heading: 'Moons', numeric: true, value: (c) => counts(c)?.moon ?? null, defaultDesc: true },
-  { id: 'launches', heading: 'Launches in 24h', numeric: true, value: (c) => c.planet?.launches24h ?? null, defaultDesc: true },
+  { id: 'moons', heading: 'Moons', numeric: true, value: (c) => counts(c)?.moon ?? null, defaultDesc: true, source: 'recorded' },
+  { id: 'launches', heading: 'Launches in 24h', numeric: true, value: (c) => c.planet?.launches24h ?? null, defaultDesc: true, source: 'recorded' },
 ];
 
 export const STAR_COLUMNS: Column<CompanyView>[] = [C.name, C.ticker, C.type, C.issuers, C.price, C.mcap];
@@ -122,10 +126,10 @@ export const STAR_COLUMNS: Column<CompanyView>[] = [C.name, C.ticker, C.type, C.
 const M = {
   name: { id: 'name', heading: 'Name', numeric: false, value: (r) => coinLabel(r), cell: coinName, title: (r) => coinLabel(r) },
   planet: { id: 'planet', heading: 'Planet', numeric: false, value: (r) => r.planetLabel, title: (r) => r.planetLabel },
-  liquidity: { id: 'liquidity', heading: 'Liquidity', numeric: true, value: (r) => r.liquidityUsd, cell: (r) => money(r.liquidityUsd), defaultDesc: true },
-  volume: { id: 'volume', heading: '24h volume', numeric: true, value: (r) => r.volume24hUsd, cell: (r) => money(r.volume24hUsd), defaultDesc: true },
-  age: { id: 'age', heading: 'Age', numeric: true, value: (r, now) => since(r.firstPoolCreatedAt, now), cell: (r, now) => age(r.firstPoolCreatedAt, now) },
-  origin: { id: 'origin', heading: 'Origin', numeric: false, value: (r) => r.originDex, title: (r) => r.originDex ?? NA },
+  liquidity: { id: 'liquidity', heading: 'Liquidity', numeric: true, value: (r) => r.liquidityUsd, cell: (r) => money(r.liquidityUsd), defaultDesc: true, source: 'pools' },
+  volume: { id: 'volume', heading: '24h volume', numeric: true, value: (r) => r.volume24hUsd, cell: (r) => money(r.volume24hUsd), defaultDesc: true, source: 'pools' },
+  age: { id: 'age', heading: 'Age', numeric: true, value: (r, now) => since(r.firstPoolCreatedAt, now), cell: (r, now) => age(r.firstPoolCreatedAt, now), source: 'pools' },
+  origin: { id: 'origin', heading: 'Origin', numeric: false, value: (r) => r.originDex, title: (r) => r.originDex ?? NA, source: 'pools' },
 } satisfies Record<string, Column<CoinRow>>;
 
 export const MOON_COLUMNS: Column<CoinRow>[] = [
@@ -133,21 +137,21 @@ export const MOON_COLUMNS: Column<CoinRow>[] = [
   M.planet,
   M.liquidity,
   M.volume,
-  { id: 'change', heading: '24h change', numeric: true, value: (r) => r.change24hPct, cell: (r) => signed(r.change24hPct), defaultDesc: true },
+  { id: 'change', heading: '24h change', numeric: true, value: (r) => r.change24hPct, cell: (r) => signed(r.change24hPct), defaultDesc: true, source: 'pools' },
   M.age,
   M.origin,
-  { id: 'since', heading: 'Moon since', numeric: true, value: (r) => r.tierSince, cell: (r) => when(r.tierSince), defaultDesc: true },
+  { id: 'since', heading: 'Moon since', numeric: true, value: (r) => r.tierSince, cell: (r) => when(r.tierSince), defaultDesc: true, source: 'recorded' },
 ];
 
 export const ASTEROID_COLUMNS: Column<CoinRow>[] = [
   M.name,
   M.planet,
-  { id: 'tier', heading: 'Tier', numeric: false, value: (r) => r.tier, cell: (r, now) => <RowTierBadge row={r} now={now} /> },
+  { id: 'tier', heading: 'Tier', numeric: false, value: (r) => r.tier, cell: (r, now) => <RowTierBadge row={r} now={now} />, source: 'recorded' },
   M.liquidity,
   M.volume,
   M.age,
   M.origin,
-  { id: 'active', heading: 'Last active', numeric: true, value: (r, now) => since(r.lastActiveAt, now), cell: (r, now) => age(r.lastActiveAt, now) },
+  { id: 'active', heading: 'Last active', numeric: true, value: (r, now) => since(r.lastActiveAt, now), cell: (r, now) => age(r.lastActiveAt, now), source: 'recorded' },
 ];
 
 // ---- sorting

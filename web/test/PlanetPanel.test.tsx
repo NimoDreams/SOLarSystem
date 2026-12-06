@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
 import { SidePanel } from '../src/cards/SidePanel.js';
+import { SOURCE, sourceLine } from '../src/cards/Figure.js';
 import { when } from '../src/format.js';
 import { at, dataFrom, fakeStore, renderWith, search } from './cards-helpers.js';
 import { addr, company, moons, planetEntry, row, T0 } from './data-fixtures.js';
@@ -145,6 +146,17 @@ describe('the planet panel', () => {
     panel({ companies: [company({ planet: planetEntry({ counts: { moon: 1, asteroid: 0, dust: 0, faded: 0 } }) })], moons: moons([{ ...MOON, companyId: 'nvidia' }]) });
     const list = screen.getByRole('table', { name: /Moons of NVDA/ });
     expect(within(list).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Liquidity', '24h volume']);
+  });
+
+  it('the planet panel says where its moon list comes from and when', () => {
+    at('?company=nvidia');
+    const data = dataFrom({ companies: [company({ planet: planetEntry({ counts: { moon: 1, asteroid: 0, dust: 0, faded: 0 } }) })], moons: moons([{ ...MOON, companyId: 'nvidia' }]) });
+    renderWith(fakeStore({ ...data, publishedAt: { system: T0, moons: T0 - 600, arrivals: T0 } }), <SidePanel />);
+    const list = screen.getByRole('table', { name: /Moons of NVDA/ });
+    const note = list.nextElementSibling!;
+    expect(note.classList.contains('panel-note')).toBe(true);
+    expect(note.textContent).toBe(sourceLine(SOURCE.pools, T0 - 600, T0));
+    expect(note.textContent).toContain('10 min ago.');
   });
 
   it('Esc closes the card first, then the panel', () => {
