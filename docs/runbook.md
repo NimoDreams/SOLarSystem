@@ -40,8 +40,8 @@ What it costs, about $21 to $24 a month in `us-east-1`:
 What it deliberately does not include yet (a later plan adds them):
 
 - No custom domain. The site lives on the `cloudfront.net` address the stack prints.
-- No replay, constellations or search yet. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17). Before `site-v1` it showed a one-page placeholder with a live status line.
-- No replay files: the publisher writes the current state, not the history for replay.
+- No constellations or search yet. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18). Before `site-v1` it showed a one-page placeholder with a live status line.
+- Before `recorder-v7` there was no replay file: from `recorder-v7` on the publisher also writes the recorded states for replay, every 30 minutes (section 18).
 
 ## 1. Before you start
 
@@ -635,7 +635,7 @@ sudo journalctl -u solarsystem-publisher -n 50 --no-pager
 sudo journalctl -u solarsystem-publisher --since "1 hour ago" --no-pager | grep -E 'failed|not ready|could not'
 ```
 
-The first shows the last 50 lines: normally one line a minute like `published <n> files, <m> unchanged, <ms> ms`. The second shows only the lines worth reading: `publish cycle failed: ...` (that minute's upload did not finish; the next minute tries again), `heartbeat failed: ...` (the files were published but the alarm metric was not sent), `the recorder database is not ready ...`, and `could not ...` about the planet history. One now and then is harmless. The same message every minute for 10 minutes means something is wrong: tell the agents what it says, replacing any ids, names or addresses with placeholders.
+The first shows the last 50 lines: normally one line a minute like `published <n> files, <m> unchanged, <ms> ms`. The second shows only the lines worth reading: `publish cycle failed: ...` (that minute's upload did not finish; the next minute tries again), `heartbeat failed: ...` (the files were published but the alarm metric was not sent), `the recorder database is not ready ...`, and `could not ...` about the planet history; from `recorder-v7` on also `replay state failed: ...` (that 30-minute build of the replay file failed; everything else was published, and it is tried again 30 minutes later; section 18.2). One now and then is harmless. The same message every minute for 10 minutes means something is wrong: tell the agents what it says, replacing any ids, names or addresses with placeholders.
 
 **The publisher's own small database.** The publisher keeps one sample per planet per hour in `/var/lib/solarsystem/publisher.db`, beside the recorder's database, to work out each planet's "usual activity". It is **not** backed up, on purpose: everything in it can be lost without harm. If it is ever lost, the publisher starts a new one by itself, and "usual activity" simply counts from that day. If it is damaged, the publisher logs `could not open the planet history, publishing without it` and carries on publishing everything else; tell the agents. Never delete or move `solarsystem.db`; `publisher.db` is the only file there that is safe to lose.
 
@@ -1511,9 +1511,10 @@ The site and the server are released separately, and a site release can be rolle
 
 | Site release | Server releases it reads correctly |
 |---|---|
-| `site-v1` | `recorder-v5` only. On `recorder-v6` it misstates the moon rule and words the new demotions as low-liquidity ones (16.6). |
-| `site-v2` | `recorder-v5` and `recorder-v6` |
-| `site-v3` | `recorder-v5` and `recorder-v6` |
+| `site-v1` | `recorder-v5` only. On `recorder-v6` and `recorder-v7` it misstates the moon rule and words the new demotions as low-liquidity ones (16.6). |
+| `site-v2` | `recorder-v5`, `recorder-v6` and `recorder-v7` |
+| `site-v3` | `recorder-v5`, `recorder-v6` and `recorder-v7` (on `recorder-v7` it ignores the replay file: 18.5) |
+| `site-v4` | `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so (18.5). |
 
 So before going back to a site release, check in the table that it reads the server release that is running (`readlink /opt/solarsystem/current` on the server shows it). If it does not, roll the server back first. From `recorder-v6` on, going back to `site-v1` therefore means rolling the server back to `recorder-v5` first (16.6).
 
@@ -1859,3 +1860,158 @@ If not:
 If `site-v3` misbehaves, upload `site-v2` again, as 15.7 describes: check out `site-v2`, build as in 15.4 and upload as in 15.5, with `site-v2` in place of `site-v1` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then `git checkout main`.
 
 This is safe because the server did not change for `site-v3`: `site-v2` reads both `recorder-v5` and `recorder-v6` (the table in 15.7), so nothing on the server needs to go back with it. A link shared in the meantime that ends `view=tables` simply opens the tables page of `site-v2`. To go forward again later, do 17.2 and 17.3 once more.
+
+## 18. Replay (releases recorder-v7 and site-v4)
+
+This release adds replay: a scrubber under the compass strip that plays the last 30 days back on the sky, and a button on a memecoin's card that plays that one coin's life. It has two halves: `recorder-v7`, whose publisher writes one new file with the states it has recorded, and `site-v4`, the page that plays them. **Update the server first (18.2), then upload the site (18.3).** Either order is safe (18.5 says why), but this way the new site finds the new file at once. 18.4 is what to check in the browser, and 18.5 how to go back. About 30 minutes in all.
+
+### 18.1 What changes and what does not
+
+- **No `cdk deploy`.** No part of the stack changes. Do not run `cdk deploy` for this release.
+- **Only the publisher's code is new on the server.** The recorder's jobs, what it asks CoinGecko and how often, are exactly as in `recorder-v6`, and the database is not changed in any way: no new table, no new column. The publisher still only reads it.
+- **One new public file**, `/data/v1/replay/state.json`, rebuilt every 30 minutes (the first time within a minute of the update). It holds, hour by hour, each memecoin's tier and its liquidity and volume as the recorder saw them change. On a copy of the 6 Dec backup it was about 145 KB compressed and took 150 milliseconds to build; it grows as the recording goes on. `meta.json` names it with one new field, `"replay"`. If a build ever fails, the publisher logs why, keeps publishing everything else every minute, and tries again 30 minutes later.
+- **One update run on the server**, as in section 8. Even though only the publisher changed, the update stops and starts both the recorder and the publisher, as every update does: **recording pauses for up to 5 minutes**, and the alarms can raise a short false alarm that clears by itself.
+- **The page.** On a window at least 900 pixels wide, a replay scrubber now sits inside the box of the compass strip, under a thin line. Each memecoin's card on the sky has a button "Replay this coin's life". Under 900 pixels wide nothing changes: the tables page has no scrubber and fetches nothing for replay.
+- **What replay shows.** While a replay is on screen, the belts, the launches and the moons are as they were at the replayed moment. Everything else is today's: the planets keep today's size, place and rings, and the panels, cards, tables and "New arrivals" show today's figures (the feed dims to say so). The line under the scrubber says this too.
+- **"Launches only" before 4 Dec.** The recorder started recording states on 4 Dec 2026 at 17:57 UTC; the scrubber, which counts in whole hours, says 17:00. Before that only the launches themselves are known (from the time each pool was created), so a memecoin is drawn from its launch as it is today, and the ruler hatches that stretch and labels it `launches only`.
+- **Promotions and demotions are shown**, on the live sky and in a replay alike: when a memecoin becomes a moon, a gold point travels from its place in the belt to its new moon over about a second and a half, the moon grows, its orbit line draws itself in, and a thin gold ring closes on it; losing the title is the reverse, in ink, with no ring. This is the page only; it needs nothing from the server. With "Reduce motion" on, for a planet that is not in view, or when six are already running, the moon simply appears or disappears.
+- **Not in this release:** a link with the replay time in it (a link always opens the live sky), replayed figures in the panels and cards, a star becoming a planet during a replay, and rebuilding the history of chosen memecoins from before 4 Dec (that waits for your 9 Dec decision).
+
+### 18.2 Update the server
+
+Open a session (section 6, Check 2) with the `<instance-id>` from your notes. Then:
+
+```
+sudo solarsystem-update recorder-v7
+```
+
+Once. Expect what section 8 describes: build output, then
+
+```
+previous release: <old-release-name>
+roll back with: sudo solarsystem-update --rollback <old-release-name>
+stopping the recorder (can take up to 5 minutes while it finishes its current step)...
+log shipping: /solarsystem/recorder
+active release: /opt/solarsystem/releases/recorder-v7-<sha>
+previous release: <old-release-name>
+roll back with: sudo solarsystem-update --rollback <old-release-name>
+```
+
+`<old-release-name>` starts with `recorder-v6-`. **Copy the `roll back with` line into your notes.** If the command ends with `solarsystem-update:` and a message, see the table in section 8; nothing was switched unless you saw `active release`.
+
+Then, after a minute:
+
+```
+sudo solarsystem-status
+```
+
+Expect the first line `Publisher: active`. The rest is as it was before the update: the same ten `Last success` lines (the recorder's jobs did not change).
+
+**From the Mac, within two minutes of the update.** `$SITE` is set as in section 9.6 (the command that fills it prints nothing; in a new terminal window, run it again). First, the published `meta.json` names the new file:
+
+```
+curl -s --compressed "$SITE/data/v1/meta.json" | grep -o '"replay":{"state":"[0-9a-f]*"'
+```
+
+Expect one line, like `"replay":{"state":"0123456789abcdef"` (any 16 hex characters). Then the file itself:
+
+```
+curl -sI "$SITE/data/v1/replay/state.json" | head -n 1
+```
+
+Expect `HTTP/2 200`.
+
+**If the first command still prints nothing after five minutes** (or the second says `404`): the publisher has not managed to build the file. Publishing itself is not affected, so there is no hurry. Look in the publisher's log, as in "Check the publisher" in 9.3, **on the server**:
+
+```
+sudo journalctl -u solarsystem-publisher --since "1 hour ago" --no-pager | grep 'replay state'
+```
+
+- A line ending `replay state failed: <reason>` says why the build failed. The publisher tries again 30 minutes after each try. If the next try (`replay state:` with numbers, below) does not come, tell the agents what the `failed` line says, replacing any ids, names or addresses with placeholders. Until it works, the new site replays launches only over the whole ruler (18.4 says what that looks like); nothing else is wrong.
+- Nothing at all: check that the update ended with `active release: /opt/solarsystem/releases/recorder-v7-<sha>` (`readlink /opt/solarsystem/current` shows it) and that the status says `Publisher: active`. If both are right, tell the agents.
+
+When it works, the same command shows one line every 30 minutes like
+
+```
+replay state: <n> coins, <s> steps, <b> bytes gzipped, <ms> ms
+```
+
+On the 6 Dec backup these were 3,354 coins, 11,376 steps, 145,248 bytes and 150 ms; all of them grow as days are recorded. Tell the agents, with the line, if `<ms>` is ever over 5000 or `<b>` over 2000000.
+
+**Rolling back** is in 18.5.
+
+### 18.3 Build and upload the site
+
+Do 17.2, and then 17.3 up to but not including its last two steps ("Check the page itself is the new one" and the paragraph after it, which sends you back to the main branch): this section ends with those two, below. Use `site-v4` in place of `site-v3` everywhere (in `git ls-remote` and `git checkout`). Nothing on the server is needed for this step.
+
+What differs from `site-v3`, described there:
+
+- `ls web/dist web/dist/assets`: the same four names under `web/dist`, and again **17** files under `web/dist/assets`, with the same pattern: three `.js` (`index-`, `SkyView-`, `renderer-`), two `.css` (`index-`, `SkyView-`) and the same twelve fonts. About 1.2 MB in all. The `index-` and `SkyView-` names differ from `site-v3`'s.
+- **Upload 1 (the assets):** among the `(dryrun) upload:` lines must be the new `index-` and `SkyView-` `.js` files and the two `.css` files. The `renderer-` file and the fonts may be listed or not. No `delete` line.
+- **Upload 2 (the pages):** usually all three pages (`index.html`, `404.html`, `404.css`) and **no `delete` line**. If `index.html` is not among them, use the check under "If the dry run lists fewer uploads than you expect" in 15.5 before going on. If there is any `delete` line, do not run the upload: stop and ask the agents.
+- **"Check the sky's two script files are served"** is unchanged: expect `HTTP/2 200` for both names.
+
+**Finish with "Check the page itself is the new one" from 17.3.** It is the step that tells you the new page is really being served. Wait a minute after upload 2, then, with `web/dist` still holding the `site-v4` build:
+
+```
+grep -o 'assets/[^"]*\.js' web/dist/index.html
+curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'
+```
+
+Each prints one line like `assets/index-AbC123xY.js`. **The same path twice:** the new page is live; go on. **Two different paths:** CloudFront is still handing out its stored copy of the old page. Do the two commands under "Two different paths" in 17.3 (send `index.html` again by name, then the invalidation), wait a minute and compare again; they must now print the same path. Doing the uploads again does not help.
+
+Then go back to the main branch (`git checkout main`) and run checks 1 to 4 of 15.6, which are unchanged.
+
+### 18.4 Checks in the browser
+
+Wait a minute after 18.3. Use a browser window at least 900 pixels wide:
+
+```
+open "$SITE"
+```
+
+The address is in the address bar; keep it out of screenshots you share. Expect the sky as in 17.4, and in addition:
+
+1. **The scrubber, with `LIVE`.** In the engraved box at the bottom centre, under the compass strip and a thin line: a small round play button at the left with `30 days in 12 s` beside it, a ruled line with a short tick for each day (longer every 5 days), a white upright line with a small round knob on the ruler, at the ruler's right end (the playhead), and a gold `LIVE` at the right. Until you point at the scrubber there are no bars above the ruler and the play button is greyed out. That is intended: the launch record is only fetched when someone reaches for the scrubber.
+2. **Pointing at it fills the day bars.** Move the mouse over the scrubber. For a few seconds the right end may say `Loading the launch record…`, then `LIVE` again, and a row of gold bars appears above the ruler, one per day, as tall as that day's launches. The play button can now be pressed.
+3. **The `launches only` band.** Under the bars, the ruler is hatched from its left end up to 4 Dec (the day the recorder started), labelled `launches only`. The days after it, up to today, are not hatched. Each new day the unhatched part is a day longer.
+4. **Play.** Click the play button. The right end now shows `REPLAY` over a date 30 days ago (like `7 Nov 2026, 10:00 UTC`); the playhead runs to the right across the whole ruler in about 12 seconds, then the scrubber shows `LIVE` again. While it plays: the bars are gold up to the playhead and faint after it; belts grow as their memecoins launch, with gold points flying from the factories and gold rings where they land; the "New arrivals" column dims; and a line under the ruler reads `Belts, launches and moons as they were. Planets, panels and tables are today's.`, followed, while the playhead is in the hatched part, by `Before 4 Dec 2026, 17:00 UTC only launches were recorded: bodies appear at today's state.` Click the button again during play to pause, and again to go on. If your Mac has "Reduce motion" turned on, play moves one whole day a second instead (about 30 seconds for the ruler), and launches show their ring without the flight.
+5. **The slow speed over the Berkshire burst (1 Dec, 23:00 UTC).** While `LIVE`, turn the sky to Berkshire Hathaway: click "Tables", then in the Planets tab the Berkshire row, then press Esc once to step back to the wide view still turned toward it (as in 17.4). Click `30 days in 12 s`: it now reads `1 hour a second`. Press on the ruler and drag the playhead until the date at the right reads about `1 Dec 2026, 21:00 UTC`, let go, then click play. At 23:00 a burst begins: almost 200 Berkshire memecoins launched in that hour and nearly 100 in the next, so many gold flights head for Berkshire, its belt fills with gold rings and visibly thickens, and gold rings spread from its dot on the compass strip. Click `1 hour a second` to go back to `30 days in 12 s`.
+6. **A drag.** Press on the ruler and move left and right without letting go: the playhead follows, the date changes, and the belts redraw for each moment, with no flights. Let go near the right end (in about the last half day) and it snaps back to `LIVE`. The keyboard works too: press Tab until the knob turns hollow (the playhead has the focus), then Left and Right move one hour, Shift with Left or Right one day, Home goes to the start of the ruler, End back to `LIVE`, and Space plays and pauses.
+7. **"Replay this coin's life" on a moon's card.** Click "Tables", open the Moons tab and click a row: the sky turns to its planet and the moon's card opens. Click `Replay this coin's life` on the card. Expect: the button now reads `Stop the replay`; the ruler runs from the coin's launch day (written at its left end, like `18 Nov 2026 UTC`) to `now` at its right end, with no day bars; under it a line reads `The life of <SYMBOL>` with a button `Back to 30 days`; the speed button reads `This life in 12 s`; and the life plays from the launch to now in about 12 seconds, then `LIVE` and the 30-day ruler come back. The coin keeps a white ring all the while. Press Esc during the life: the card closes and the replay goes on, the coin still ringed while its planet stays selected. `Stop the replay` on the card and `Back to 30 days` under the ruler both return to `LIVE` at once. If you press the button before the launch record has loaded (on a fresh page, before pointing at the scrubber), the life waits at the launch and starts by itself when the record arrives, a few seconds later.
+8. **A promotion, replayed.** A real one was recorded on 5 Dec: the Nvidia memecoin "Poopcoin" became a moon. While `LIVE`, click "Tables", then the Nvidia row in the Planets tab: the sky turns to Nvidia and its panel opens. Click `30 days in 12 s` so it reads `1 hour a second`. Drag the playhead until the date at the right reads about `5 Dec 2026, 15:00 UTC`; to land on it exactly, press Tab until the knob turns hollow and use Left and Right (one hour each). Click play. As the date reaches `5 Dec 2026, 16:00 UTC`, at the edge of Nvidia a small moon grows, its orbit line draws itself in, and a thin gold ring closes on it and fades, all within about a second and a half (a gold point also travels from the belt to it; it is small and easy to miss). Then click `1 hour a second` to go back to `30 days in 12 s`, and drag the playhead to the right end of the ruler to go back to `LIVE`. Two things to know:
+   - The promotion was recorded at 16:56:59 UTC but shows at 16:00: recorded states are kept to the hour, so a change shows at the start of its hour.
+   - The move comes from what was recorded, so it should play even if the coin is no longer a moon today. If on the day you check it does not (for example the coin has since left the data), that is not a failure and this check no longer applies as written: any promotion will do. "New arrivals" lists recent ones as `<coin> became a moon of <planet>`, with their time; replay that hour the same way, with the coin's planet chosen.
+9. **A narrow window has no scrubber.** Make the window narrower than 900 pixels: the tables page of 17.4, check 7, with no scrubber and no `Replay this coin's life` button. If a replay was on, it ends. Widen the window again: the sky comes back, `LIVE`.
+10. **"How it works".** "Reading the sky" now has an entry "Replay" that explains the scrubber, the two speeds, what is today's and the `launches only` stretch. "Known limits" has two more: that replay before the recorder's start shows launches only, and that history rebuilt afterwards is labelled reconstructed.
+
+Things that look wrong and are not:
+
+- **Few flights in a fast replay.** At `30 days in 12 s` a whole day passes in less than half a second, so most launches only appear in their belt: at most 12 fly and 40 more get a ring at each step, and a drag shows no flights at all. Only launches from the five factories fly. The bars and the belts still count every launch. To watch launches arrive, use `1 hour a second`.
+- **Today's numbers in the panels and cards during a replay.** Panels, cards, tables and the feed always show today's figures; only the sky is replayed. The line under the ruler says so.
+- **A moon that appears or disappears without its move.** The move is left out with "Reduce motion" on, for a planet that is not in view, when six moves are already running, and when the page cannot tell where the coin was a moment before (it never makes a place up). In a replay a drag shows no moves, as it shows no flights. The moon is still drawn in its new form.
+- **A moon that is a moon from its launch.** In the hatched stretch before 4 Dec every memecoin is drawn as it is today, so a coin that is a moon now shows as a moon from the day it launched. Most moons today launched before 4 Dec, so most of a moon's life is in that stretch.
+- **A launch from the last half hour is missing from a replay.** The launch record behind the replay is refreshed every 30 minutes, and recorded states every 30 minutes too.
+
+If not:
+
+- **No scrubber on a wide window** (the compass box has only the strip): the old page is still being served. Compare script names as at the end of 18.3; if they differ, do the two commands under "Two different paths" in 17.3.
+- **The whole ruler is hatched,** and the line under it, while replaying, ends `Over this ruler only launches were recorded: bodies appear at today's state.`: the page does not find the new file. Run the two `curl` commands of 18.2. If they fail, see what follows them in 18.2. If they pass, wait a minute and reload.
+- **`Replay is unavailable: the launch record could not be loaded.`** at the right of the scrubber: reload the page. If it stays, open the browser's console as in 15.6 ("If not") and tell the agents the first red line, with the site address replaced by `<site>`.
+- Anything else that is wrong: as under "If not" in 17.4.
+
+### 18.5 Going back
+
+Each half can go back alone; the other half carries on correctly.
+
+**The site.** If `site-v4` misbehaves, upload `site-v3` again: check out `site-v3`, build as in 17.2 and upload as in 17.3 (its asset files are still in the bucket; upload 2's dry run lists the three pages and no `delete` line), then `git checkout main`. `site-v3` on `recorder-v7` is exactly today's site: it ignores the new field in `meta.json` and never reads the new file. The server needs nothing.
+
+**The server.** If `recorder-v7` misbehaves, **on the server** use the line you copied in 18.2:
+
+```
+sudo solarsystem-update --rollback <old-release-name>
+```
+
+This is the section 8 rollback, to `recorder-v6`, against the same database; nothing recorded is lost, and recording pauses for up to 5 minutes as in any update. The `recorder-v6` publisher stops naming the replay file in `meta.json` (the last file stays in the bucket, unused). `site-v4` then replays **launches only** over the whole ruler: the ruler is hatched end to end, and the line under it, while replaying, ends `Over this ruler only launches were recorded: bodies appear at today's state.` That is the site working as designed on the old server, not a fault; the site does not need to go back for a server rollback.
+
+Tell the agents what went wrong. To go forward again later, run `sudo solarsystem-update recorder-v7` (or the newer tag the agents give you), once; the replay file is named again within a minute.
