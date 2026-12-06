@@ -3,6 +3,7 @@ import { keys, type MetaFile, type PlanetFile, type TableChunk } from '@solarsys
 import { describe, expect, it, vi } from 'vitest';
 import type { Fetcher } from '../src/data/fetch.js';
 import { createStore } from '../src/data/store.js';
+import { REPLAY_MAX_BYTES } from '../src/data/validate.js';
 import { addr, arrival, arrivals, body, chunk, company, meta, moons, planetEntry, replayCoin, replayState, row, system, T0 } from './data-fixtures.js';
 
 const BASE = '/data/v1/';
@@ -25,12 +26,15 @@ interface Release {
 function origin() {
   const files = new Map<string, string>();
   const asked: string[] = [];
+  /** The byte cap each request carried, by key (the last one asked). */
+  const limits = new Map<string, number | undefined>();
   const down = new Set<string>();
   const gates = new Map<string, Promise<void>>();
   let hanging = false;
-  const fetcher: Fetcher = async (url) => {
+  const fetcher: Fetcher = async (url, limit) => {
     const key = url.slice(BASE.length);
     asked.push(key);
+    limits.set(key, limit?.maxBytes);
     if (hanging) return new Promise(() => {});
     const body = files.get(key);
     const gate = gates.get(key);
@@ -74,7 +78,7 @@ function origin() {
     if (r.replay === undefined) delete (m['files'] as Record<string, unknown>)['replay'];
     put(keys.meta, m);
   };
-  return { files, asked, down, fetcher, put, publish, hold, hang: (h: boolean) => (hanging = h) };
+  return { files, asked, limits, down, fetcher, put, publish, hold, hang: (h: boolean) => (hanging = h) };
 }
 
 const POLL = 30_000;
@@ -696,6 +700,35 @@ describe('the replay state file', () => {
     // And a new one that fails to load keeps it too.
     h.o.publish(withReplay({ generatedAt: T0 + 120, replay: replayState({ builtAt: T0 }) }));
     h.o.down.add(keys.replayState);
+    await h.poll();
+    expect(h.store.get().replay).toEqual({ status: 'ready', state: replayState() });
+  });
+
+  it('a state file over REPLAY_MAX_BYTES is refused before it is hashed or parsed; a later good one gives ready', async () => {
+    const h = harness();
+    // A 50 MB body that is well formed and named by its true hash: only its size can refuse it.
+    const huge = { ...replayState(), pad: 'x'.repeat(50 * 1024 * 1024) };
+    h.o.publish(withReplay({ replay: huge }));
+    const parse = vi.spyOn(JSON, 'parse');
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    try {
+      await h.start();
+      h.store.needReplay();
+      await vi.waitFor(() => expect(h.store.get().replay.status).toBe('unavailable'));
+      expect(h.store.get().replay.state).toBeNull();
+      expect(h.o.limits.get(keys.replayState)).toBe(REPLAY_MAX_BYTES);
+      // Neither hashed nor parsed: no call saw a body anywhere near the cap.
+      expect(parse.mock.calls.every(([text]) => String(text).length < REPLAY_MAX_BYTES)).toBe(true);
+      expect(digest.mock.calls.every(([, data]) => (data as ArrayBufferView).byteLength < REPLAY_MAX_BYTES)).toBe(true);
+      expect(h.warn).toHaveBeenCalledWith(`${keys.replayState} was refused: over its size cap`);
+      // The other files carry no cap, as before.
+      expect(h.o.limits.get(keys.meta)).toBeUndefined();
+      expect(h.o.limits.get(keys.system)).toBeUndefined();
+    } finally {
+      parse.mockRestore();
+      digest.mockRestore();
+    }
+    h.o.publish(withReplay({ generatedAt: T0 + 60 }));
     await h.poll();
     expect(h.store.get().replay).toEqual({ status: 'ready', state: replayState() });
   });

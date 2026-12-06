@@ -28,6 +28,7 @@ import {
   readReplayState,
   readRulesInForce,
   readSystem,
+  REPLAY_MAX_BYTES,
 } from './validate.js';
 
 export interface Data {
@@ -232,8 +233,9 @@ export function createStore(o: StoreOptions) {
     notify();
   }
 
-  async function load<T>(key: string, hash: string | undefined, read: (json: unknown) => T | null): Promise<Loaded<T>> {
-    const got = await loadJson(fetcher, o.base, key, hash);
+  async function load<T>(key: string, hash: string | undefined, read: (json: unknown) => T | null, maxBytes?: number): Promise<Loaded<T>> {
+    const got = await loadJson(fetcher, o.base, key, hash, maxBytes);
+    if ('error' in got && got.error === 'size') warn(`${key} was refused: over its size cap`);
     if ('error' in got) return got.error === 'stale' ? 'stale' : 'failed';
     const value = read(got.json);
     if (value === null) {
@@ -352,7 +354,7 @@ export function createStore(o: StoreOptions) {
 
   /**
    * The state file meta names, once needReplay() was called and when its hash differs from the held one. A file
-   * that fails, is stale or does not validate keeps the held one; with none held the status is unavailable.
+   * that fails, is stale, is over REPLAY_MAX_BYTES or does not validate keeps the held one; with none held the status is unavailable.
    */
   async function loadReplay(valid: () => boolean): Promise<void> {
     if (!valid()) return;
@@ -374,7 +376,7 @@ export function createStore(o: StoreOptions) {
     }
     let got: Loaded<ReplayStateFile>;
     try {
-      got = await load(keys.replayState, r.state, readReplayState);
+      got = await load(keys.replayState, r.state, readReplayState, REPLAY_MAX_BYTES);
     } catch (e) {
       if (replayLoading === token) replayLoading = 0;
       throw e;
