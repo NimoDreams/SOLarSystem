@@ -322,6 +322,28 @@ describe('the replay scrubber', () => {
     expect(line()).toBeNull();
   });
 
+  it('a life that waits for the launch record plays from its launch once the record arrives', () => {
+    const launchedAt = T0 - 3 * DAY;
+    mount({ ...READY(), tablesState: 'loading', tablesAsOf: null, coins: [] });
+    act(() => replay.dispatch({ type: 'life', companyId: 'nvidia', mint: addr('coin'), launchedAt, wait: true }));
+    act(() => frames(30));
+    expect(replay.get()).toMatchObject({ t: launchedAt, playing: false, waiting: true });
+    store.update(READY());
+    expect(replay.get()).toMatchObject({ t: launchedAt, playing: true, waiting: false });
+    act(() => frames(30));
+    expect(replay.get().t!).toBeGreaterThan(launchedAt);
+  });
+
+  it('a pause made while a life waits for the launch record is kept when the record arrives', () => {
+    const launchedAt = T0 - 3 * DAY;
+    mount({ ...READY(), tablesState: 'loading', tablesAsOf: null, coins: [] });
+    act(() => replay.dispatch({ type: 'life', companyId: 'nvidia', mint: addr('coin'), launchedAt, wait: true }));
+    act(() => replay.dispatch({ type: 'pause' }));
+    store.update(READY());
+    act(() => frames(30));
+    expect(replay.get()).toMatchObject({ t: launchedAt, playing: false, waiting: false, life: { mint: addr('coin') } });
+  });
+
   it('has no style attribute in its markup', () => {
     const { container } = mount();
     fireEvent.click(play());

@@ -128,8 +128,8 @@ const launchTime = (t: number | null): number | null => (typeof t === 'number' &
 
 /**
  * Replays the coin's life on the scrubber's ruler, from its launch, or stops it while it is on the ruler. Shown only on
- * the sky page, where the scrubber is. Before the launch record is in, the life waits at its launch, paused: the
- * scrubber plays it once the record is there.
+ * the sky page, where the scrubber is. Before the launch record is in, the life waits at its launch (the sky would
+ * not show it playing): the scrubber plays it once the record is there.
  */
 function LifeButton({ companyId, mint, launchedAt }: { companyId: string; mint: string; launchedAt: number }) {
   const store = useStore();
@@ -140,8 +140,7 @@ function LifeButton({ companyId, mint, launchedAt }: { companyId: string; mint: 
   const on = life !== null && life.companyId === companyId && life.mint === mint;
   const start = (): void => {
     store.needReplay();
-    dispatch({ type: 'life', companyId, mint, launchedAt });
-    if (tablesAsOf === null) dispatch({ type: 'pause' });
+    dispatch({ type: 'life', companyId, mint, launchedAt, wait: tablesAsOf === null });
     set({ company: companyId, coin: mint });
   };
   return (

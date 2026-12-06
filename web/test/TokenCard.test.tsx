@@ -5,6 +5,7 @@ import { App, type SkyComponent } from '../src/App.js';
 import { ArrivalsFeed } from '../src/cards/ArrivalsFeed.js';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
 import { SidePanel } from '../src/cards/SidePanel.js';
+import { TokenCard } from '../src/cards/TokenCard.js';
 import { TablesPage } from '../src/table/TablesPage.js';
 import { when } from '../src/format.js';
 import type { Data, LoadedPlanet } from '../src/data/store.js';
@@ -440,7 +441,10 @@ describe("replaying a coin's life from its card", () => {
       removeEventListener: () => {},
     }));
   }
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   /**
    * The whole page with a coin's card open: the sky page (its sky a plain stand-in) unless narrow or without WebGL.
@@ -484,6 +488,25 @@ describe("replaying a coin's life from its card", () => {
     expect(card().querySelectorAll('[style]')).toHaveLength(0);
   });
 
+  it('pressing it selects the coin: from a view that does not hold it, the URL gains its company and coin in one entry', async () => {
+    at('?company=apple');
+    const full = row({ mint: MINT, firstPoolCreatedAt: LAUNCHED });
+    const data = dataFrom({ companies: [company()], chunks: [chunk([full])] });
+    const store = fakeStore(data);
+    vi.spyOn(store, 'needReplay').mockImplementation(() => {});
+    const replay = stillReplay();
+    renderWith(store, <TokenCard company={data.companies![0]!} mint={MINT} lifeReplay />, T0, replay);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const pushes = vi.spyOn(window.history, 'pushState');
+    fireEvent.click(lifeButton(REPLAY_LIFE)!);
+    expect(pushes).toHaveBeenCalledTimes(1);
+    expect(search().get('company')).toBe('nvidia');
+    expect(search().get('coin')).toBe(MINT);
+    expect(replay.get()).toMatchObject({ life: { companyId: 'nvidia', mint: MINT } });
+  });
+
   it("while another coin's life is on the ruler the card offers this coin's life, and pressing it replays this one", async () => {
     const other = addr('othr');
     const { replay } = await page();
@@ -494,11 +517,11 @@ describe("replaying a coin's life from its card", () => {
     expect(lifeButton(STOP)).not.toBeNull();
   });
 
-  it('pressed before the launch record is in, the life waits at its launch, paused, until played from the scrubber', async () => {
+  it('pressed before the launch record is in, the life waits at its launch for it (the scrubber plays it when it arrives)', async () => {
     const { needReplay, replay } = await page({ tablesState: 'loading' });
     fireEvent.click(lifeButton(REPLAY_LIFE)!);
     expect(needReplay).toHaveBeenCalledTimes(1);
-    expect(replay.get()).toMatchObject({ life: { companyId: 'nvidia', mint: MINT }, t: LAUNCHED, playing: false });
+    expect(replay.get()).toMatchObject({ life: { companyId: 'nvidia', mint: MINT }, t: LAUNCHED, playing: false, waiting: true });
     expect(lifeButton(STOP)).not.toBeNull();
   });
 

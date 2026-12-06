@@ -109,6 +109,23 @@ describe('reduceClock', () => {
     expect(reduceClock(c0, { type: 'live' })).toMatchObject({ t: null, life: null, from: NOW - 30 * DAY, to: NOW });
   });
 
+  it('a life that waits for the launch record holds at its launch until played; a pause, seek, step or stop ends the wait', () => {
+    const launchedAt = NOW - 3 * DAY;
+    const w = reduceClock(liveClock(NOW), { type: 'life', companyId: 'nvidia', mint: 'm1', launchedAt, wait: true });
+    expect(w).toMatchObject({ t: launchedAt, from: launchedAt, playing: false, waiting: true, life: { companyId: 'nvidia', mint: 'm1' } });
+    // Ticks and the data's time leave it waiting; play starts it and ends the wait.
+    expect(ticks(w, 30, 1 / 60)).toEqual(w);
+    expect(reduceClock(w, { type: 'now', at: NOW + 60 })).toEqual(w);
+    expect(reduceClock(w, { type: 'play' })).toMatchObject({ t: launchedAt, playing: true, waiting: false });
+    // The visitor's own moves end the wait, and are kept.
+    expect(reduceClock(w, { type: 'pause' })).toMatchObject({ t: launchedAt, playing: false, waiting: false });
+    expect(reduceClock(w, { type: 'seek', t: launchedAt + DAY })).toMatchObject({ t: launchedAt + DAY, playing: false, waiting: false });
+    expect(reduceClock(w, { type: 'step', bySec: REPLAY.keyStepSec })).toMatchObject({ playing: false, waiting: false });
+    expect(reduceClock(w, { type: 'live' })).toMatchObject({ t: null, life: null, waiting: false });
+    // A life that need not wait does not.
+    expect(reduceClock(liveClock(NOW), { type: 'life', companyId: 'nvidia', mint: 'm1', launchedAt })).toMatchObject({ playing: true, waiting: false });
+  });
+
   it('a life shorter than an hour gets an hour of ruler; NaN seeks are ignored; stepping forward when live does nothing', () => {
     const c = reduceClock(liveClock(NOW), { type: 'life', companyId: 'nvidia', mint: 'm1', launchedAt: NOW - 60 });
     expect(c).toMatchObject({ t: NOW - REPLAY.lifeMinSec, from: NOW - REPLAY.lifeMinSec, to: NOW });
