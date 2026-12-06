@@ -1,17 +1,21 @@
+import { keys } from '@solarsystem/shared';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, type SkyComponent } from '../src/App.js';
 import { CONSTELLATIONS } from '../src/constellations/defs.js';
+import { hashOf, type Fetcher } from '../src/data/fetch.js';
+import { createStore, type Store } from '../src/data/store.js';
 import { SCENE } from '../src/scene/legend.js';
 import { pick } from '../src/scene/pick.js';
 import { project } from '../src/scene/sky/project.js';
 import { SkyView } from '../src/scene/SkyView.js';
 import type { Camera, RendererFactory, Selection, SkyModel, Viewport } from '../src/scene/types.js';
 import { NARROW } from '../src/state/media.js';
+import { NO_WEBGL_NOTICE } from '../src/state/scene.js';
 import { createReplayStore } from '../src/replay/store.js';
 import { at, dataFrom, fakeStore, renderWith } from './cards-helpers.js';
 import { fakeFrames } from './replay/frames.js';
-import { addr, arrival, company, moons, row, T0 } from './data-fixtures.js';
+import { addr, arrival, arrivals, chunk, company, meta, moons, row, system, T0 } from './data-fixtures.js';
 import { pageText, rolesAndNames } from './roles.js';
 
 /** A window whose media queries answer as a screen `narrow` or not would. */
@@ -721,4 +725,201 @@ describe('search on both pages (Review Focus 5)', () => {
     fireEvent.keyDown(document.body, { key: '/' });
     expect(document.activeElement).not.toBe(searchBoxes()[0]);
   });
+});
+
+describe('site-v5 on an older server (Review Focus 7)', () => {
+  // The store's meta fixtures for the two older servers: recorder-v6 names no replay file (its meta has no `replay`
+  // field at all), and recorder-v5 also lacks the two rules that came with recorder-v6. The files are read by the real
+  // store, as the browser reads them, so what the page gets is what that server would give it.
+  const BASE = '/data/v1/';
+  // Both shipped constellations, each with one member star in the data.
+  const SOLANA = CONSTELLATIONS.find((d) => d.id === 'solana')!;
+  const COINGECKO = CONSTELLATIONS.find((d) => d.id === 'coingecko')!;
+  const { planet: _p, ...MEMBER } = company({ id: SOLANA.stars[0]!, symbol: 'ivv', name: 'Member', kind: 'star' });
+  const { planet: _g, ...GECKO_MEMBER } = company({ id: COINGECKO.stars[0]!, symbol: 'soxs', name: 'Gecko member', kind: 'star' });
+  const COIN = row({ mint: addr('memo'), name: 'Memorable', symbol: 'MEMO' });
+
+  /** The panel's heading and its member star's ticker, for a constellation selected by any means. */
+  function expectConstellationPanel(name: string, ticker: string): void {
+    const panel = screen.getByRole('complementary', { name: 'Selection' });
+    expect(within(panel).getByRole('heading', { level: 2, name })).toBeTruthy();
+    expect(within(panel).getByText(ticker)).toBeTruthy();
+  }
+
+  /** Follows a link to a constellation as the browser's Back and Forward would. */
+  function openLink(search: string): void {
+    at(search);
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+  }
+
+  async function olderServer(release: 'recorder-v5' | 'recorder-v6') {
+    const files = new Map<string, Uint8Array>();
+    const put = async (key: string, value: unknown): Promise<string> => {
+      const bytes = new TextEncoder().encode(JSON.stringify(value));
+      files.set(key, bytes);
+      return hashOf(bytes);
+    };
+    const version = T0 - 1200;
+    const named = {
+      system: await put(keys.system, system([company(), MEMBER, GECKO_MEMBER])),
+      arrivals: await put(keys.arrivals, arrivals([arrival()])),
+      moons: await put(keys.moons, moons([])),
+      planets: {},
+    };
+    await put(keys.table(version, 0), chunk([COIN]));
+    const raw = JSON.parse(JSON.stringify(meta({}, { ...named, tables: { version, chunks: 1 } })));
+    delete raw.files.replay;
+    if (release === 'recorder-v5') {
+      delete raw.rules.moonVolumeUsd;
+      delete raw.rules.moonSilentDays;
+    }
+    await put(keys.meta, raw);
+    const fetcher: Fetcher = async (url) => {
+      const bytes = files.get(url.slice(BASE.length));
+      return bytes === undefined ? { ok: false, status: 404, bytes: new Uint8Array() } : { ok: true, status: 200, bytes };
+    };
+    const warn = vi.fn();
+    const store = createStore({ fetcher, base: BASE, now: () => (T0 + 5) * 1000, sample: false, setTimer: (() => 0) as unknown as typeof setTimeout, isHidden: () => false, warn });
+    store.start();
+    await act(async () => {
+      await vi.waitFor(() => expect(store.get().meta).not.toBeNull());
+    });
+    expect(store.get().meta!.files.replay).toBeNull();
+    expect(store.get().rulesInForce.size).toBe(release === 'recorder-v5' ? 12 : 14);
+    return { store, warn };
+  }
+
+  const searchBox = (): HTMLElement => screen.getByRole('combobox', { name: 'Search' });
+
+  /** Types into the search box after focusing it (which asks for the tables), and returns the results offered. */
+  async function searchFor(store: Store, text: string): Promise<string[]> {
+    const box = searchBox();
+    fireEvent.focus(box);
+    await act(async () => {
+      await vi.waitFor(() => expect(store.get().tablesState).toBe('ready'));
+    });
+    fireEvent.change(box, { target: { value: text } });
+    return screen.queryAllByRole('option').map((o) => o.textContent ?? '');
+  }
+
+  for (const release of ['recorder-v5', 'recorder-v6'] as const) {
+    it(`on ${release}, the sky page: search, both constellations, the source lines, and a replay of launches only`, async () => {
+      const errors = vi.spyOn(console, 'error');
+      const { store, warn } = await olderServer(release);
+      screenIs({ narrow: false });
+      const { factory } = fakeRenderer();
+      renderWith(store, <App webgl={() => true} loadSky={() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />)} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(skyHost()).not.toBeNull();
+
+      // Search: a company at once, a memecoin once the tables are in.
+      expect(await searchFor(store, 'nvda')).toEqual(expect.arrayContaining([expect.stringContaining('NVIDIA')]));
+      fireEvent.change(searchBox(), { target: { value: 'memorable' } });
+      expect(screen.queryAllByRole('option').map((o) => o.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Memorable')]));
+      fireEvent.change(searchBox(), { target: { value: '' } });
+
+      // Each constellation: its compass button selects it and its panel lists its stars.
+      fireEvent.click(screen.getByRole('button', { name: 'Constellation Solana' }));
+      expect(window.location.search).toBe('?constellation=solana');
+      expectConstellationPanel('Solana', 'IVV');
+      fireEvent.click(screen.getByRole('button', { name: 'Constellation CoinGecko' }));
+      expect(window.location.search).toBe('?constellation=coingecko');
+      expectConstellationPanel('CoinGecko', 'SOXS');
+
+      // A source line above the table in the drawer.
+      fireEvent.click(screen.getByRole('button', { name: 'Tables' }));
+      expect(drawer().querySelector('.table-source')?.textContent).toMatch(/As of .+ UTC/);
+      fireEvent.click(screen.getByRole('button', { name: 'Sky' }));
+
+      // Replay: the server names no state file, so the whole ruler is launches only, and play works over it.
+      fireEvent.pointerEnter(document.querySelector('.scrubber')!);
+      await act(async () => {
+        await vi.waitFor(() => expect(store.get().replay.status).toBe('none'));
+      });
+      const play = document.querySelector<HTMLButtonElement>('.scrub-play')!;
+      expect(play.disabled).toBe(false);
+      fireEvent.click(play);
+      expect(document.querySelector('.scrub-line')?.textContent).toContain("Over this ruler only launches were recorded: bodies appear at today's state.");
+
+      expect(warn).not.toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
+      store.stop();
+    });
+
+    it(`on ${release}, the tables-only page (no WebGL): search, the source lines, and each constellation from its link`, async () => {
+      const errors = vi.spyOn(console, 'error');
+      const { store, warn } = await olderServer(release);
+      screenIs({ narrow: true });
+      at('?constellation=solana');
+      const loadSky = vi.fn(() => Promise.resolve<SkyComponent>(() => <div className="sky" />));
+      renderWith(store, <App webgl={() => false} loadSky={loadSky} />);
+      // No WebGL: the page says why it has no sky, and asks for no sky script.
+      expect(notice()).toBe(NO_WEBGL_NOTICE);
+      expect(loadSky).not.toHaveBeenCalled();
+      expect(document.querySelector('.sky-strip')).toBeNull();
+      expect(screen.getAllByRole('combobox', { name: 'Search' })).toHaveLength(1);
+      expect(document.querySelector('.table-source')?.textContent).toMatch(/As of .+ UTC/);
+      expectConstellationPanel('Solana', 'IVV');
+      openLink('?constellation=coingecko');
+      expectConstellationPanel('CoinGecko', 'SOXS');
+      expect(await searchFor(store, 'memorable')).toEqual(expect.arrayContaining([expect.stringContaining('Memorable')]));
+      // No scrubber on this page, and nothing for replay is asked for.
+      expect(document.querySelector('.scrubber')).toBeNull();
+      expect(store.get().replay.status).toBe('idle');
+      expect(warn).not.toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
+      store.stop();
+    });
+
+    it(`on ${release}, under 900 px with WebGL: the strip mounts above the tables, and search, the source lines and each constellation work`, async () => {
+      const errors = vi.spyOn(console, 'error');
+      const { store, warn } = await olderServer(release);
+      screenIs({ narrow: true });
+      const { calls, factory } = fakeRenderer();
+      const loadSky = vi.fn(() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />));
+      renderWith(store, <App webgl={() => true} loadSky={loadSky} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      // The strip: one sky, drawing, between the masthead and the tables, with no notice, compass or scrubber.
+      const strip = document.querySelector<HTMLElement>('.sky-strip');
+      expect(strip).not.toBeNull();
+      expect(strip!.querySelector('.sky')).toBe(skyHost());
+      expect(document.querySelectorAll('.sky')).toHaveLength(1);
+      expect(strip!.previousElementSibling?.classList.contains('masthead')).toBe(true);
+      expect(strip!.nextElementSibling?.classList.contains('workspace')).toBe(true);
+      expect(loadSky).toHaveBeenCalledTimes(1);
+      expect(calls.made).toBe(1);
+      expect(notice()).toBeNull();
+      expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
+      expect(document.querySelector('.compass')).toBeNull();
+      expect(document.querySelector('.scrubber')).toBeNull();
+      expect(screen.getByText('Data by CoinGecko API')).toBeTruthy();
+
+      // Search and the source lines, as on the tables page.
+      expect(screen.getAllByRole('combobox', { name: 'Search' })).toHaveLength(1);
+      expect(document.querySelector('.table-source')?.textContent).toMatch(/As of .+ UTC/);
+      expect(await searchFor(store, 'memorable')).toEqual(expect.arrayContaining([expect.stringContaining('Memorable')]));
+      fireEvent.change(searchBox(), { target: { value: '' } });
+
+      // Each constellation from its link: its panel opens and the strip is given the selection.
+      for (const [id, name, ticker] of [['solana', 'Solana', 'IVV'], ['coingecko', 'CoinGecko', 'SOXS']] as const) {
+        openLink(`?constellation=${id}`);
+        expectConstellationPanel(name, ticker);
+        expect(calls.selections.at(-1)?.constellation).toBe(id);
+      }
+
+      // Nothing for replay is asked for.
+      expect(store.get().replay.status).toBe('idle');
+      expect(warn).not.toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
+      store.stop();
+    });
+  }
 });
