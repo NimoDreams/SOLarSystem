@@ -123,6 +123,12 @@ export const REPLAY_LEGEND = {
   moneyShare: Math.sqrt(levelUsd(2)! / levelUsd(1)!) - 1,
 } as const;
 
+/** A recording step in words: "by the hour" for one hour (one of any unit), "every 2 hours" otherwise. */
+const byThe = (sec: number): string => {
+  const s = span(sec);
+  return s.startsWith('1 ') ? `by the ${s.slice(2)}` : `every ${s}`;
+};
+
 /** The shape of REPLAY_LEGEND with its values widened, so the replay text can be built from other values to test it. */
 export type ReplayValues = { readonly [K in keyof typeof REPLAY_LEGEND]: number };
 
@@ -273,7 +279,7 @@ export const LEGEND: ReadonlyArray<{
       `The scrubber in the compass box replays the last ${p.rulerDays} days: one bar per day counts its launches, and the playhead can be dragged, or moved with the arrow keys by ${span(p.keyStepSec)} (with Shift, ${span(p.keyBigStepSec)}). ` +
       `Play runs the whole ruler in ${p.playSec} seconds, or at the slow speed ${span(p.slowRate)} of data a second, to watch a burst of launches. ` +
       "While a replay is on screen the belts, the launches and the moons are as they were; planets keep today's places, sizes and rings, and the panels, cards, tables and feed show today's figures (the feed dims). " +
-      `States were recorded once every ${span(p.stepSec)}, so a change shows from the start of its hour, and liquidity and volume to within about ${pct(p.moneyShare)}; the replay data is rebuilt every ${span(p.rebuildSec)}. ` +
+      `States were recorded ${byThe(p.stepSec)}, so a change shows from the start of its step, and liquidity and volume to within about ${pct(p.moneyShare)}; the replay data is rebuilt every ${span(p.rebuildSec)}. ` +
       "Before the recorder's start only launches were recorded: each memecoin appears at its pool creation time, drawn as it is today, and the ruler hatches that stretch as launches only. " +
       'Dates on the scrubber are in UTC. A link always opens the live sky.',
   },

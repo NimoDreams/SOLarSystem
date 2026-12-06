@@ -53,6 +53,7 @@ const LOADING = `Loading the launch record${ELLIPSIS}`;
 const UNAVAILABLE = 'Replay is unavailable: the launch record could not be loaded.';
 const FAST = `${REPLAY.rulerDays} days in ${REPLAY.playSec} s`;
 const SLOW = `${span(REPLAY.slowRate)} a second`;
+const LIFE_FAST = `This life in ${REPLAY.playSec} s`;
 
 export function Scrubber(): JSX.Element {
   const data = useData();
@@ -71,6 +72,11 @@ export function Scrubber(): JSX.Element {
   useEffect(() => {
     if (generatedAt !== null) dispatch({ type: 'now', at: generatedAt });
   }, [generatedAt, dispatch]);
+
+  // When the scrubber leaves the page (the window narrows, the sky fails or loses its context), a replay on screen
+  // ends: nothing else could bring the page back to live, and the feed would stay dimmed. Live already at a mount, so
+  // StrictMode's mount, unmount and mount again changes nothing.
+  useEffect(() => () => dispatch({ type: 'live' }), [dispatch]);
 
   useLayoutEffect(() => {
     const el = svg.current;
@@ -228,7 +234,7 @@ export function Scrubber(): JSX.Element {
           aria-pressed={clock.speed === 'slow'}
           onClick={() => dispatch({ type: 'speed', speed: clock.speed === 'slow' ? 'fast' : 'slow' })}
         >
-          {clock.speed === 'slow' ? SLOW : FAST}
+          {clock.speed === 'slow' ? SLOW : life !== null ? LIFE_FAST : FAST}
         </button>
       </div>
       <div className="scrub-centre">

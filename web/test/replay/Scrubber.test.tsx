@@ -221,6 +221,43 @@ describe('the replay scrubber', () => {
     expect(replay.get().playing).toBe(false);
   });
 
+  it('new data arriving mid-drag neither throws, nor moves the ruler under the pointer, nor ends the drag (Review Focus 1)', () => {
+    mount({ ...READY(), replay: { status: 'loading', state: null } });
+    const svg = ruler();
+    svg.setPointerCapture = vi.fn();
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 100, top: 0, width: 1000, height: 24, right: 1100, bottom: 24, x: 100, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerDown(svg, { clientX: 350, pointerId: 1 });
+    expect(replay.get().t).toBeCloseTo(FROM + 0.25 * (T0 - FROM), 0);
+    // The state file, newer tables and a newer meta all arrive while the pointer is down.
+    store.update({ ...READY(), meta: meta({ generatedAt: T0 + 600 }), tablesAsOf: T0 - 600 });
+    expect(replay.get()).toMatchObject({ from: FROM, to: T0 });
+    expect(slider().getAttribute('aria-valuemax')).toBe(String(T0));
+    expect(document.querySelector('.scrub-band')).not.toBeNull();
+    // The drag goes on where the pointer is.
+    fireEvent.pointerMove(svg, { clientX: 600, pointerId: 1 });
+    expect(replay.get().t).toBeCloseTo(FROM + 0.5 * (T0 - FROM), 0);
+    fireEvent.pointerUp(svg, { clientX: 700, pointerId: 1 });
+    expect(replay.get().t).toBeCloseTo(FROM + 0.6 * (T0 - FROM), 0);
+    // Back to live, the ruler moves on to the newest data.
+    act(() => replay.dispatch({ type: 'live' }));
+    store.update({ meta: meta({ generatedAt: T0 + 660 }) });
+    expect(replay.get().to).toBe(T0 + 660);
+  });
+
+  it('goes live when it leaves the page, and a mount, unmount and mount again still plays', () => {
+    const { unmount } = mount();
+    fireEvent.click(play());
+    expect(replay.get().playing).toBe(true);
+    unmount();
+    expect(replay.get().t).toBeNull();
+    expect(replay.get().playing).toBe(false);
+    mount();
+    fireEvent.click(play());
+    act(() => frames(10));
+    expect(replay.get().playing).toBe(true);
+    expect(replay.get().t!).toBeGreaterThan(FROM);
+  });
+
   it('a hostile coin name in a life line is plain text, cut by sceneLabel', () => {
     const name = '<img src=x onerror=alert(1)>\u202E' + 'A'.repeat(300);
     const mint = addr('evq');
@@ -239,7 +276,14 @@ describe('the replay scrubber', () => {
     expect(document.querySelector('.scrub-ticks')).toBeNull();
     expect(document.querySelector('.scrub-end-from')!.textContent).toBe('2 Dec 2026 UTC');
     expect(document.querySelector('.scrub-end-to')!.textContent).toBe('now');
+    // The fast speed plays this life's ruler, not 30 days, in REPLAY.playSec; the slow label is the same.
+    const speed = document.querySelector<HTMLButtonElement>('.scrub-speed')!;
+    expect(speed.textContent).toBe(`This life in ${REPLAY.playSec} s`);
+    fireEvent.click(speed);
+    expect(speed.textContent).toBe('1 hour a second');
+    fireEvent.click(speed);
     fireEvent.click(screen.getByRole('button', { name: `Back to ${REPLAY.rulerDays} days` }));
+    expect(speed.textContent).toBe(`${REPLAY.rulerDays} days in ${REPLAY.playSec} s`);
     expect(replay.get()).toMatchObject({ t: null, life: null, from: FROM, to: T0 });
   });
 

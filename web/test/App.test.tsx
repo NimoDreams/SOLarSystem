@@ -4,8 +4,10 @@ import { App, type SkyComponent } from '../src/App.js';
 import { SkyView } from '../src/scene/SkyView.js';
 import type { RendererFactory, Selection } from '../src/scene/types.js';
 import { NARROW } from '../src/state/media.js';
+import { createReplayStore } from '../src/replay/store.js';
 import { at, dataFrom, fakeStore, renderWith } from './cards-helpers.js';
-import { addr, arrival, company, moons, row } from './data-fixtures.js';
+import { fakeFrames } from './replay/frames.js';
+import { addr, arrival, company, moons, row, T0 } from './data-fixtures.js';
 import { pageText, rolesAndNames } from './roles.js';
 
 /** A window whose media queries answer as a screen `narrow` or not would. */
@@ -292,5 +294,41 @@ describe('replay and the page mode', () => {
     expect(needReplay).not.toHaveBeenCalled();
     fireEvent.pointerEnter(scrubber!);
     expect(needReplay).toHaveBeenCalledTimes(1);
+  });
+
+  it('a replay ends when the scrubber leaves the page: narrowed mid-play, the clock is live, no frame is asked for and the feed is not dimmed', async () => {
+    // A window whose width the test changes, telling the page as a resize would.
+    let narrow = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      get matches() {
+        return q === NARROW ? narrow : false;
+      },
+      media: q,
+      addEventListener: (_: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => void listeners.delete(fn),
+    }));
+    const f = fakeFrames();
+    const replay = createReplayStore({ nowSec: () => T0, raf: f.raf, caf: f.caf, reducedMotion: () => false });
+    const { factory } = fakeRenderer();
+    renderWith(fakeStore(DATA), <App webgl={() => true} loadSky={() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />)} />, T0, replay);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(document.querySelector('.scrubber')).not.toBeNull();
+    act(() => replay.dispatch({ type: 'play' }));
+    act(() => f.frames(5));
+    expect(replay.get().playing).toBe(true);
+    expect(document.querySelector('.feed')!.classList.contains('feed-replaying')).toBe(true);
+    narrow = true;
+    act(() => {
+      for (const fn of [...listeners]) fn();
+    });
+    expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
+    expect(document.querySelector('.scrubber')).toBeNull();
+    expect(replay.get().t).toBeNull();
+    expect(replay.get().playing).toBe(false);
+    expect(f.pending()).toBe(0);
+    expect(document.querySelector('.feed')!.classList.contains('feed-replaying')).toBe(false);
   });
 });

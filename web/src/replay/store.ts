@@ -2,7 +2,7 @@
 // and the hooks that read it. Made in main.tsx beside the data store and given by context. Only the scrubber reads
 // the whole clock; the sky reads the time it draws, at most REPLAY.stepHz times a second while playing, and the
 // feed only whether a replay is on screen. It imports nothing of the sky, so it can live in the page's entry script.
-import { createContext, createElement, useContext, useSyncExternalStore, type JSX, type ReactNode } from 'react';
+import { createContext, createElement, useContext, useEffect, useSyncExternalStore, type JSX, type ReactNode } from 'react';
 import { liveClock, reduceClock, type ClockAction, type ReplayClock } from './clock.js';
 import { REPLAY } from './config.js';
 
@@ -18,7 +18,10 @@ export interface ReplayStore {
   /** The time the sky draws: one object until `t` changes. */
   sky(): ReplaySkyTime;
   dispatch(a: ClockAction): void;
-  /** Stops the animation frame loop that sends `tick` (it runs only while playing) for good. */
+  /**
+   * Ends any replay (back to live) and stops the animation frame loop that sends `tick` (it runs only while playing).
+   * Not final: a later play starts the loop again, so a provider unmounted and mounted again (React StrictMode) works.
+   */
   dispose(): void;
 }
 
@@ -40,7 +43,6 @@ export function createReplayStore(o: {
   let skyStepAt: number | null = null;
   let frame: number | null = null;
   let lastFrameAt: number | null = null;
-  let disposed = false;
   const listeners = new Set<() => void>();
 
   function notify(): void {
@@ -56,14 +58,14 @@ export function createReplayStore(o: {
 
   function onFrame(ms: number): void {
     frame = null;
-    if (disposed || !clock.playing) return;
+    if (!clock.playing) return;
     const dtSec = lastFrameAt === null || !Number.isFinite(ms) ? 0 : (ms - lastFrameAt) / 1000;
     lastFrameAt = ms;
     apply({ type: 'tick', dtSec, reducedMotion: reducedMotion() }, ms);
   }
 
   function syncLoop(): void {
-    if (clock.playing && !disposed) {
+    if (clock.playing) {
       if (frame === null) frame = raf(onFrame);
     } else {
       stopLoop();
@@ -86,7 +88,8 @@ export function createReplayStore(o: {
       case 'pause':
         return { t: clock.t, cause: 'play' };
       case 'step':
-        return { t: clock.t, cause: a.bySec === REPLAY.keyStepSec ? 'keyStep' : 'other' };
+        // A step that reaches the ruler's end goes live: that is not a played hour.
+        return { t: clock.t, cause: a.bySec === REPLAY.keyStepSec && clock.t !== null ? 'keyStep' : 'other' };
       default:
         return clock.t === prevT ? sky : { t: clock.t, cause: 'other' };
     }
@@ -120,7 +123,7 @@ export function createReplayStore(o: {
       apply(a, null);
     },
     dispose() {
-      disposed = true;
+      apply({ type: 'live' }, null);
       stopLoop();
     },
   };
@@ -128,7 +131,9 @@ export function createReplayStore(o: {
 
 const ReplayContext = createContext<ReplayStore | null>(null);
 
+/** Gives the replay store to the page; when the provider leaves, the store is disposed (any replay ends). */
 export function ReplayProvider({ store, children }: { store: ReplayStore; children?: ReactNode }): JSX.Element {
+  useEffect(() => () => store.dispose(), [store]);
   return createElement(ReplayContext.Provider, { value: store }, children);
 }
 

@@ -46,11 +46,40 @@ describe('the replay store', () => {
     expect(pending()).toBe(0);
     store.dispatch({ type: 'play' });
     expect(pending()).toBe(1);
+    // Disposed: the replay ends and the loop stops.
     store.dispose();
     expect(pending()).toBe(0);
-    store.dispatch({ type: 'pause' });
+    expect(store.get().t).toBeNull();
+    expect(store.get().playing).toBe(false);
+    // Not final: a provider mounted again (StrictMode) can still play.
     store.dispatch({ type: 'play' });
+    expect(pending()).toBe(1);
+    store.dispose();
     expect(pending()).toBe(0);
+  });
+
+  it('the provider disposes the store when it leaves, and a mount, unmount and mount again still plays', () => {
+    const { store, pending } = setup();
+    const first = renderHook(() => useReplaying(), { wrapper: wrapper(store) });
+    act(() => store.dispatch({ type: 'play' }));
+    expect(pending()).toBe(1);
+    first.unmount();
+    expect(store.get().t).toBeNull();
+    expect(pending()).toBe(0);
+    const second = renderHook(() => useReplaying(), { wrapper: wrapper(store) });
+    act(() => store.dispatch({ type: 'play' }));
+    expect(second.result.current).toBe(true);
+    expect(pending()).toBe(1);
+  });
+
+  it('a forward key step that reaches live is passed on as other, not keyStep', () => {
+    const { store } = setup();
+    const { result } = renderHook(() => useReplaySkyTime(), { wrapper: wrapper(store) });
+    act(() => store.dispatch({ type: 'step', bySec: -REPLAY.keyStepSec }));
+    expect(result.current).toEqual({ t: NOW - REPLAY.keyStepSec, cause: 'other' });
+    act(() => store.dispatch({ type: 'step', bySec: REPLAY.keyStepSec }));
+    expect(store.get().t).toBeNull();
+    expect(result.current).toEqual({ t: null, cause: 'other' });
   });
 
   it('ticks with the reduced motion setting: whole days a second', () => {

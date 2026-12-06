@@ -6,7 +6,11 @@ import { LEGEND, REPLAY_LEGEND, SCENE, type ReplayValues, type SceneValues } fro
 const doubledScene = Object.fromEntries(
   Object.entries(SCENE).map(([k, v]) => [k, Array.isArray(v) ? v.map((x: number) => 2 * x) : 2 * (v as number)]),
 ) as unknown as SceneValues;
-const doubledReplay = Object.fromEntries(Object.entries(REPLAY_LEGEND).map(([k, v]) => [k, 2 * v])) as unknown as ReplayValues;
+// The recording step is worded "by the hour" (no digit) at one hour: it is doubled in a test of its own.
+const doubledReplay = {
+  ...(Object.fromEntries(Object.entries(REPLAY_LEGEND).map(([k, v]) => [k, 2 * v])) as unknown as ReplayValues),
+  stepSec: REPLAY_LEGEND.stepSec,
+};
 const doubledRules = buildRules(Object.fromEntries(Object.entries(RULE_VALUES).map(([k, v]) => [k, 2 * v])) as Record<RuleId, number>);
 
 /** The runs of digits in a text, with their separators. The rolling window is a name from shared, not a number. */
@@ -51,6 +55,11 @@ describe('LEGEND', () => {
       expect(t, s).toContain(s);
     }
     expect(REPLAY_LEGEND.moneyShare).toBeCloseTo(0.19, 2);
+    // States to the hour, from REPLAY_STEP_SEC: another step changes the words.
+    const replay = LEGEND.find((e) => e.id === 'replay')!;
+    expect(t).toContain('States were recorded by the hour');
+    expect(replay.text(SCENE, undefined, { ...REPLAY_LEGEND, stepSec: 7200 })).toContain('States were recorded every 2 hours');
+    expect(replay.text(SCENE, undefined, { ...REPLAY_LEGEND, stepSec: 1800 })).toContain('States were recorded every 30 minutes');
   });
 
   it('the check finds a typed number', () => {
