@@ -389,22 +389,42 @@
 }
 
 /* The page with the strip grows with its content and the document scrolls as a whole: at least one screen tall,
-   the workspace one screen (less the frame's padding) so the tables and an open panel scroll inside it, and the
-   footer after them, never over them. The page without a strip keeps its one-screen frame (base.css). */
+   the workspace one screen less the frame's top padding (32 px) and the footer (its 14 px gap and 52 px band) so the
+   tables and an open panel scroll inside it, and the footer after them. The page without a strip keeps its
+   one-screen frame (base.css). */
 .frame.frame-strip {
   height: auto;
   min-height: 100vh;
   min-height: 100dvh;
+  /* The footer's band is the page's foot. */
+  padding-bottom: 0;
 }
 
 .frame-strip .workspace {
   flex: none;
-  height: calc(100vh - 64px);
-  height: calc(100dvh - 64px);
+  height: calc(100vh - 98px);
+  height: calc(100dvh - 98px);
 }
 
+/* "How it works" and "Data by CoinGecko API" stay in view on every view (design 6a; the plan's constraint): here
+   the footer sticks to the foot of the window while the page scrolls, on a band of paper so nothing scrolling under
+   it shows through, its words inside the inner rule. Over the narrow panel (20, base.css), under the double rule
+   and the search results (search.css); scrolled to the end it sits after the workspace and covers nothing. */
 .frame-strip .colophon {
+  position: sticky;
+  bottom: 0;
+  z-index: 21;
+  align-items: center;
+  height: 52px;
   margin-top: 14px;
+  padding: 4px 0 24px;
+  background-color: var(--paper);
+}
+
+/* The double rule stays drawn over the footer's band. */
+.frame-strip::before,
+.frame-strip::after {
+  z-index: 22;
 }
 
 @media (prefers-reduced-motion: reduce) {

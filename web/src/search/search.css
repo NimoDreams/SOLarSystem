@@ -29,13 +29,14 @@
   outline-offset: -4px;
 }
 
-/* Under the box, over the panel and the sky; out of the flow, so the box alone sets the height of what holds it. */
+/* Under the box, over the panel and the sky; out of the flow, so the box alone sets the height of what holds it. Over
+   the narrow panel's overlay (20, base.css) and the strip page's footer and rule (shell.css), under a popover (30). */
 .search-drop {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  z-index: 10;
+  z-index: 25;
   pointer-events: none;
 }
 
@@ -94,6 +95,16 @@
   color: var(--ink-70);
 }
 
+/* Empty, the status line is hidden as .visually-hidden is, not removed: a live region must be there before its
+   first words are, or some screen readers never say them. */
 .search-status:empty {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+  white-space: nowrap;
 }

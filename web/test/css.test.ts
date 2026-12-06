@@ -148,16 +148,60 @@ describe('stylesheets', () => {
     expect(sheet).not.toMatch(/transition|animation/);
   });
 
-  it('the strip page grows with its content: at least one screen tall, the workspace one screen, the footer after them', () => {
+  it('the strip page grows with its content: at least one screen tall, the workspace one screen less the footer, the footer after them', () => {
     const shell = css('shell/shell.css');
     const frame = rules(shell, '.frame.frame-strip').join('');
     expect(declares(frame, 'height', 'auto')).toBe(true);
     expect(declares(frame, 'min-height', '100dvh')).toBe(true);
     const workspace = rules(shell, '.frame-strip .workspace').join('');
     expect(declares(workspace, 'flex', 'none')).toBe(true);
-    expect(declares(workspace, 'height', 'calc(100dvh - 64px)')).toBe(true);
+    // The frame's top padding (32), the footer's gap (14) and its band (52): scrolled to the end, all of the workspace
+    // and the footer are in view.
+    expect(declares(workspace, 'height', 'calc(100dvh - 98px)')).toBe(true);
     // The base frame, of the page without a strip, stays one screen tall.
     expect(rules(css('theme/base.css'), '.frame').some((b) => declares(b, 'height', '100dvh'))).toBe(true);
+  });
+
+  it('on the strip page the attribution and "How it works" stay in view: a footer stuck to the foot of the window, filled, over the panel and under the search results', () => {
+    const shell = css('shell/shell.css');
+    const footer = rules(shell, '.frame-strip .colophon').join('');
+    expect(declares(footer, 'position', 'sticky')).toBe(true);
+    expect(declares(footer, 'bottom', '0')).toBe(true);
+    // Filled, so a table scrolling under it is never drawn through its text.
+    expect(declares(footer, 'background-color', 'var(--paper)')).toBe(true);
+    expect(declares(footer, 'height', '52px')).toBe(true);
+    expect(declares(footer, 'margin-top', '14px')).toBe(true);
+    // The band reaches the page's foot: the frame gives up its bottom padding to it.
+    expect(rules(shell, '.frame.frame-strip').some((b) => declares(b, 'padding-bottom', '0'))).toBe(true);
+    const z = (text: string, selector: string): number => Number(/z-index\s*:\s*(\d+)/.exec(rules(text, selector).join(''))?.[1]);
+    const panel = Number(/\.workspace-panel \.side-panel\s*\{[^}]*z-index\s*:\s*(\d+)/.exec(css('theme/base.css'))?.[1]);
+    const popover = z(css('cards/cards.css'), '.popover');
+    const footerZ = z(shell, '.frame-strip .colophon');
+    const drop = z(css('search/search.css'), '.search-drop');
+    const rulesZ = z(shell, '.frame-strip::before,\n.frame-strip::after');
+    // The narrow panel (20) < the footer < the double rule < the search results < a popover (30).
+    expect(panel).toBe(20);
+    expect(popover).toBe(30);
+    expect(footerZ).toBeGreaterThan(panel);
+    expect(rulesZ).toBeGreaterThan(footerZ);
+    expect(drop).toBeGreaterThan(rulesZ);
+    expect(drop).toBeLessThan(popover);
+    // The page without a strip keeps its footer in the flow.
+    expect(rules(css('theme/base.css'), '.colophon').join('')).not.toMatch(/position|z-index/);
+  });
+
+  it('the search results open over the narrow panel and under a popover', () => {
+    const drop = Number(/z-index\s*:\s*(\d+)/.exec(rules(css('search/search.css'), '.search-drop').join(''))?.[1]);
+    expect(drop).toBeGreaterThan(20);
+    expect(drop).toBeLessThan(30);
+  });
+
+  it('keeps the search box\'s empty status line rendered, hidden as .visually-hidden, so a screen reader hears its first words', () => {
+    const search = css('search/search.css');
+    const empty = rules(search, '.search-status:empty').join('');
+    expect(declares(empty, 'display', 'none')).toBe(false);
+    expect(declares(empty, 'clip-path', 'inset(50%)')).toBe(true);
+    expect(declares(empty, 'position', 'absolute')).toBe(true);
   });
 
   it('nothing the strip\'s sky draws shows outside the inner rule: the sky sits inside it, clipped', () => {
