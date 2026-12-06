@@ -13,14 +13,14 @@ import type { Camera, Selection, SkyModel, SkyPlanet, SkyStar, Viewport } from '
 import { globeExtent } from './globe.js';
 
 const TAU = 2 * Math.PI;
-const ORBIT_STYLE = ink(0.28);
-const ORBIT_WIDTH = 0.8;
+export const ORBIT_STYLE = ink(0.28);
+export const ORBIT_WIDTH = 0.8;
 const ORBIT_TICKS = 36;
 const ORBIT_TICK = 2.4;
 /** Orbits of planets smaller than this carry no ticks unless the planet is selected. */
 const TICKS_FROM_RADIUS = 20;
-const MOON_DARK_TURN = (-35 * Math.PI) / 180;
-const MOON_HALO = 2;
+export const MOON_DARK_TURN = (-35 * Math.PI) / 180;
+export const MOON_HALO = 2;
 /** Letter-spacing of a planet label as a share of its size: 4 px at 16 px, 3 px at 12 px. */
 const TRACKING = 0.25;
 const LABEL_GAP = 7;
