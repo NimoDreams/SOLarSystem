@@ -18,7 +18,7 @@ export interface ControllerState {
 
 export type ControllerKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Escape';
 
-const NOTHING: Selection = { planet: null, coin: null, star: null, hover: null };
+const NOTHING: Selection = { planet: null, coin: null, star: null, constellation: null, hover: null };
 /** A release carries the last move on for this many moves' worth, easing out. */
 const RELEASE_CARRY = 4;
 /** Closer than this to the target in every field, the camera is there. */
@@ -109,7 +109,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
 
   /** Where every planet is drawn now (mid-glide, part of the way). */
   function placesNow(): Map<string, PlanetPlace> {
-    return placesOf(drawnModel() ?? { planets: [], stars: [], factories: [] });
+    return placesOf(drawnModel() ?? { planets: [], stars: [], constellations: [], factories: [] });
   }
 
   /** The newest model's layout goes on screen; the planets glide there from where they are, or cut under reduced motion. */
@@ -147,6 +147,8 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   function stillThere(h: Hit): boolean {
     if (h.kind === 'planet') return planetOf(h.id) !== undefined;
     if (h.kind === 'star') return starOf(h.id) !== undefined;
+    // Nothing yet produces a constellation hit (plan 6, task 2).
+    if (h.kind === 'constellation') return false;
     const p = planetOf(h.companyId);
     return p !== undefined && (h.kind === 'moon' ? p.moons.some((m) => m.mint === h.mint) : p.pieces.mints.includes(h.mint));
   }
@@ -168,12 +170,12 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       const star = starOf(company);
       if (planet !== undefined) {
         const coin = coinOn(planet, s.coin ?? held);
-        selection = s.planet === planet.id && s.coin === coin && s.star === null && s.hover === hover ? s : { planet: planet.id, coin, star: null, hover };
+        selection = s.planet === planet.id && s.coin === coin && s.star === null && s.hover === hover ? s : { planet: planet.id, coin, star: null, constellation: null, hover };
         if (focusOn === planet.id) focus(planet);
       } else if (star !== undefined) {
         // The company is still there, now as a star: it stays selected, and its coin goes.
         held = null;
-        selection = { planet: null, coin: null, star: star.id, hover };
+        selection = { planet: null, coin: null, star: star.id, constellation: null, hover };
       } else {
         selection = { ...selection, hover };
         stepBack();
@@ -201,14 +203,14 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       // A coin that is not one of the planet's bodies this minute (a faded coin from the tables) has nothing to ring;
       // while replaying it is held, to be ringed when a later moment has it.
       const coin = coinOn(planet, what.coin);
-      selection = { planet: planet.id, coin, star: null, hover: selection.hover };
+      selection = { planet: planet.id, coin, star: null, constellation: null, hover: selection.hover };
       if (so.turn) focus(planet);
       return;
     }
     const star = starOf(what.company);
     held = null;
     if (star !== undefined) {
-      selection = { planet: null, coin: null, star: star.id, hover: selection.hover };
+      selection = { planet: null, coin: null, star: star.id, constellation: null, hover: selection.hover };
       if (so.turn) aim({ az: star.dir.az, tilt: star.dir.el, zoom: LANDING.zoom });
       return;
     }

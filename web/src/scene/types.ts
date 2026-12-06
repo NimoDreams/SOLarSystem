@@ -89,12 +89,25 @@ export interface SkyStar {
   lit: boolean;
   core: number;
   glow: number;
+  /** True when the star is drawn at a constellation vertex (at the vertex, not at its own place). */
+  vertex: boolean;
+}
+
+/** A tribute constellation with its stars seated: a vertex with no star is only where lines meet. */
+export interface SkyConstellation {
+  id: string;
+  name: string;
+  tribute: string;
+  centre: Dir;
+  vertices: Array<{ dir: Dir; star: string | null; ticker: string | null }>;
+  lines: Array<[number, number]>;
 }
 
 /** Everything the sky draws, from one snapshot of the data. Planets smallest first. */
 export interface SkyModel {
   planets: SkyPlanet[];
   stars: SkyStar[];
+  constellations: SkyConstellation[];
   factories: Array<{ dex: string; name: string; dir: Dir }>;
 }
 
@@ -103,13 +116,15 @@ export type Hit =
   | { kind: 'planet'; id: string }
   | { kind: 'moon'; companyId: string; mint: string }
   | { kind: 'body'; companyId: string; mint: string }
-  | { kind: 'star'; id: string };
+  | { kind: 'star'; id: string }
+  | { kind: 'constellation'; id: string };
 
 /** What is selected and what the pointer is over: a planet's id, a coin's mint on that planet, a star's id. */
 export interface Selection {
   planet: string | null;
   coin: string | null;
   star: string | null;
+  constellation: string | null;
   hover: Hit | null;
 }
 

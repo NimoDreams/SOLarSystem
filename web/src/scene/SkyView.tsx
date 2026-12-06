@@ -555,6 +555,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         sub: c.priceUsd === null ? 'no market data' : money(c.priceUsd),
       };
     }
+    if (hit.kind === 'constellation') return null; // its tooltip comes with its panel (plan 6, task 2)
     const planet = (controller.drawn() ?? state.model).planets.find((x) => x.id === (hit.kind === 'planet' ? hit.id : hit.companyId));
     if (planet === undefined) return null;
     if (hit.kind === 'planet') return { ...base, title: planetLabel(planet.ticker, planet.name), sub: plural(planet.bodies, 'body', 'bodies') };

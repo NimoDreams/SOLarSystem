@@ -1,0 +1,48 @@
+{
+  "constellations": [
+    {
+      "id": "solana",
+      "name": "Solana",
+      "tribute": "Solana",
+      "approved": true,
+      "centre": { "az": 10, "el": 23 },
+      "vertices": [
+        { "az": -4.6, "el": 3.6 },
+        { "az": 6.0, "el": 3.6 },
+        { "az": 4.6, "el": 1.9 },
+        { "az": -6.0, "el": 1.9 },
+        { "az": -6.0, "el": 0.0 },
+        { "az": 4.6, "el": 0.0 },
+        { "az": 6.0, "el": -1.7 },
+        { "az": -4.6, "el": -1.7 },
+        { "az": -4.6, "el": -3.6 },
+        { "az": 6.0, "el": -3.6 },
+        { "az": 4.6, "el": -5.3 },
+        { "az": -6.0, "el": -5.3 }
+      ],
+      "lines": [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [8, 9], [9, 10], [10, 11], [11, 8]],
+      "stars": [
+        "ishares-core-s-p-500-etf",
+        "ishares-0-3-month-treasury-bond-etf",
+        "securitize",
+        "ishares-20-year-treasury-bond-etf",
+        "direxion-daily-msci-south-korea-bull-3x-etf",
+        "bitmine-immersion-technologies",
+        "ishares-core-msci-eafe-etf",
+        "ishares-core-us-aggregate-bond-etf",
+        "pdd-holdings",
+        "ishares-us-equity-factor-rotation-active-etf",
+        "ishares-core-s-p-total-us-stock-market-etf",
+        "currenc-group-inc"
+      ],
+      "reserves": [
+        "ishares-international-country-rotation-active-etf",
+        "ishares-msci-eafe-etf",
+        "ishares-tips-bond-etf",
+        "ishares-msci-south-korea-etf",
+        "sofi-technologies",
+        "ishares-core-msci-emerging-markets-etf"
+      ]
+    }
+  ]
+}

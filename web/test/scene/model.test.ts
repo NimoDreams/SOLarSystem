@@ -2,6 +2,8 @@ import { buildRules, keys, type CompanyEntry, type SystemFile } from '@solarsyst
 import { describe, expect, it } from 'vitest';
 import { coinKey, coinViews, companyViews, type CoinView, type CompanyView } from '../../src/data/merge.js';
 import { readMeta, readMoons, readSystem } from '../../src/data/validate.js';
+import { CONSTELLATIONS, type ConstellationDef } from '../../src/constellations/defs.js';
+import { SCENE } from '../../src/scene/legend.js';
 import { PALETTE } from '../../src/scene/palette.js';
 import { planetColours } from '../../src/scene/sky/colour.js';
 import { factoryDirs, starDir } from '../../src/scene/sky/layout.js';
@@ -164,6 +166,64 @@ describe('buildSky', () => {
     expect(sky.planets).toEqual([]);
     expect(sky.stars).toEqual([]);
     expect(sky.factories).toHaveLength(5);
+  });
+});
+
+describe('buildSky with constellations', () => {
+  const def: ConstellationDef = {
+    id: 't',
+    name: 'T',
+    tribute: 'T',
+    approved: true,
+    centre: { az: 10, el: 23 },
+    vertices: [{ az: -4.6, el: 3.6 }, { az: 6, el: 0 }],
+    lines: [[0, 1]],
+    stars: ['a', 'b'],
+    reserves: [],
+  };
+  const withStars = (...ids: string[]): CompanyView[] => views(ids.map((id) => star(id)));
+
+  it('draws a vertex star at its vertex, emphasised, and nowhere else', () => {
+    const m = buildSky({ companies: withStars('a', 'b', 'z'), moons: [], nowSec: NOW, constellations: [def] });
+    const a = m.stars.find((s) => s.id === 'a')!;
+    expect(a.vertex).toBe(true);
+    expect(a.dir).toEqual(m.constellations[0]!.vertices[0]!.dir);
+    expect([a.core, a.glow, a.colour]).toEqual([SCENE.vertexCore, SCENE.vertexGlow, PALETTE['--gold']]);
+    expect(m.stars.filter((s) => s.id === 'a')).toHaveLength(1);
+    expect(m.stars.find((s) => s.id === 'z')!.vertex).toBe(false);
+    expect(m.stars.find((s) => s.id === 'z')!.dir).toEqual(starDir('z'));
+  });
+
+  it('draws an unlit star at a vertex with the vertex core and gold glow', () => {
+    const [c] = views([star('a', { priceUsd: null, marketCapUsd: null })]);
+    expect(c!.priceUsd === null && c!.marketCapUsd === null).toBe(true);
+    const m = buildSky({ companies: [c!], moons: [], nowSec: NOW, constellations: [def] });
+    expect(m.stars[0]).toMatchObject({ vertex: true, lit: false, core: SCENE.vertexCore, glow: SCENE.vertexGlow });
+  });
+
+  it('has no constellations when none are given, and every star keeps its own place', () => {
+    const m = buildSky({ companies: withStars('a'), moons: [], nowSec: NOW });
+    expect(m.constellations).toEqual([]);
+    expect(m.stars[0]!.dir).toEqual(starDir('a'));
+    expect(m.stars[0]!.vertex).toBe(false);
+  });
+
+  it('does not seat a stock that is a planet; an empty vertex draws no star', () => {
+    const m = buildSky({ companies: views([company({ id: 'a' }), star('b')]), moons: [], nowSec: NOW, constellations: [def] });
+    expect(m.constellations[0]!.vertices.map((v) => v.star)).toEqual([null, 'b']);
+    expect(m.stars.map((s) => s.id)).toEqual(['b']);
+  });
+
+  it('every stock named in the shipped file is a star in the sample', () => {
+    const files = sampleFiles();
+    const meta = readMeta(JSON.parse(files.get(keys.meta)!.toString('utf8')))!;
+    const sys = readSystem(JSON.parse(files.get(keys.system)!.toString('utf8')))!;
+    const companies = companyViews(sys, buildRules(meta.rules));
+    const isStar = new Set(companies.filter((c) => c.kind === 'star').map((c) => c.id));
+    for (const d of CONSTELLATIONS) for (const id of [...d.stars, ...d.reserves]) expect(isStar.has(id), id).toBe(true);
+    const sky = buildSky({ companies, moons: [], nowSec: meta.generatedAt, constellations: CONSTELLATIONS });
+    expect(sky.constellations[0]!.vertices.every((v) => v.star !== null)).toBe(true);
+    expect(sky.stars.filter((s) => s.vertex)).toHaveLength(12);
   });
 });
 

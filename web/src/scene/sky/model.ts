@@ -1,11 +1,13 @@
 // The whole sky from one snapshot of the data: planets with their rings, belts and moons, the stars and the
 // factories. Pure: no drawing, no clock but the one passed in.
 import type { CoinView, CompanyView } from '../../data/merge.js';
+import type { ConstellationDef } from '../../constellations/defs.js';
 import { issuerColour, orderIssuers, otherIssuerOrder } from '../../table/issuers.js';
 import { SCENE } from '../legend.js';
 import { PALETTE, paletteColour } from '../palette.js';
-import type { SkyModel, SkyPlanet, SkyStar } from '../types.js';
+import type { Dir, SkyModel, SkyPlanet, SkyStar } from '../types.js';
 import { buildPieces, beltShape } from './belt.js';
+import { seatConstellations } from './constellations.js';
 import { GREY, planetColours } from './colour.js';
 import { factoryDirs, layoutPlanets, starDir, type PlanetPlace } from './layout.js';
 import { buildMoons, moonRadius } from './moons.js';
@@ -63,7 +65,12 @@ export function seatModel(m: SkyModel, places: ReadonlyMap<string, PlanetPlace>)
   return { ...m, planets };
 }
 
-export function buildSky(i: { companies: ReadonlyArray<CompanyView>; moons: ReadonlyArray<CoinView>; nowSec: number }): SkyModel {
+export function buildSky(i: {
+  companies: ReadonlyArray<CompanyView>;
+  moons: ReadonlyArray<CoinView>;
+  nowSec: number;
+  constellations?: ReadonlyArray<ConstellationDef>;
+}): SkyModel {
   const others = otherIssuerOrder(i.companies);
   const colourOf = (issuer: { id: string; name: string | null }): string => paletteColour(issuerColour(issuer, others.get(issuer.id) ?? -1));
 
@@ -102,24 +109,31 @@ export function buildSky(i: { companies: ReadonlyArray<CompanyView>; moons: Read
   });
   planets.sort(bySize);
 
-  const stars = i.companies
-    .filter((c) => c.kind === 'star')
-    .map((c): SkyStar => {
-      const dir = starDir(c.id);
-      const lit = c.marketCapUsd !== null || c.priceUsd !== null;
-      if (!lit) return { id: c.id, ticker: c.symbol, dir, colour: UNLIT_STAR, lit, core: SCENE.starCoreMin, glow: 0 };
-      const s = starScale(c.marketCapUsd);
-      const first = orderIssuers(c.issuers, others)[0];
-      return {
-        id: c.id,
-        ticker: c.symbol,
-        dir,
-        colour: first === undefined ? paletteColour('--issuer-unknown') : colourOf(first),
-        lit,
-        core: SCENE.starCoreMin + (SCENE.starCoreMax - SCENE.starCoreMin) * s,
-        glow: SCENE.starGlowMin + (SCENE.starGlowMax - SCENE.starGlowMin) * s,
-      };
-    });
+  const starViews = i.companies.filter((c) => c.kind === 'star');
+  const constellations = seatConstellations(i.constellations ?? [], starViews.map((c) => ({ id: c.id, symbol: c.symbol })));
+  // A star seated at a vertex is drawn there and nowhere else.
+  const vertexDir = new Map<string, Dir>();
+  for (const c of constellations) for (const v of c.vertices) if (v.star !== null) vertexDir.set(v.star, v.dir);
 
-  return { planets, stars, factories: factoryDirs() };
+  const stars = starViews.map((c): SkyStar => {
+    const at = vertexDir.get(c.id);
+    const dir = at ?? starDir(c.id);
+    const lit = c.marketCapUsd !== null || c.priceUsd !== null;
+    if (at !== undefined) return { id: c.id, ticker: c.symbol, dir, colour: PALETTE['--gold'], lit, core: SCENE.vertexCore, glow: SCENE.vertexGlow, vertex: true };
+    if (!lit) return { id: c.id, ticker: c.symbol, dir, colour: UNLIT_STAR, lit, core: SCENE.starCoreMin, glow: 0, vertex: false };
+    const s = starScale(c.marketCapUsd);
+    const first = orderIssuers(c.issuers, others)[0];
+    return {
+      id: c.id,
+      ticker: c.symbol,
+      dir,
+      colour: first === undefined ? paletteColour('--issuer-unknown') : colourOf(first),
+      lit,
+      core: SCENE.starCoreMin + (SCENE.starCoreMax - SCENE.starCoreMin) * s,
+      glow: SCENE.starGlowMin + (SCENE.starGlowMax - SCENE.starGlowMin) * s,
+      vertex: false,
+    };
+  });
+
+  return { planets, stars, constellations, factories: factoryDirs() };
 }
