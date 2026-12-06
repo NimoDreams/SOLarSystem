@@ -1,4 +1,5 @@
-import { ROLLING_WINDOW, RULES, span, usd, type Rule, type RuleId } from '@solarsystem/shared';
+import { levelUsd, REPLAY_STEP_SEC, ROLLING_WINDOW, RULES, SCHEDULE, span, usd, type Rule, type RuleId } from '@solarsystem/shared';
+import { REPLAY } from '../replay/config.js';
 
 /** Every number that shapes the sky scene. Reference-frame pixels are for a 1600 x 900 viewport. */
 export const SCENE = {
@@ -106,6 +107,31 @@ export type SceneValues = {
 
 type Rules = Record<RuleId, Rule>;
 
+/**
+ * Every number the replay entry prints: the ruler, the two speeds and the arrow keys' steps (REPLAY), the step states
+ * are recorded to (REPLAY_STEP_SEC), how often the replay data is rebuilt (SCHEDULE) and how far a recorded
+ * liquidity or volume can be from the dollars (half a money level, as a share).
+ */
+export const REPLAY_LEGEND = {
+  rulerDays: REPLAY.rulerDays,
+  playSec: REPLAY.playSec,
+  slowRate: REPLAY.slowRate,
+  keyStepSec: REPLAY.keyStepSec,
+  keyBigStepSec: REPLAY.keyBigStepSec,
+  stepSec: REPLAY_STEP_SEC,
+  rebuildSec: SCHEDULE.replaySec,
+  moneyShare: Math.sqrt(levelUsd(2)! / levelUsd(1)!) - 1,
+} as const;
+
+/** A recording step in words: "by the hour" for one hour (one of any unit), "every 2 hours" otherwise. */
+const byThe = (sec: number): string => {
+  const s = span(sec);
+  return s.startsWith('1 ') ? `by the ${s.slice(2)}` : `every ${s}`;
+};
+
+/** The shape of REPLAY_LEGEND with its values widened, so the replay text can be built from other values to test it. */
+export type ReplayValues = { readonly [K in keyof typeof REPLAY_LEGEND]: number };
+
 /** A share in whole percent: 0.14 is "14%". */
 const pct = (x: number): string => `${Math.round(x * 100)}%`;
 
@@ -127,10 +153,16 @@ const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 const countWord = (n: number): string => COUNT_WORDS[n] ?? String(n);
 
 /**
- * What each mark of the sky means, printed on "How it works". Every number in a text comes from SCENE or from
- * the rules; a text takes them as arguments (the real ones by default) so a test can build it from others.
+ * What each mark of the sky means, printed on "How it works". Every number in a text comes from SCENE, the rules or
+ * REPLAY_LEGEND; a text takes them as arguments (the real ones by default) so a test can build it from others. An
+ * entry shown in 'replay' is printed only once replay is on.
  */
-export const LEGEND: ReadonlyArray<{ id: string; title: string; text: (scene?: SceneValues, rules?: Rules) => string }> = [
+export const LEGEND: ReadonlyArray<{
+  id: string;
+  title: string;
+  shownIn?: 'replay';
+  text: (scene?: SceneValues, rules?: Rules, replay?: ReplayValues) => string;
+}> = [
   {
     id: 'planet-size',
     title: 'Planet size',
@@ -238,5 +270,17 @@ export const LEGEND: ReadonlyArray<{ id: string; title: string; text: (scene?: S
     text: (_s = SCENE, r = RULES) =>
       `Faded memecoins, quiet for more than ${r.fadeAfterDays.value} days, are not drawn. They stay in the tables, and one that trades again returns to its belt. ` +
       'The sky goes all the way round you: the planets behind you, with their memecoins, are still there, a turn away.',
+  },
+  {
+    id: 'replay',
+    title: 'Replay',
+    shownIn: 'replay',
+    text: (_s = SCENE, _r = RULES, p = REPLAY_LEGEND) =>
+      `The scrubber in the compass box replays the last ${p.rulerDays} days: one bar per day counts its launches, and the playhead can be dragged, or moved with the arrow keys by ${span(p.keyStepSec)} (with Shift, ${span(p.keyBigStepSec)}). ` +
+      `Play runs the whole ruler in ${p.playSec} seconds, or at the slow speed ${span(p.slowRate)} of data a second, to watch a burst of launches. ` +
+      "While a replay is on screen the belts, the launches and the moons are as they were; planets keep today's places, sizes and rings, and the panels, cards, tables and feed show today's figures (the feed dims). " +
+      `States were recorded ${byThe(p.stepSec)}, so a change shows from the start of its step, and liquidity and volume to within about ${pct(p.moneyShare)}; the replay data is rebuilt every ${span(p.rebuildSec)}. ` +
+      "Before the recorder's start only launches were recorded: each memecoin appears at its pool creation time, drawn as it is today, and the ruler hatches that stretch as launches only. " +
+      'Dates on the scrubber are in UTC. A link always opens the live sky.',
   },
 ];

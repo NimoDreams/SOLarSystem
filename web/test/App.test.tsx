@@ -4,8 +4,10 @@ import { App, type SkyComponent } from '../src/App.js';
 import { SkyView } from '../src/scene/SkyView.js';
 import type { RendererFactory, Selection } from '../src/scene/types.js';
 import { NARROW } from '../src/state/media.js';
+import { createReplayStore } from '../src/replay/store.js';
 import { at, dataFrom, fakeStore, renderWith } from './cards-helpers.js';
-import { addr, arrival, company, moons, row } from './data-fixtures.js';
+import { fakeFrames } from './replay/frames.js';
+import { addr, arrival, company, moons, row, T0 } from './data-fixtures.js';
 import { pageText, rolesAndNames } from './roles.js';
 
 /** A window whose media queries answer as a screen `narrow` or not would. */
@@ -247,5 +249,86 @@ describe('the page at 900 px and wider', () => {
     await skyPage();
     expect(document.querySelector('.sky-page')!.hasAttribute('inert')).toBe(true);
     expect(document.getElementById('sky')?.querySelector('h2')?.textContent).toBe('Reading the sky');
+  });
+});
+
+describe('replay and the page mode', () => {
+  /** Points at, focuses and clicks everything on the page, as a visitor reaching for anything would. */
+  function reachForEverything(): void {
+    for (const el of document.body.querySelectorAll<HTMLElement>('*')) {
+      fireEvent.pointerEnter(el);
+      fireEvent.focus(el);
+    }
+  }
+
+  it('under 900 px and without WebGL renders no scrubber and never asks for the replay state file', async () => {
+    for (const o of [{ narrow: true, webgl: true }, { narrow: false, webgl: false }]) {
+      screenIs({ narrow: o.narrow });
+      const store = fakeStore(DATA);
+      const needReplay = vi.spyOn(store, 'needReplay');
+      const loadSky = vi.fn(() => Promise.resolve<SkyComponent>(() => <div className="sky" />));
+      renderWith(store, <App webgl={() => o.webgl} loadSky={loadSky} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      reachForEverything();
+      expect(document.querySelector('.scrubber'), JSON.stringify(o)).toBeNull();
+      expect(screen.queryByRole('slider')).toBeNull();
+      expect(needReplay, JSON.stringify(o)).not.toHaveBeenCalled();
+      expect(loadSky).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it('on the sky page the scrubber sits in the compass box and asks for the record only when reached for', async () => {
+    screenIs({ narrow: false });
+    const { factory } = fakeRenderer();
+    const store = fakeStore(DATA);
+    const needReplay = vi.spyOn(store, 'needReplay').mockImplementation(() => {});
+    renderWith(store, <App webgl={() => true} loadSky={() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />)} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const scrubber = document.querySelector('.compass .scrubber');
+    expect(scrubber).not.toBeNull();
+    expect(needReplay).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(scrubber!);
+    expect(needReplay).toHaveBeenCalledTimes(1);
+  });
+
+  it('a replay ends when the scrubber leaves the page: narrowed mid-play, the clock is live, no frame is asked for and the feed is not dimmed', async () => {
+    // A window whose width the test changes, telling the page as a resize would.
+    let narrow = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      get matches() {
+        return q === NARROW ? narrow : false;
+      },
+      media: q,
+      addEventListener: (_: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => void listeners.delete(fn),
+    }));
+    const f = fakeFrames();
+    const replay = createReplayStore({ nowSec: () => T0, raf: f.raf, caf: f.caf, reducedMotion: () => false });
+    const { factory } = fakeRenderer();
+    renderWith(fakeStore(DATA), <App webgl={() => true} loadSky={() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />)} />, T0, replay);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(document.querySelector('.scrubber')).not.toBeNull();
+    act(() => replay.dispatch({ type: 'play' }));
+    act(() => f.frames(5));
+    expect(replay.get().playing).toBe(true);
+    expect(document.querySelector('.feed')!.classList.contains('feed-replaying')).toBe(true);
+    narrow = true;
+    act(() => {
+      for (const fn of [...listeners]) fn();
+    });
+    expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
+    expect(document.querySelector('.scrubber')).toBeNull();
+    expect(replay.get().t).toBeNull();
+    expect(replay.get().playing).toBe(false);
+    expect(f.pending()).toBe(0);
+    expect(document.querySelector('.feed')!.classList.contains('feed-replaying')).toBe(false);
   });
 });

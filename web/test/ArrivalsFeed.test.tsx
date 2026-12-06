@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ArrivalsFeed } from '../src/cards/ArrivalsFeed.js';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
-import { at, dataFrom, fakeStore, renderWith, search } from './cards-helpers.js';
+import { at, dataFrom, fakeStore, renderWith, search, stillReplay } from './cards-helpers.js';
 import { addr, arrival, company, T0 } from './data-fixtures.js';
 
 beforeEach(() => at(''));
@@ -21,6 +21,20 @@ function feed(events: Parameters<typeof arrival>[0][]) {
 }
 
 describe('the arrivals feed', () => {
+  it('dims while a replay is on screen and stays usable', () => {
+    const replay = stillReplay();
+    renderWith(fakeStore(dataFrom({ companies: [company()], arrivals: [arrival({ name: 'Newcomer' })] })), <ArrivalsFeed fold={false} />, T0, replay);
+    const feed = screen.getByRole('region', { name: 'New arrivals' });
+    expect(feed.classList.contains('feed-replaying')).toBe(false);
+    act(() => replay.dispatch({ type: 'seek', t: T0 - 86400 }));
+    expect(feed.classList.contains('feed-replaying')).toBe(true);
+    expect(feed.hasAttribute('inert')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Newcomer' }));
+    expect(search().get('coin')).toBe(addr('new'));
+    act(() => replay.dispatch({ type: 'live' }));
+    expect(feed.classList.contains('feed-replaying')).toBe(false);
+  });
+
   it('shows launches newest first with the coin, a gold arrow, the planet, the origin and the age', () => {
     feed([
       { at: T0 - 3600, mint: addr('old'), name: 'Older' },

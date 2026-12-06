@@ -165,6 +165,12 @@ export const LIMITS: readonly Limit[] = [
     text: () => "Replay before the recorder's start date shows launches only, reconstructed from pool creation times.",
   },
   {
+    id: 'replay-reconstructed',
+    shownIn: 'replay',
+    text: () =>
+      "A memecoin's history that was rebuilt afterwards rather than recorded as it happened is labelled reconstructed wherever it is shown.",
+  },
+  {
     id: 'cross-chain',
     shownIn: 'tables',
     text: () => "A company's market cap is cross-chain, not Solana-only. Its Solana price, liquidity and volume are shown separately.",

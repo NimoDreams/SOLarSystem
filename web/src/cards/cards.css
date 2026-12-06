@@ -407,6 +407,11 @@
     inset 0 0 0 5px var(--ink-35);
 }
 
+/* While a replay is on screen the feed shows today's arrivals beside a past sky: it dims, and stays usable. */
+.feed-replaying {
+  opacity: 0.4;
+}
+
 .feed-title {
   display: flex;
   align-items: center;

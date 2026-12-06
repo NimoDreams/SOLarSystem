@@ -6,6 +6,7 @@ import type { CompanyView } from '../data/merge.js';
 import { useData } from '../data/store.js';
 import { HowLink, ruleSection } from '../how/HowLink.js';
 import { age, coinLabel } from '../format.js';
+import { useReplaying } from '../replay/store.js';
 import { useMediaQuery, WIDE } from '../state/media.js';
 import { useChooseRow } from '../shell/Drawer.js';
 import { useNow } from '../state/now.js';
@@ -135,6 +136,8 @@ export function ArrivalsFeed({ inert = false, fold = true }: { inert?: boolean; 
   const { arrivals, companies, meta, rules, rulesInForce } = useData();
   const now = useNow();
   const wide = useMediaQuery(WIDE, true);
+  // While a replay is on screen the feed, which shows today's arrivals, dims (visual direction 7.4); it stays usable.
+  const replaying = useReplaying();
   const headingId = useId();
   const events = useMemo(() => {
     const seen = new Set<string>();
@@ -173,7 +176,7 @@ export function ArrivalsFeed({ inert = false, fold = true }: { inert?: boolean; 
   );
   if (wide || !fold) {
     return (
-      <section className={fold ? 'feed' : 'feed feed-sky'} aria-labelledby={headingId} inert={inert}>
+      <section className={`${fold ? 'feed' : 'feed feed-sky'}${replaying ? ' feed-replaying' : ''}`} aria-labelledby={headingId} inert={inert}>
         <h2 id={headingId} className="feed-title">
           {title}
         </h2>
@@ -182,7 +185,7 @@ export function ArrivalsFeed({ inert = false, fold = true }: { inert?: boolean; 
     );
   }
   return (
-    <details className="feed feed-collapsed" inert={inert}>
+    <details className={`feed feed-collapsed${replaying ? ' feed-replaying' : ''}`} inert={inert}>
       <summary className="feed-title">{title}</summary>
       {list}
     </details>

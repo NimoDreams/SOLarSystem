@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { browserFetcher } from './data/fetch.js';
 import { createStore, StoreProvider } from './data/store.js';
+import { createReplayStore, ReplayProvider } from './replay/store.js';
 import './theme/fonts.css';
 import './theme/tokens.css';
 import './theme/base.css';
@@ -23,10 +24,20 @@ const store = createStore({
 document.addEventListener('visibilitychange', () => store.visibilityChanged());
 store.start();
 
+// The replay clock: live until the scrubber moves it. Its frame loop runs only while a replay plays.
+const replay = createReplayStore({
+  nowSec: () => Math.floor(Date.now() / 1000),
+  raf: (fn) => requestAnimationFrame(fn),
+  caf: (id) => cancelAnimationFrame(id),
+  reducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+});
+
 createRoot(root).render(
   <StrictMode>
     <StoreProvider store={store}>
-      <App />
+      <ReplayProvider store={replay}>
+        <App />
+      </ReplayProvider>
     </StoreProvider>
   </StrictMode>,
 );

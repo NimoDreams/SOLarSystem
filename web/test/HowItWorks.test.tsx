@@ -124,7 +124,7 @@ describe('the How it works page', () => {
 
   it('shows only tables-era entries while the sky is off', () => {
     at('?how=');
-    renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ ...FEATURES, sky: false }} />);
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ sky: false, constellations: false, replay: false }} />);
     const bodies = within(section('bodies'));
     const headings = bodies.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual(GLOSSARY.filter((g) => g.shownIn === 'tables').map((g) => g.title));
@@ -145,7 +145,7 @@ describe('the How it works page', () => {
 
   it('with the sky on: the belt and factory entries and a section "Reading the sky" printing the legend; no constellation or replay yet', () => {
     at('?how=');
-    renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ ...FEATURES, sky: true }} />);
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ ...FEATURES, sky: true, replay: false }} />);
     const headings = within(section('bodies')).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual(GLOSSARY.filter((g) => g.shownIn === 'tables' || g.shownIn === 'sky').map((g) => g.title));
     expect(headings).toContain('Asteroid belt');
@@ -155,15 +155,36 @@ describe('the How it works page', () => {
     const sky = section('sky');
     expect(within(sky).getByRole('heading', { level: 2 }).textContent).toBe('Reading the sky');
     const entries = within(sky).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-    expect(entries).toEqual(LEGEND.map((e) => e.title));
+    const skyOnly = LEGEND.filter((e) => e.shownIn !== 'replay');
+    expect(entries).toEqual(skyOnly.map((e) => e.title));
+    expect(entries).not.toContain('Replay');
     const rules = buildRules(meta().rules);
-    for (const e of LEGEND) expect(text(sky), e.id).toContain(e.text(SCENE, rules));
+    for (const e of skyOnly) expect(text(sky), e.id).toContain(e.text(SCENE, rules));
     const ids = [...page().querySelectorAll('section[id]')].map((s) => s.id);
     expect(ids).toEqual(['bodies', ...RULE_IDS.map((id) => `rule-${id}`), 'heat', 'sky', 'sources', 'details', 'limits', 'not', 'live']);
     const toc = within(screen.getByRole('navigation', { name: 'Contents' }));
     expect(toc.getByRole('link', { name: 'Reading the sky' }).getAttribute('href')).toBe('?how=sky');
     // The page bans the same words with the sky on.
     expect(text(page())).not.toMatch(/quota|budget|rate limit|calls? (a|per|each) day|\d[\d,]* calls|cost/i);
+  });
+
+  it('with replay on: the "Replay" legend entry and both replay limits', () => {
+    at('?how=');
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ ...FEATURES, sky: true, replay: true }} />);
+    const sky = section('sky');
+    const entries = within(sky).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(entries).toEqual(LEGEND.map((e) => e.title));
+    expect(entries).toContain('Replay');
+    const replay = LEGEND.find((e) => e.id === 'replay')!;
+    expect(text(sky)).toContain(replay.text());
+    const limits = text(section('limits'));
+    const rules = buildRules(meta().rules);
+    for (const id of ['replay-start', 'replay-reconstructed']) {
+      const limit = LIMITS.find((l) => l.id === id)!;
+      expect(limit.shownIn, id).toBe('replay');
+      expect(limits, id).toContain(limit.text(rules));
+    }
+    expect(FEATURES.replay).toBe(true);
   });
 
   it('prints the legend with the rule values meta carries', () => {

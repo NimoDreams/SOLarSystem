@@ -114,7 +114,7 @@ describe('GLOSSARY and LIMITS', () => {
     expect(GLOSSARY.filter((g) => g.shownIn === 'replay')).toEqual([]);
     expect(LIMITS.filter((l) => l.shownIn === 'sky')).toEqual([]);
     expect(LIMITS.filter((l) => l.shownIn === 'constellations').map((l) => l.id)).toEqual(['constellations']);
-    expect(LIMITS.filter((l) => l.shownIn === 'replay').map((l) => l.id)).toEqual(['replay-start']);
+    expect(LIMITS.filter((l) => l.shownIn === 'replay').map((l) => l.id)).toEqual(['replay-start', 'replay-reconstructed']);
     for (const l of LIMITS) expect(l.text(buildRules()).length).toBeGreaterThan(10);
   });
   it('the moon entry states entry and both ways out, from the rule values', () => {

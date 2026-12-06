@@ -3,7 +3,7 @@
 // brackets, and a click turns the sky there. The brackets follow the camera every frame without React: the sky calls
 // the function the strip gives it, which moves a few attributes; while planets glide to new ranks it moves their dots
 // the same way. A launch sends a gold ring out from its planet's dot.
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type MouseEvent, type ReactNode } from 'react';
 import { SCENE } from '../scene/legend.js';
 import type { Camera, Viewport } from '../scene/types.js';
 import './shell.css';
@@ -81,8 +81,8 @@ function ticksPath(w: number): string {
 }
 
 /**
- * The strip. `note` is a line of text under it, in the room kept for the replay scrubber; only a dev build's stress
- * switch gives one.
+ * The strip. `foot` is drawn under it after a hairline: the replay scrubber. `note` is a line of text under it; only a
+ * dev build's stress and replay switches give one.
  */
 export function Compass(p: {
   planets: ReadonlyArray<CompassPlanet>;
@@ -90,6 +90,8 @@ export function Compass(p: {
   turnTo: (az: number) => void;
   follow: FollowCamera;
   note?: string | null;
+  /** What sits in the box's foot, under a hairline: the replay scrubber. */
+  foot?: ReactNode;
   /** The launches whose rings are showing; each ring grows from its planet's dot and fades (it stays still under reduced motion). */
   pings?: ReadonlyArray<CompassPing>;
 }): JSX.Element {
@@ -264,6 +266,7 @@ export function Compass(p: {
         <path ref={(el) => void (view.current.left = el)} className="compass-bracket" visibility="hidden" />
         <path ref={(el) => void (view.current.right = el)} className="compass-bracket" visibility="hidden" />
       </svg>
+      {p.foot != null && <div className="compass-foot">{p.foot}</div>}
       {p.note != null && <p className="notice">{p.note}</p>}
     </div>
   );
