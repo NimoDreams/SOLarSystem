@@ -167,4 +167,5 @@ export interface SkyRenderer {
 }
 
 /** Makes a renderer that draws into `host`. `onContextLost` is called when the browser takes the WebGL context away. */
-export type RendererFactory = (host: HTMLElement, o: { reducedMotion: boolean; onContextLost: () => void }) => SkyRenderer;
+/** `compact`: the strip under 900 px (call 10), whose text is drawn no smaller than SCENE.stripTextMinPx. */
+export type RendererFactory = (host: HTMLElement, o: { reducedMotion: boolean; onContextLost: () => void; compact?: boolean }) => SkyRenderer;

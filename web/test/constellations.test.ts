@@ -17,17 +17,49 @@ const ids = (n: number): string[] => Array.from({ length: n }, (_, k) => `s${k}`
 
 describe('readConstellations', () => {
   it('reads the shipped file: Solana, approved, 12 vertices, 12 lines, 12 stocks, 6 reserves', () => {
-    const [s] = CONSTELLATIONS;
-    expect(CONSTELLATIONS).toHaveLength(1);
+    const s = CONSTELLATIONS.find((d) => d.id === 'solana');
     expect([s!.id, s!.vertices.length, s!.lines.length, s!.stars.length, s!.reserves.length]).toEqual(['solana', 12, 12, 12, 6]);
     expect(s!.vertices[0]).toEqual({ az: -4.6, el: 3.6 });
     expect(s!.centre).toEqual({ az: 10, el: 23 });
   });
 
+  it('reads the shipped file: CoinGecko, approved, 11 vertices, 9 lines, 11 stocks, 6 reserves', () => {
+    const c = CONSTELLATIONS.find((d) => d.id === 'coingecko');
+    expect([c!.id, c!.name, c!.tribute, c!.vertices.length, c!.lines.length, c!.stars.length, c!.reserves.length]).toEqual([
+      'coingecko', 'CoinGecko', 'CoinGecko', 11, 9, 11, 6,
+    ]);
+    expect(c!.centre).toEqual({ az: -72, el: 23 });
+    expect(c!.vertices[10]).toEqual({ az: 0.4, el: 2.2 });
+    // The eye, vertex 10, has no line.
+    expect(c!.lines.flat()).not.toContain(10);
+  });
+
+  it('ships two approved entries, in file order, that share no stock', () => {
+    expect(CONSTELLATIONS.map((d) => [d.id, d.approved])).toEqual([['solana', true], ['coingecko', true]]);
+    const all = CONSTELLATIONS.flatMap((d) => [...d.stars, ...d.reserves]);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it.each(CONSTELLATIONS.map((d) => [d.id, d] as const))('keeps %s inside a 12 by 9 degree box around the centre, no two vertices nearer than 0.8 degrees', (_id, d) => {
+    const az = d.vertices.map((v) => v.az);
+    const el = d.vertices.map((v) => v.el);
+    // The box holds the centre and is at most 12 degrees wide and 9 high.
+    expect(Math.min(...az)).toBeLessThanOrEqual(0);
+    expect(Math.max(...az)).toBeGreaterThanOrEqual(0);
+    expect(Math.min(...el)).toBeLessThanOrEqual(0);
+    expect(Math.max(...el)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...az) - Math.min(...az)).toBeLessThanOrEqual(12);
+    expect(Math.max(...el) - Math.min(...el)).toBeLessThanOrEqual(9);
+    for (let i = 0; i < d.vertices.length; i++)
+      for (let j = i + 1; j < d.vertices.length; j++)
+        expect(Math.hypot(d.vertices[i]!.az - d.vertices[j]!.az, d.vertices[i]!.el - d.vertices[j]!.el), `${i}-${j}`).toBeGreaterThanOrEqual(0.8);
+  });
+
   it('keeps unapproved entries out of CONSTELLATIONS and isConstellationId', () => {
-    const defs = readConstellations({ constellations: [{ ...raw('coingecko'), approved: false }] });
+    const defs = readConstellations({ constellations: [{ ...raw('superteam'), approved: false }] });
     expect(defs[0]!.approved).toBe(false);
-    expect(isConstellationId('coingecko')).toBe(false);
+    expect(isConstellationId('superteam')).toBe(false);
+    expect(isConstellationId('coingecko')).toBe(true);
     expect(isConstellationId('solana')).toBe(true);
     expect(isConstellationId(null)).toBe(false);
   });
@@ -58,6 +90,12 @@ describe('readConstellations', () => {
     const [d] = readConstellations({ constellations: [{ ...raw('x'), name: `a\u200bb${'c'.repeat(100)}`, tribute: ' T\u202e ' }] });
     expect(d!.name).toBe(`ab${'c'.repeat(38)}`);
     expect(d!.tribute).toBe('T');
+  });
+
+  it('drops a line that repeats an earlier line of the same entry, in either direction', () => {
+    const three = { ...raw('x'), vertices: [{ az: 0, el: 0 }, { az: 1, el: 1 }, { az: 2, el: 0 }], stars: ['a', 'b', 'c'] };
+    const [d] = readConstellations({ constellations: [{ ...three, lines: [[0, 1], [1, 2], [0, 1], [1, 0], [2, 1], [2, 0]] }] });
+    expect(d!.lines).toEqual([[0, 1], [1, 2], [2, 0]]);
   });
 
   it('keeps a stock at its first place only: a reserve that is already a star or an earlier reserve goes', () => {

@@ -70,12 +70,17 @@ function readOne(v: unknown): ConstellationDef | null {
 
   if (!Array.isArray(v.lines) || v.lines.length > MAX_LINES) return null;
   const lines: Array<[number, number]> = [];
+  const drawn = new Set<string>();
   for (const l of v.lines) {
     if (!Array.isArray(l) || l.length !== 2) return null;
     const [a, b] = l as unknown[];
     if (!Number.isInteger(a) || !Number.isInteger(b) || a === b) return null;
     const [i, j] = [a as number, b as number];
     if (i < 0 || j < 0 || i >= vertices.length || j >= vertices.length) return null;
+    // A line that repeats an earlier one, either way round, is dropped.
+    const key = i < j ? `${i}-${j}` : `${j}-${i}`;
+    if (drawn.has(key)) continue;
+    drawn.add(key);
     lines.push([i, j]);
   }
 

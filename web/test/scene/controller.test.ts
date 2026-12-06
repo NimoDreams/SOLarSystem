@@ -175,6 +175,36 @@ describe('createController', () => {
     expect(c.state().target).toEqual({ az: there.az, tilt: there.tilt, zoom: 1 });
   });
 
+  it('lands and steps back at landingZoom', () => {
+    const c = createController({ reducedMotion: false, landingZoom: SCENE.stripZoom });
+    give(c, sky, vp);
+    const land = { az: 0, tilt: 0, zoom: SCENE.stripZoom };
+    expect(c.state().camera).toEqual(land);
+    expect(c.state().target).toEqual(land);
+    // A star with no constellation is turned to at the landing zoom.
+    c.select({ company: 'starA', coin: null }, { turn: true });
+    expect(c.state().target).toEqual({ az: 100, tilt: 25, zoom: SCENE.stripZoom });
+    c.select({ company: 'hot', coin: null }, { turn: true });
+    for (let i = 0; i < 100; i++) c.tick(0.05);
+    const there = c.state().camera;
+    c.key('Escape');
+    expect(c.state().target).toEqual({ az: there.az, tilt: there.tilt, zoom: SCENE.stripZoom });
+    // Nothing, or a company the sky does not have: the landing zoom too.
+    c.select({ company: 'nobody', coin: null }, { turn: true });
+    expect(c.state().target.zoom).toBe(SCENE.stripZoom);
+  });
+
+  it('turns to an azimuth and an elevation given with it, at the zoom it has, the tilt clamped', () => {
+    const c = createController({ reducedMotion: false, landingZoom: SCENE.stripZoom });
+    give(c, sky, vp);
+    c.turnTo(100, 25);
+    expect(c.state().target).toEqual({ az: 100, tilt: 25, zoom: SCENE.stripZoom });
+    c.turnTo(-40, 50);
+    expect(c.state().target).toEqual({ az: -40, tilt: SCENE.tiltLimitDeg, zoom: SCENE.stripZoom });
+    c.turnTo(10);
+    expect(c.state().target).toEqual({ az: 10, tilt: 0, zoom: SCENE.stripZoom });
+  });
+
   it('Esc steps back one level: an open coin first, keeping the planet and the camera; then the planet', () => {
     const c = ready();
     c.select({ company: 'hot', coin: 'moonA' }, { turn: true });

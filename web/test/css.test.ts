@@ -147,4 +147,23 @@ describe('stylesheets', () => {
     expect(gold.sort()).toEqual(['.scrub-bar', '.scrub-live']);
     expect(sheet).not.toMatch(/transition|animation/);
   });
+
+  it('the strip page grows with its content: at least one screen tall, the workspace one screen, the footer after them', () => {
+    const shell = css('shell/shell.css');
+    const frame = rules(shell, '.frame.frame-strip').join('');
+    expect(declares(frame, 'height', 'auto')).toBe(true);
+    expect(declares(frame, 'min-height', '100dvh')).toBe(true);
+    const workspace = rules(shell, '.frame-strip .workspace').join('');
+    expect(declares(workspace, 'flex', 'none')).toBe(true);
+    expect(declares(workspace, 'height', 'calc(100dvh - 64px)')).toBe(true);
+    // The base frame, of the page without a strip, stays one screen tall.
+    expect(rules(css('theme/base.css'), '.frame').some((b) => declares(b, 'height', '100dvh'))).toBe(true);
+  });
+
+  it('nothing the strip\'s sky draws shows outside the inner rule: the sky sits inside it, clipped', () => {
+    const shell = css('shell/shell.css');
+    expect(rules(shell, '.sky-strip > .sky-view').some((b) => declares(b, 'inset', '5px'))).toBe(true);
+    expect(rules(shell, '.sky-strip::after').some((b) => declares(b, 'inset', '4px'))).toBe(true);
+    expect(rules(css('scene/scene.css'), '.sky-view').some((b) => declares(b, 'overflow', 'hidden'))).toBe(true);
+  });
 });

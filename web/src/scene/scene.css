@@ -17,6 +17,11 @@
   cursor: grab;
 }
 
+/* In the strip (call 10) a vertical swipe is the page's, which scrolls; only a sideways drag turns the sky. */
+.sky-strip .sky {
+  touch-action: pan-y;
+}
+
 .sky:active {
   cursor: grabbing;
 }

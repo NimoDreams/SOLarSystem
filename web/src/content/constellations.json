@@ -43,6 +43,48 @@
         "sofi-technologies",
         "ishares-core-msci-emerging-markets-etf"
       ]
+    },
+    {
+      "id": "coingecko",
+      "name": "CoinGecko",
+      "tribute": "CoinGecko",
+      "approved": true,
+      "centre": { "az": -72, "el": 23 },
+      "vertices": [
+        { "az": -4.5, "el": -4 },
+        { "az": -4.8, "el": -1 },
+        { "az": -3.5, "el": 1.8 },
+        { "az": -1, "el": 3.6 },
+        { "az": 2, "el": 3.8 },
+        { "az": 5.2, "el": 2.6 },
+        { "az": 3.5, "el": 0.6 },
+        { "az": 0.8, "el": -0.6 },
+        { "az": -0.4, "el": -2.8 },
+        { "az": -1.6, "el": -4.2 },
+        { "az": 0.4, "el": 2.2 }
+      ],
+      "lines": [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9]],
+      "stars": [
+        "direxion-daily-semi-bear-3x-etf",
+        "ishares-russell-1000-growth-etf",
+        "ishares-us-industry-rotation-active-etf",
+        "ishares-large-cap-core-active-etf",
+        "iren",
+        "tradr-2x-long-sndk-daily-etf",
+        "asml-holding-nv",
+        "applied-optoelectronics",
+        "alphabet-class-c",
+        "ishares-russell-2000-value-etf",
+        "qualcomm"
+      ],
+      "reserves": [
+        "ishares-a-i-innovation-and-tech-active-etf",
+        "bloom-energy",
+        "ast-spacemobile",
+        "coreweave",
+        "cerebras-systems",
+        "ishares-bitcoin-trust"
+      ]
     }
   ]
 }
