@@ -1,8 +1,10 @@
+import { gzipSync } from 'node:zlib';
 import { CACHE_SECONDS, SCHEDULE, keys, type MetaFile } from '@solarsystem/shared';
 import type { Db } from '../db.js';
 import { buildArrivals, buildMeta, buildMoons, buildPlanets, buildSystem, buildTables, contentHash, encode, type PlanetNorm } from './build.js';
 import { describeError, failureStreak } from './errors.js';
 import type { Heartbeat } from './heartbeat.js';
+import { buildReplayState } from './replay.js';
 import type { SampleStore } from './samples.js';
 import type { Sink } from './sink.js';
 import { takeSnapshot } from './snapshot.js';
@@ -19,12 +21,19 @@ export function createPublisher(o: {
   log: (line: string) => void;
   /** Seconds between table rebuilds; default SCHEDULE.tablesSec. */
   tablesEverySec?: number;
+  /** Seconds between replay state rebuilds; default SCHEDULE.replaySec. */
+  replayEverySec?: number;
 }): Publisher {
   const tablesEvery = o.tablesEverySec ?? SCHEDULE.tablesSec;
+  const replayEvery = o.replayEverySec ?? SCHEDULE.replaySec;
   /** The hash of the bytes last put successfully, per key. */
   const putHashes = new Map<string, string>();
   let tables: MetaFile['files']['tables'] = null;
   let lastTablesAt: number | null = null;
+  /** The last replay state file put successfully; null before the first. */
+  let replay: MetaFile['files']['replay'] = null;
+  /** When a replay build was last tried, whether it succeeded or not. */
+  let lastReplayAt: number | null = null;
   let prev: { apiCallsTotal: number; lastRecordedAt: number | null } | null = null;
   let lastChangeAt: number | null = null;
 
@@ -78,6 +87,24 @@ export function createPublisher(o: {
 
     const moons = await put(keys.moons, encode(buildMoons(s)), CACHE_SECONDS.moons);
 
+    // Replay is a nicety: nothing in this block may stop publishing. A failure keeps the last good file named
+    // and is retried after replayEvery, not every minute.
+    if (lastReplayAt === null || now - lastReplayAt >= replayEvery) {
+      lastReplayAt = now;
+      try {
+        const started = Date.now();
+        const state = buildReplayState(o.db, now);
+        const bytes = encode(state);
+        const ms = Date.now() - started;
+        const hash = await put(keys.replayState, bytes, CACHE_SECONDS.replay);
+        replay = { state: hash, builtAt: now };
+        const steps = state.coins.reduce((n, c) => n + c[3].length / 2, 0);
+        o.log(`replay state: ${state.coins.length} coins, ${steps} steps, ${gzipSync(bytes).length} bytes gzipped, ${ms} ms`);
+      } catch (e) {
+        o.log(`replay state failed: ${describeError(e)}`);
+      }
+    }
+
     if (lastTablesAt === null || now - lastTablesAt >= tablesEvery) {
       const chunks = buildTables(s, now);
       for (const chunk of chunks) {
@@ -90,7 +117,7 @@ export function createPublisher(o: {
     }
 
     // Last, and always: it never names a file that is not already in place.
-    const meta = buildMeta(s, { system, arrivals, moons, planets, tables, replay: null });
+    const meta = buildMeta(s, { system, arrivals, moons, planets, tables, replay });
     await putFile(keys.meta, encode(meta), CACHE_SECONDS.meta);
     written.push(keys.meta);
     return { written, skipped };

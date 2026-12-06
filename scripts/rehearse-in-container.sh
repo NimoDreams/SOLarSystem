@@ -103,7 +103,9 @@ as_service env SOLARSYSTEM_DB="$WORK/data/solarsystem.db" node --input-type=modu
   "import { openDb } from './recorder/dist/db.js'; openDb(process.env.SOLARSYSTEM_DB).close();"
 as_service env SOLARSYSTEM_DB="$WORK/data/solarsystem.db" SOLARSYSTEM_PUBLISH_DIR="$out" node recorder/dist/publish.js --once
 [ -s "$out/data/v1/meta.json" ] || fail "the publisher did not write data/v1/meta.json"
-echo "publisher --once: wrote data/v1/meta.json"
+[ -s "$out/data/v1/replay/state.json" ] || fail "the publisher did not write data/v1/replay/state.json, or wrote it empty"
+grep -q '"replay":{"state":"' "$out/data/v1/meta.json" || fail "data/v1/meta.json does not name a replay state file"
+echo "publisher --once: wrote data/v1/meta.json and data/v1/replay/state.json, and meta names it"
 
 step "publisher-start.sh refuses to run without BACKUP_BUCKET"
 rc=0

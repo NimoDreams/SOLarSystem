@@ -1,4 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -50,11 +51,17 @@ describe('publisher process', () => {
     seed();
     const r = run(['--once'], { SOLARSYSTEM_DB: dbFile, SOLARSYSTEM_PUBLISH_DIR: out });
     expect(r.status, r.stderr).toBe(0);
-    const meta = JSON.parse(readFileSync(join(out, 'data/v1/meta.json'), 'utf8')) as { version: number; files: { planets: Record<string, string> } };
+    const meta = JSON.parse(readFileSync(join(out, 'data/v1/meta.json'), 'utf8')) as {
+      version: number; files: { planets: Record<string, string>; replay: { state: string; builtAt: number } | null };
+    };
     expect(meta.version).toBe(1);
     expect(Object.keys(meta.files.planets)).toEqual(['unlisted:Q1']);
     expect(existsSync(join(out, 'data/v1/system.json'))).toBe(true);
     expect(existsSync(join(out, 'data/v1/planets/unlisted~3aQ1.json'))).toBe(true);
+    const replay = readFileSync(join(out, 'data/v1/replay/state.json'));
+    expect(meta.files.replay?.state).toBe(createHash('sha256').update(replay).digest('hex').slice(0, 16));
+    expect(JSON.parse(replay.toString())).toMatchObject({ version: 1, companies: [], coins: [] });
+    expect(r.stdout).toMatch(/replay state: 0 coins, 0 steps, \d+ bytes gzipped, \d+ ms/);
     expect(existsSync(join(dir, 'publisher.db'))).toBe(true);
     expect(r.stdout).toMatch(/published \d+ files, \d+ unchanged, \d+ ms/);
     expect(r.stdout + r.stderr).not.toContain(out);
