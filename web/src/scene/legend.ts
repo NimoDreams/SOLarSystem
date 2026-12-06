@@ -51,6 +51,8 @@ export const SCENE = {
   landingRingPx: 18,
   haloRadius: 3.4,
   haloPulseSec: 4,
+  // A promotion or demotion (visual direction 5.5) is shown over promoteSec.
+  promoteSec: 1.6,
 
   // Belt extent and shape, in planet radii (visual direction 5.4).
   beltInner: 1.55,
