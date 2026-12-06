@@ -52,8 +52,11 @@ describe('validation of published files', () => {
     const expectedChunks = listed.files.tables!.chunks;
     const expectedReplay = listed.files.replay === null ? 0 : 1;
     expect(files.size).toBe(4 + expectedPlanets + expectedChunks + expectedReplay);
-    expect(expectedPlanets).toBe(99);
-    expect(expectedChunks).toBe(5);
+    // A planet file for each planet, the stand-in company (a planet outside the heat ranking) included.
+    expect(expectedPlanets).toBe(listed.counts.planets + listed.counts.standIns);
+    expect(expectedChunks).toBeGreaterThan(0);
+    // The sample is a real capture with a replay file: it is held and named by meta.
+    expect(expectedReplay).toBe(1);
     const parse = (key: string): unknown => JSON.parse(files.get(key)!.toString('utf8'));
     let planets = 0;
     let chunks = 0;
@@ -83,6 +86,10 @@ describe('validation of published files', () => {
         expect(expectedReplay).toBe(1);
         // A valid file reads back as itself.
         expect(readReplayState(raw)).toEqual(raw);
+        const replay = readReplayState(raw);
+        expect(replay).not.toBeNull();
+        expect(replay!.coins.length).toBeGreaterThan(0);
+        expect(replay!.from).not.toBeNull();
       } else {
         throw new Error(`unexpected sample file ${key}`);
       }

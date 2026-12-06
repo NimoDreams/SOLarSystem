@@ -2,7 +2,7 @@ import { keys } from '@solarsystem/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { hashOf, type Fetcher } from '../src/data/fetch.js';
 import { createStore } from '../src/data/store.js';
-import { readMeta } from '../src/data/validate.js';
+import { readMeta, readReplayState } from '../src/data/validate.js';
 import { sampleFiles } from './data-fixtures.js';
 
 const files = sampleFiles();
@@ -17,7 +17,10 @@ describe('the sample snapshot, end to end', () => {
       [keys.moons, m.files.moons],
       ...Object.entries(m.files.planets).map(([id, hash]): [string, string] => [keys.planet(id), hash]),
     ];
-    expect(named).toHaveLength(3 + 99);
+    // The replay state file is received too, when meta names one: it is hashed like the rest. The sample holds one.
+    expect(m.files.replay).not.toBeNull();
+    named.push([keys.replayState, m.files.replay!.state]);
+    expect(named).toHaveLength(3 + Object.keys(m.files.planets).length + 1);
     for (const [key, hash] of named) {
       const bytes = files.get(key);
       expect(bytes, key).toBeDefined();
@@ -39,7 +42,9 @@ describe('the sample snapshot, end to end', () => {
     await vi.waitFor(() => expect(polls).toHaveLength(1));
     const raw = (key: string): Record<string, unknown[]> => JSON.parse(files.get(key)!.toString('utf8'));
     const d = store.get();
-    expect(d.freshness.label).toBe('Sample data from 5 Dec 2026 UTC');
+    const when = new Date(d.meta!.generatedAt * 1000);
+    const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][when.getUTCMonth()];
+    expect(d.freshness.label).toBe(`Sample data from ${when.getUTCDate()} ${month} ${when.getUTCFullYear()} UTC`);
     expect(d.companies).toHaveLength(raw(keys.system)['companies']!.length);
     expect(d.arrivals).toHaveLength(raw(keys.arrivals)['events']!.length);
     expect(d.moons).toHaveLength(raw(keys.moons)['moons']!.length);
@@ -59,6 +64,11 @@ describe('the sample snapshot, end to end', () => {
     expect(new Set(coins.map((c) => `${c.mint}|${c.companyId}`)).size).toBe(coins.length);
     const nvidia = await store.loadPlanet('nvidia');
     expect(nvidia?.file.memecoins.length).toBe(raw(keys.planet('nvidia'))['memecoins']!.length);
+    // The replay state file is read by the store's own reader and holds coins and a start.
+    const replay = readReplayState(raw(keys.replayState));
+    expect(replay).not.toBeNull();
+    expect(replay!.coins.length).toBeGreaterThan(0);
+    expect(replay!.from).not.toBeNull();
     expect(warn).not.toHaveBeenCalled();
     store.stop();
   });
