@@ -282,6 +282,8 @@ describe('the token card', () => {
     for (const coin of [MINT, OTHER]) {
       at(`?company=nvidia&coin=${coin}`);
       renderWith(fakeStore({ ...data, publishedAt: { system: T0, moons: null, arrivals: T0 } }, () => Promise.resolve(filed(file, T0))), <SidePanel />, T0 + 300);
+      // The planet file's answer, applied inside act: the card's effects (the figures' subscriptions) are in before a click.
+      await act(async () => {});
       await within(card()).findByRole('heading', { name: coin === MINT ? 'Filed' : 'Sibling' });
       const price = figure(/Price/);
       fireEvent.click(price);
@@ -306,6 +308,8 @@ describe('the token card', () => {
     cleanup();
     // No known row: the old row, dated by its own file.
     renderWith(fakeStore(dataFrom({ companies: [company()], meta: meta({ generatedAt: T0 + 60 }) }), loader), <SidePanel />, T0 + 120);
+    // As above: the answer is applied inside act, so the figures have subscribed before the click.
+    await act(async () => {});
     await within(card()).findByRole('heading', { name: 'Old' });
     const price = figure(/Price/);
     fireEvent.click(price);
