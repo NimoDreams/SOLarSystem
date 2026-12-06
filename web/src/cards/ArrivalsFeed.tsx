@@ -7,6 +7,7 @@ import { useData } from '../data/store.js';
 import { HowLink, ruleSection } from '../how/HowLink.js';
 import { age, coinLabel, when } from '../format.js';
 import { useReplaying } from '../replay/store.js';
+import { SCENE } from '../scene/legend.js';
 import { useMediaQuery, WIDE } from '../state/media.js';
 import { useChooseRow } from '../shell/Drawer.js';
 import { useNow } from '../state/now.js';
@@ -142,13 +143,17 @@ const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNe
 });
 
 /**
- * The feed; `inert` while a panel covers it (narrow screens). On the tables page it folds into a disclosure under
- * 1,200 px; over the sky (`fold` false) it is always the open list in its box at the top left.
+ * The feed; `inert` while a panel covers it (narrow screens). On the tables page (`fold` 'tables') it folds into a
+ * disclosure under 1,200 px. Over the sky (`fold` 'sky') it is a box at the top left whose title row has a button that
+ * folds the list away and opens it again (call 11); it starts folded in a window under SCENE.feedFoldBelowPx tall.
  */
-export function ArrivalsFeed({ inert = false, fold = true }: { inert?: boolean; fold?: boolean }) {
+export function ArrivalsFeed({ inert = false, fold = 'tables' }: { inert?: boolean; fold?: 'tables' | 'sky' }) {
   const { arrivals, companies, meta, rules, rulesInForce, publishedAt } = useData();
   const now = useNow();
   const wide = useMediaQuery(WIDE, true);
+  // Over the sky only, and not kept: each visit starts from the window's height.
+  const [open, setOpen] = useState(() => window.innerHeight >= SCENE.feedFoldBelowPx);
+  const listId = useId();
   // While a replay is on screen the feed, which shows today's arrivals, dims (visual direction 7.4); it stays usable.
   const replaying = useReplaying();
   const headingId = useId();
@@ -174,7 +179,7 @@ export function ArrivalsFeed({ inert = false, fold = true }: { inert?: boolean; 
       <p className="panel-note">No arrivals recorded yet.</p>
     ) : (
       <>
-        <ol className="feed-list">
+        <ol id={listId} className="feed-list">
           {events.map((e, i) => {
             const c = byId.get(e.companyId);
             return <FeedRow key={keys[i]} e={e} planet={c === undefined ? e.companyId : planetLabel(c)} isNew={fresh.has(keys[i]!)} rules={rules} inForce={rulesInForce} now={now} />;
@@ -190,9 +195,32 @@ export function ArrivalsFeed({ inert = false, fold = true }: { inert?: boolean; 
       New arrivals
     </>
   );
-  if (wide || !fold) {
+  if (fold === 'sky') {
     return (
-      <section className={`${fold ? 'feed' : 'feed feed-sky'}${replaying ? ' feed-replaying' : ''}`} aria-labelledby={headingId} inert={inert}>
+      <section className={`feed feed-sky${open ? '' : ' feed-folded'}${replaying ? ' feed-replaying' : ''}`} aria-labelledby={headingId} inert={inert}>
+        <div className="feed-head">
+          <h2 id={headingId} className="feed-title">
+            {title}
+          </h2>
+          {/* It names the list only while the list is in the tree: folded, or before any arrival, there is none. */}
+          <button
+            type="button"
+            className="text-button feed-fold"
+            aria-expanded={open}
+            aria-controls={open && meta !== null && events.length > 0 ? listId : undefined}
+            onClick={() => setOpen((o) => !o)}
+          >
+            {open ? 'Hide ' : 'Show '}
+            <span className="visually-hidden">new arrivals</span>
+          </button>
+        </div>
+        {open && list}
+      </section>
+    );
+  }
+  if (wide) {
+    return (
+      <section className={`feed${replaying ? ' feed-replaying' : ''}`} aria-labelledby={headingId} inert={inert}>
         <h2 id={headingId} className="feed-title">
           {title}
         </h2>

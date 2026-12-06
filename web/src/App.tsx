@@ -146,7 +146,7 @@ function SkyPage({ loadSky, onLost, replay }: { loadSky: () => Promise<SkyCompon
         <div className="sky-left">
           <Masthead className="masthead sky-masthead" />
           <ChoicesCloseDrawer>
-            <ArrivalsFeed fold={false} />
+            <ArrivalsFeed fold="sky" />
           </ChoicesCloseDrawer>
         </div>
         <ViewSwitch />

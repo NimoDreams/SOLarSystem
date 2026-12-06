@@ -32,6 +32,7 @@ describe('LEGEND', () => {
       'constellations',
       'factories',
       'not-drawn',
+      'keys',
       'replay',
     ]);
     expect(LEGEND.filter((e) => e.shownIn === 'replay').map((e) => e.id)).toEqual(['replay']);
@@ -71,6 +72,15 @@ describe('LEGEND', () => {
     expect(t).toContain(`${String(SCENE.constellationZoom)} times`);
     for (const s of ['real tokenized stock', 'its own place', 'means nothing', 'arbitrary', 'tributes, not data']) expect(t, s).toContain(s);
     expect(entry.text({ ...SCENE, constellationZoom: 2.5 })).toContain('2.5 times');
+  });
+
+  it('names the keys of the sky as they are built: arrows, Page Down and Page Up, Esc and /', () => {
+    const entry = LEGEND.find((e) => e.id === 'keys')!;
+    expect(entry.shownIn).toBeUndefined();
+    const t = entry.text();
+    for (const s of ['arrow keys', 'Page Down and Page Up', 'hottest first', 'Esc', 'memecoin card first, then the selected company, then a selected constellation', 'The / key', 'search box', 'compass strip', 'search and the tables']) {
+      expect(t, s).toContain(s);
+    }
   });
 
   it('the check finds a typed number', () => {

@@ -110,6 +110,8 @@ export const SCENE = {
   lineEaseSec: 0.3,
   nameRest: 0.45,
   pickLinePx: 6,
+  // The arrivals feed over the sky (call 11): it starts folded when the window is under this many css px tall.
+  feedFoldBelowPx: 800,
 } as const;
 
 /** The word a surging planet carries, in gold: under its name in the sky and beside its heat rank in its panel. */
@@ -298,6 +300,16 @@ export const LEGEND: ReadonlyArray<{
     text: (_s = SCENE, r = RULES) =>
       `Faded memecoins, quiet for more than ${r.fadeAfterDays.value} days, are not drawn. They stay in the tables, and one that trades again returns to its belt. ` +
       'The sky goes all the way round you: the planets behind you, with their memecoins, are still there, a turn away.',
+  },
+  {
+    id: 'keys',
+    title: 'The sky by keyboard',
+    text: () =>
+      'With the sky focused, the arrow keys turn it left and right and tilt it up and down, by less when it is zoomed in. ' +
+      'Page Down and Page Up step through the planets, hottest first: each is selected, its panel opens and the sky turns to it, and past the last the steps start again. ' +
+      'Esc steps back one level at a time: an open memecoin card first, then the selected company, then a selected constellation. ' +
+      'The / key, typed anywhere outside a text field, moves to the search box. ' +
+      "The constellations are buttons on the compass strip, a planet's moons are buttons in its panel, and every star and memecoin is reached through search and the tables.",
   },
   {
     id: 'replay',
