@@ -36,8 +36,8 @@ const UNMEASURED = 760;
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
-/** A moment to the hour, in UTC: 5 Dec 2026, 14:00 UTC. */
-function hourText(t: number): string {
+/** A moment to the hour, in UTC: 5 Dec 2026, 14:00 UTC. The sky's label says the replayed moment the same way. */
+export function hourText(t: number): string {
   const d = new Date(Math.floor(t / 3600) * 3600 * 1000);
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${pad(d.getUTCHours())}:00 UTC`;
 }

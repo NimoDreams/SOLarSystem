@@ -1,7 +1,8 @@
-import { buildRules, keys, type ArrivalEvent } from '@solarsystem/shared';
+import { buildRules, keys, type ArrivalEvent, type TableRow } from '@solarsystem/shared';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { coinKey, coinViews, companyViews } from '../../src/data/merge.js';
+import { coinKey, coinViews, companyViews, type CoinView } from '../../src/data/merge.js';
 import type { Data, LoadedPlanet } from '../../src/data/store.js';
 import { readMeta, readMoons, readPlanet, readSystem } from '../../src/data/validate.js';
 import { pick } from '../../src/scene/pick.js';
@@ -15,8 +16,11 @@ import { SCENE } from '../../src/scene/legend.js';
 import { replayCompanies } from '../../src/scene/replay.js';
 import { SkyView } from '../../src/scene/SkyView.js';
 import type { Camera, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from '../../src/scene/types.js';
+import { REPLAY } from '../../src/replay/config.js';
+import { hourText } from '../../src/replay/Scrubber.js';
+import { createReplayStore, type ReplayStore } from '../../src/replay/store.js';
 import { fakeStore, renderWith } from '../cards-helpers.js';
-import { sampleFiles } from '../data-fixtures.js';
+import { addr, row, sampleFiles } from '../data-fixtures.js';
 
 /** The sample snapshot as the store would hold it. */
 function sampleData(): Partial<Data> {
@@ -873,3 +877,105 @@ describe('SkyView: things that happen', () => {
   });
 });
 
+describe('SkyView: replaying', () => {
+  const META = SAMPLE.meta!;
+  const NOW = META.generatedAt;
+  const H = 3600;
+  const hot = SAMPLE.companies!.find((c) => c.kind === 'planet' && c.heatRank === 1)!;
+  /** A launch replayed, well inside the ruler. */
+  const L = NOW - 3 * 86400;
+  const coin = (o: Partial<TableRow>): CoinView => ({ ...row({ companyId: hot.id, tier: 'dust', ...o }), live: false, nameFrom: 'tables' });
+  const COINS = [coin({ mint: addr('rpe'), firstPoolCreatedAt: L - 10 * H }), coin({ mint: addr('rpn'), firstPoolCreatedAt: L, originDex: 'pump-fun' })];
+  const launch = (mint: string, at: number): ArrivalEvent => ({ at, kind: 'launch', companyId: hot.id, symbol: null, name: null, originDex: 'pump-fun', ruleId: null, detail: {}, mint });
+  const OLD = [launch('old-a', NOW - 30)];
+  const loaded: Partial<Data> = {
+    ...SAMPLE,
+    rules: buildRules(META.rules),
+    arrivals: OLD,
+    publishedAt: { system: NOW, moons: NOW, arrivals: NOW },
+    coins: COINS,
+    tablesState: 'ready',
+    tablesAsOf: NOW - 1200,
+    replay: { status: 'none', state: null },
+  };
+
+  function setup(o: { strict?: boolean } = {}) {
+    const { calls, factory } = fakeRenderer();
+    const store = fakeStore(loaded);
+    const replay: ReplayStore = createReplayStore({ nowSec: () => NOW, raf: () => 0, caf: () => {}, reducedMotion: () => false });
+    const ui = <SkyView createRenderer={factory} />;
+    renderWith(store, o.strict === true ? <StrictMode>{ui}</StrictMode> : ui, NOW, replay);
+    sizeHost(1600, 900);
+    runFrame();
+    const go = (a: Parameters<ReplayStore['dispatch']>[0]): void => act(() => replay.dispatch(a));
+    return { calls, store, go };
+  }
+  const hotIn = (m: SkyModel): SkyPlanet => m.planets.find((p) => p.id === hot.id)!;
+  const poll = (store: ReturnType<typeof fakeStore>, sec: number, arrivals: ArrivalEvent[]) => store.update({ meta: { ...META, generatedAt: sec }, arrivals });
+
+  it('gives the renderer the replayed model and plays the replayed launch, once', () => {
+    const { calls, store, go } = setup();
+    const live = calls.models.at(-1)!;
+    expect(hotIn(live).bodies).toBe(hot.planet!.bodies.length);
+    go({ type: 'seek', t: L - H });
+    runFrame();
+    const replayed = calls.models.at(-1)!;
+    expect(hotIn(replayed).bodies).toBe(1);
+    expect(hotIn(replayed).pieces.mints).toEqual([addr('rpe')]);
+    // Planets keep their places.
+    expect(replayed.planets.map((p) => [p.id, p.place])).toEqual(live.planets.map((p) => [p.id, p.place]));
+    expect(calls.plays).toEqual([]);
+    // Played across the launch at the slow speed.
+    go({ type: 'seek', t: L - 600 });
+    go({ type: 'speed', speed: 'slow' });
+    go({ type: 'play' });
+    go({ type: 'tick', dtSec: REPLAY.maxTickSec, reducedMotion: false });
+    expect(calls.plays.map((p) => p.e)).toEqual([{ kind: 'launch', companyId: hot.id, mint: addr('rpn'), factory: 'pump-fun', flight: true }]);
+    runFrame();
+    expect(hotIn(calls.models.at(-1)!).bodies).toBe(2);
+    // Renders for other reasons play nothing again.
+    store.update({ arrivals: [...OLD] });
+    go({ type: 'pause' });
+    runFrame();
+    expect(calls.plays).toHaveLength(1);
+  });
+
+  it('plays each step once under StrictMode too', () => {
+    const { calls, go } = setup({ strict: true });
+    go({ type: 'seek', t: L - 1800 });
+    go({ type: 'step', bySec: REPLAY.keyStepSec });
+    runFrame();
+    expect(calls.plays.map((p) => (p.e as { mint: string }).mint)).toEqual([addr('rpn')]);
+  });
+
+  it('the arrivals watcher is not shown the list during a replay; back to live, the list there is a first list', () => {
+    const { calls, store, go } = setup();
+    go({ type: 'seek', t: L - H });
+    // A poll during a short replay brings a launch: nothing plays for it.
+    const during = [launch('during', NOW + 25), ...OLD];
+    poll(store, NOW + 30, during);
+    expect(calls.plays).toEqual([]);
+    // Live again well within the watcher's gap: the launch that came during the replay does not fly.
+    go({ type: 'live' });
+    expect(calls.plays).toEqual([]);
+    expect(30).toBeLessThan(SCENE.arrivalGapSec);
+    // The next new launch plays, once.
+    const next = [launch('next', NOW + 55), ...during];
+    poll(store, NOW + 60, next);
+    expect(calls.plays.map((p) => (p.e as { mint: string }).mint)).toEqual(['next']);
+    poll(store, NOW + 90, next);
+    expect(calls.plays).toHaveLength(1);
+  });
+
+  it('says it is replaying, with the date, in its label', () => {
+    const { go } = setup();
+    const sky = screen.getByRole('img');
+    const live = sky.getAttribute('aria-label')!;
+    expect(live).not.toContain('Replaying');
+    go({ type: 'seek', t: L - H });
+    expect(sky.getAttribute('aria-label')).toBe(live.replace(' stars. ', ` stars. Replaying ${hourText(L - H)}. `));
+    expect(hourText(L - H)).toMatch(/^\d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:00 UTC$/);
+    go({ type: 'live' });
+    expect(sky.getAttribute('aria-label')).toBe(live);
+  });
+});
