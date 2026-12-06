@@ -137,8 +137,10 @@ export interface SkyRenderer {
    */
   setLayoutBlend(from: SkyModel, to: SkyModel, k: number): void;
   /**
-   * Shows an event. A launch flies from its factory and lands with a ring, or only rings when it may not fly; the
-   * others only redraw. `clockSec` is the event clock, which runs on under reduced motion.
+   * Shows an event. A launch flies from its factory and lands with a ring, or only rings when it may not fly; a
+   * promotion or demotion moves the coin between its belt piece and its moon over `SCENE.promoteSec` (not under
+   * reduced motion, not for a planet behind the viewer, not past the cap); a new planet only redraws. `clockSec` is
+   * the event clock, which runs on under reduced motion.
    */
   play(e: SceneEvent, clockSec: number): void;
   /**

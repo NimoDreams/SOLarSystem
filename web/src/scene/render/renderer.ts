@@ -9,7 +9,7 @@ import { blendInto } from '../sky/glide.js';
 import { planetOnScreen } from '../sky/project.js';
 import type { Camera, Dir, RendererFactory, Selection, SkyModel, SkyPlanet, Viewport } from '../types.js';
 import { createBelts, type Belt } from './belts.js';
-import { createEffects, landingOf, mayFly, type PlanetNow } from './effects.js';
+import { coinOf, createEffects, landingOf, mayFly, startMove, type CoinNow, type PlanetNow } from './effects.js';
 import { drawGlobe, globeExtent } from './globe.js';
 import { createOverlay, VEIL, type Placed } from './overlay.js';
 import { drawGraticule, drawPaper } from './paper.js';
@@ -151,6 +151,8 @@ export const createRenderer: RendererFactory = (host, o) => {
   };
 
   let model: SkyModel | null = null;
+  /** The model drawn before this one: where a promoted coin's belt piece, or a demoted coin's moon, was. */
+  let previous: SkyModel | null = null;
   let cam: Camera = { az: 0, tilt: 0, zoom: 1 };
   let selection: Selection = { planet: null, coin: null, star: null, hover: null };
   let vp: Viewport | null = null;
@@ -330,6 +332,20 @@ export const createRenderer: RendererFactory = (host, o) => {
     return true;
   };
 
+  /** Whether planet `i` of the model is in view now (at its place in the model: mid-glide, near enough). */
+  function inView(i: number, view: Viewport): boolean {
+    const at = planetOnScreen(model!.planets[i]!.place.dir, cam, view);
+    if (at === null) return false;
+    const reach = drawn[i]!.reach * at.px;
+    return at.x + reach > 0 && at.x - reach < view.w && at.y + reach > 0 && at.y - reach < view.h;
+  }
+
+  /** A coin as the model drawn now has it, for promotions and demotions. */
+  const coinNow = (companyId: string, mint: string, out: CoinNow, hint: number): 'piece' | 'moon' | null => {
+    const i = indexOf.get(companyId);
+    return i === undefined || model === null ? null : coinOf(model.planets[i]!, mint, out, hint);
+  };
+
   function setModel(m: SkyModel): void {
     // A planet that looks the same in the new model keeps its globe image: a poll that moves only belts and
     // moons draws and uploads no globe. Images of planets that left or changed are released.
@@ -344,6 +360,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       else a.texture.dispose();
     }
     ahead = new Map();
+    if (m !== model) previous = model;
     model = m;
     blend = null;
     stars.setModel(m.stars);
@@ -407,7 +424,17 @@ export const createRenderer: RendererFactory = (host, o) => {
     },
     play(e, clockSec) {
       changed = true;
-      if (e.kind !== 'launch' || model === null) return;
+      if (model === null) return;
+      if (e.kind === 'promoted' || e.kind === 'demoted') {
+        // Only for a planet in view now, from where the coin was: the model drawn now when it still has it so (the
+        // event came before the data that shows it), otherwise the model before. Found in neither, it is not shown:
+        // no position is invented. The selected planet's own goes first.
+        const i = indexOf.get(e.companyId);
+        if (i === undefined || vp === null) return;
+        startMove(effects, e, [model, previous], { shown: inView(i, vp), priority: selection.planet === e.companyId }, clockSec);
+        return;
+      }
+      if (e.kind !== 'launch') return;
       const i = indexOf.get(e.companyId);
       if (i === undefined) return;
       const p = model.planets[i]!;
@@ -464,7 +491,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       overCtx.clearRect(0, 0, over.width, over.height);
       overCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       overlay.draw(overCtx, { model, placed, cam, vp, selection, timeSec, fonts, changed });
-      effects.draw({ ctx: overCtx, cam, vp, timeSec, clockSec, planet: planetNow });
+      effects.draw({ ctx: overCtx, cam, vp, timeSec, clockSec, planet: planetNow, coin: coinNow });
       changed = false;
       lastTime = timeSec;
     },
@@ -475,6 +502,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       faces?.removeEventListener('loadingdone', fontsArrived);
       middle.removeEventListener('webglcontextlost', onLost);
       clearPlanets();
+      previous = null;
       for (const a of ahead.values()) a.texture.dispose();
       ahead.clear();
       scene.remove(...stars.objects);
