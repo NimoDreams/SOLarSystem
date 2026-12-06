@@ -765,7 +765,7 @@ Done means all of these are true:
 - "Data by CoinGecko API" is visible on every view.
 - The "How it works" page exists, is generated from the same rule data the recorder runs on, and every tier badge and event on screen can be opened to show its reason.
 
-As built (plan 6): the storyboard is written as steps to perform, each with its exact control and the recorded data it uses, in `docs/demo-script.md`. One step has no recorded data yet: as of 6 Dec 2026 no memecoin launched since recording began has become a moon, so "one memecoin from launch to asteroid to moon" can be shown only as a recorded promotion of an older coin (asteroid to moon) until the owner's 9 Dec decision on reconstructed history settles it. The README covers setup, the architecture, every endpoint, the two Builder Kit recipes and the runbook. The load time over the public address is recorded under "Changes since approval (plan 6)".
+As built (plan 6): the storyboard is written as steps to perform, each with its exact control and the recorded data it uses, in `docs/demo-script.md`. One step has no recorded data yet: as of 6 Dec 2026 no memecoin launched since recording began has become a moon, so "one memecoin from launch to asteroid to moon" can be shown only as a recorded promotion of an older coin (asteroid to moon) until the owner's 9 Dec decision on reconstructed history settles it. The README covers setup, the architecture, every endpoint, the two Builder Kit recipes and the runbook. The load time over the public address is to be measured before the tag ("Changes since approval (plan 6)", "What building taught").
 
 ## 13. Left to the builder
 

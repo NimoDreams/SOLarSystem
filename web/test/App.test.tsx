@@ -560,6 +560,7 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
 
       expect(warn).not.toHaveBeenCalled();
       expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
       store.stop();
     });
 
@@ -578,6 +579,7 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
       expect(store.get().replay.status).toBe('idle');
       expect(warn).not.toHaveBeenCalled();
       expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
       store.stop();
     });
   }

@@ -36,7 +36,7 @@ All times are UTC, as the site shows them.
 
 **Point:** useful numbers from CoinGecko.
 
-1. Press `/`, type `nvidia`, and press Return. The sky turns to Nvidia and its panel opens: Solana price, liquidity and 24h volume, the all-chains market cap labelled as such, the issuers, the memecoins by tier, and its moons.
+1. Press `/` and type the ticker `nvda`. Check that the first row of the list ends `NVDA · Planet`, then press Return. The sky turns to Nvidia and its panel opens: Solana price, liquidity and 24h volume, the all-chains market cap labelled as such, the issuers, the memecoins by tier, and its moons.
 2. Rest the mouse on a figure in the panel: it says its source and the time of its file.
 3. In the panel's moon list, click a moon. Its card opens: price, liquidity, 24h volume, age, origin launchpad, holders, mint and freeze authority, locked liquidity, each with its time, and links to GeckoTerminal and Solscan.
 4. Press Esc to close the card, and Esc again to step back to the wide view.
@@ -47,7 +47,7 @@ All times are UTC, as the site shows them.
 
 **Point:** the corner reacts to news.
 
-1. Press `/` and type `berkshire`. In the list, choose the Berkshire Hathaway planet (the Down arrow, then Return): the sky turns to it and its panel opens. Press Esc once: the panel closes and the wide view stays turned toward Berkshire Hathaway.
+1. Press `/` and type the ticker `brk.b`. Check that the first row of the list reads `Berkshire Hathaway BRK.B · Planet`, then press Return: the sky turns to it and its panel opens. (Type the ticker, not the name: memecoins named after the company, such as BerkshireCoin, come before the planet when you search by name.) Press Esc once: the panel closes and the wide view stays turned toward Berkshire Hathaway.
 2. Click `30 days in 12 s` beside the play button: it now reads `1 hour a second`.
 3. Press on the ruler and drag the playhead until the date at the right reads `1 Dec 2026, 21:00 UTC`. To land on it exactly, press Tab until the playhead's knob turns hollow and use the Left and Right arrows (one hour each).
 4. Click the play button. At `1 Dec 2026, 23:00 UTC` the burst begins: gold flights head for Berkshire one after another, its belt fills with gold rings and visibly thickens, and rings spread from its dot on the compass strip.
@@ -60,7 +60,7 @@ All times are UTC, as the site shows them.
 **Point:** the life of a memecoin.
 
 1. Press End (with the playhead focused) or drag the playhead to the right end, to go back to `LIVE`.
-2. Press `/`, type `nvidia`, and press Return: the sky turns to Nvidia and its panel opens.
+2. Press `/` and type `nvda`. Check that the first row ends `NVDA · Planet`, then press Return: the sky turns to Nvidia and its panel opens.
 3. The speed button should still read `1 hour a second` (click it if it reads `30 days in 12 s`).
 4. Drag the playhead to `5 Dec 2026, 15:00 UTC`, using Tab and the Left and Right arrows to land on it exactly.
 5. Click the play button. As the date reaches `5 Dec 2026, 16:00 UTC`, at the edge of Nvidia a gold point travels from the belt, a new moon's disc grows, its orbit line draws itself in, and a thin gold ring closes on it and fades, all within about a second and a half. Pause.
@@ -78,9 +78,9 @@ If Poopcoin has since left the data, any recorded promotion will do: "New arriva
 1. Click the playhead's right end (or press End) to go back to `LIVE`, then click `1 hour a second` so it reads `30 days in 12 s` again.
 2. Click "Tables" at the top centre. Point at the line above the table: it names the source of each column's figures and the time of the file.
 3. Click the "Moons" tab, then the "24h volume" heading: the moons sort by volume, highest first (the heading shows ▼).
-4. Type `poop` in the filter box above the table: Poopcoin's row remains. Click it. The drawer closes, the sky turns to Nvidia and the coin's card opens. Press Esc twice to step back.
-5. Trace the constellation: move the mouse onto one of the faint gold lines above the planets; the lines and the name `Solana` light up in gold. Click it (or the small gold mark just right of `HOTTEST NOW` on the compass strip). The sky turns and zooms to it, each corner is labelled with its stock's ticker, and the panel lists its twelve stocks with issuer and price. Every corner is a real tokenized stock; which one sits where means nothing, and the panel says so. Press Esc.
-6. Press `/` and type `tsla`: Tesla comes first. Press the Down arrow and Return: the sky turns to Tesla and its panel opens.
+4. Type `poop` in the filter box above the table: Poopcoin's row remains. Click it. The drawer closes, the sky turns to Nvidia and the coin's card opens. Press Esc twice to step back. The view still faces Nvidia, so the constellation may be out of view.
+5. Trace the constellation: first click the small gold eight-point mark on the compass strip, just right of `HOTTEST NOW`. The sky turns to the constellation and selects it. Press Esc once to let it go while keeping the view, then move the mouse onto one of its faint gold lines: the lines and the name `Solana` light up in gold. Click a line to select it again. The sky turns and zooms to it, each corner is labelled with its stock's ticker, and the panel lists its twelve stocks with issuer and price. Every corner is a real tokenized stock; which one sits where means nothing, and the panel says so. Press Esc.
+6. Press `/` and type `tsla`. Check that the first row ends `TSLA · Planet`, then press Return: the sky turns to Tesla and its panel opens.
 
 **Data:** live. The constellation's stocks are the twelve largest stars by all-chains market cap on 6 Dec 2026.
 
