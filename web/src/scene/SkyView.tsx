@@ -4,6 +4,7 @@ import { issuerName } from '../cards/IssuerChip.js';
 import { useData, useStore } from '../data/store.js';
 import { count, money } from '../format.js';
 import { hourText, Scrubber } from '../replay/Scrubber.js';
+import { useReplaying } from '../replay/store.js';
 import { useReplaySky } from '../replay/useReplaySky.js';
 import { useMediaQuery } from '../state/media.js';
 import { FEATURES } from '../state/scene.js';
@@ -300,10 +301,15 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // A new model is offered to the controller, which shows its content at once and its layout on the beat, and the
   // renderer draws what the controller shows. What the controller had to let go of (a company gone from the data, a
   // coin no longer the planet's) leaves the URL too, replacing the entry: the data moved, not the visitor.
+  // While a replayed moment is drawn, a selected coin it does not have is held, not dropped: the URL keeps it and its
+  // card stays open (call 5); it is ringed again when a later moment, or the live sky, has it.
+  const replayedNow = useRef(sky.replaying);
+  replayedNow.current = sky.replaying;
   useEffect(() => {
     const state = live.current;
     state.model = model;
     const before = controller.state().selection;
+    controller.holdCoins(replayedNow.current);
     controller.offerModel(model, wallMs());
     const after = controller.state().selection;
     state.push();
@@ -314,7 +320,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     if ((after.planet ?? after.star) === null) {
       applied.current = { key: keyOf(null, null), pending: false, model, stale };
       set({ company: null, coin: null }, { push: false });
-    } else if (before.coin !== null && after.coin === null && v.coin === before.coin) {
+    } else if (before.coin !== null && after.coin === null && v.coin === before.coin && controller.heldCoin() !== before.coin) {
       applied.current = { key: keyOf(v.company, null), pending: false, model, stale };
       set({ coin: null }, { push: false });
     }
@@ -407,12 +413,13 @@ export function SkyView(p: SkyViewProps): JSX.Element {
 
   // The arrivals list, watched from the first one loaded (which is what came before: nothing is replayed), against the
   // data's own time. It is shown the list on every poll (each brings a new data time), not only when the list changes,
-  // so its gap rule measures the time since the list was last seen. While replaying it is shown nothing, and it is let
-  // go: back to live, the list there is a first list however short the replay was, so nothing old flies.
+  // so its gap rule measures the time since the list was last seen. While the replay clock is off live (whether or not
+  // the launch record is in to draw it) it is shown nothing, and it is let go: back to live, the list there is a first
+  // list however short the replay was, so nothing old flies.
   const watcher = useRef<ReturnType<typeof createArrivalWatcher> | null>(null);
   const arrivalsLoaded = data.publishedAt.arrivals !== null;
   const { arrivals } = data;
-  const replaying = sky.replaying;
+  const replaying = useReplaying();
   useEffect(() => {
     if (import.meta.env.DEV && replay !== null) return;
     if (replaying) {

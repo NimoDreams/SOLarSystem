@@ -221,6 +221,19 @@ describe('the replay scrubber', () => {
     expect(replay.get().playing).toBe(false);
   });
 
+  it('a pointer the browser cannot capture still seeks', () => {
+    mount();
+    const svg = ruler();
+    svg.setPointerCapture = vi.fn(() => {
+      throw new DOMException('No active pointer with the given id is found.', 'NotFoundError');
+    });
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 100, top: 0, width: 1000, height: 24, right: 1100, bottom: 24, x: 100, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerDown(svg, { clientX: 350, pointerId: 9 });
+    expect(replay.get().t).toBeCloseTo(FROM + 0.25 * (T0 - FROM), 0);
+    fireEvent.pointerMove(svg, { clientX: 600, pointerId: 9 });
+    expect(replay.get().t).toBeCloseTo(FROM + 0.5 * (T0 - FROM), 0);
+  });
+
   it('new data arriving mid-drag neither throws, nor moves the ruler under the pointer, nor ends the drag (Review Focus 1)', () => {
     mount({ ...READY(), replay: { status: 'loading', state: null } });
     const svg = ruler();

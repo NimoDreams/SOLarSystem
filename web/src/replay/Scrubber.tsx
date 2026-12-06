@@ -128,7 +128,11 @@ export function Scrubber(): JSX.Element {
   const onPointerDown = (e: PointerEvent<SVGSVGElement>): void => {
     if (!ready || e.button > 0) return;
     e.preventDefault();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Not every pointer can be captured; the press still seeks, and the drag works while it stays over the ruler.
+    }
     dragging.current = e.pointerId;
     // A drag places the playhead; play does not run under it.
     if (clock.playing) dispatch({ type: 'pause' });

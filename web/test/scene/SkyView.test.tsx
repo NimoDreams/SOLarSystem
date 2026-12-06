@@ -899,9 +899,9 @@ describe('SkyView: replaying', () => {
     replay: { status: 'none', state: null },
   };
 
-  function setup(o: { strict?: boolean } = {}) {
+  function setup(o: { strict?: boolean; data?: Partial<Data> } = {}) {
     const { calls, factory } = fakeRenderer();
-    const store = fakeStore(loaded);
+    const store = fakeStore({ ...loaded, ...o.data });
     const replay: ReplayStore = createReplayStore({ nowSec: () => NOW, raf: () => 0, caf: () => {}, reducedMotion: () => false });
     const ui = <SkyView createRenderer={factory} />;
     renderWith(store, o.strict === true ? <StrictMode>{ui}</StrictMode> : ui, NOW, replay);
@@ -911,6 +911,7 @@ describe('SkyView: replaying', () => {
     return { calls, store, go };
   }
   const hotIn = (m: SkyModel): SkyPlanet => m.planets.find((p) => p.id === hot.id)!;
+  const search = (): URLSearchParams => new URLSearchParams(window.location.search);
   const poll = (store: ReturnType<typeof fakeStore>, sec: number, arrivals: ArrivalEvent[]) => store.update({ meta: { ...META, generatedAt: sec }, arrivals });
 
   it('gives the renderer the replayed model and plays the replayed launch, once', () => {
@@ -965,6 +966,68 @@ describe('SkyView: replaying', () => {
     expect(calls.plays.map((p) => (p.e as { mint: string }).mint)).toEqual(['next']);
     poll(store, NOW + 90, next);
     expect(calls.plays).toHaveLength(1);
+  });
+
+  it('the watcher follows the clock: replaying before the launch record is in, it is shown no list', () => {
+    const { calls, store, go } = setup({ data: { coins: [], tablesState: 'loading', tablesAsOf: null } });
+    go({ type: 'seek', t: L - H });
+    // The sky is still today's (nothing to replay it from), but the clock is off live.
+    expect(hotIn(calls.models.at(-1)!).bodies).toBe(hot.planet!.bodies.length);
+    const during = [launch('during', NOW + 25), ...OLD];
+    poll(store, NOW + 30, during);
+    expect(calls.plays).toEqual([]);
+    go({ type: 'live' });
+    expect(calls.plays).toEqual([]);
+    poll(store, NOW + 60, [launch('next', NOW + 55), ...during]);
+    expect(calls.plays.map((p) => (p.e as { mint: string }).mint)).toEqual(['next']);
+  });
+
+  it('keeps a selected coin through a replay: the URL holds it while it is not a body, it is ringed again once it is', () => {
+    // A coin that is one of the planet's bodies today, launched at L in the launch record.
+    const mint = hot.planet!.bodies[0]![0];
+    const { calls, go } = setup({ data: { coins: [...COINS, coin({ mint, firstPoolCreatedAt: L + 600 })] } });
+    act(() => {
+      window.history.pushState(null, '', `/?company=${hot.id}&coin=${mint}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    runFrame();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: mint });
+    const replaces = vi.spyOn(window.history, 'replaceState');
+    const pushes = vi.spyOn(window.history, 'pushState');
+    // Before its launch: not a body, so not ringed; the URL (and so its card) keeps it.
+    go({ type: 'seek', t: L - H });
+    runFrame();
+    expect(hotIn(calls.models.at(-1)!).pieces.mints).not.toContain(mint);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: null });
+    expect(search().get('company')).toBe(hot.id);
+    expect(search().get('coin')).toBe(mint);
+    // Played on past its launch: ringed again.
+    go({ type: 'step', bySec: REPLAY.keyStepSec });
+    go({ type: 'step', bySec: REPLAY.keyStepSec });
+    runFrame();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: mint });
+    // Back before it, then live: selected as before.
+    go({ type: 'seek', t: L - 3 * H });
+    runFrame();
+    expect(calls.selections.at(-1)).toMatchObject({ coin: null });
+    go({ type: 'live' });
+    runFrame();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: mint });
+    expect(search().get('coin')).toBe(mint);
+    expect(replaces).not.toHaveBeenCalled();
+    expect(pushes).not.toHaveBeenCalled();
+  });
+
+  it('a new system.json mid-replay changes no replayed body; back to live, the renderer has the newest data at once', () => {
+    const { calls, store, go } = setup();
+    go({ type: 'seek', t: L - H });
+    runFrame();
+    const newer = SAMPLE.companies!.map((c) => (c.id === hot.id ? { ...c, planet: { ...c.planet!, bodies: c.planet!.bodies.slice(0, 5) } } : c));
+    store.update({ companies: newer, meta: { ...META, generatedAt: NOW + 60 } });
+    runFrame();
+    expect(hotIn(calls.models.at(-1)!).pieces.mints).toEqual([addr('rpe')]);
+    go({ type: 'live' });
+    expect(hotIn(calls.models.at(-1)!).bodies).toBe(5);
   });
 
   it('says it is replaying, with the date, in its label', () => {
