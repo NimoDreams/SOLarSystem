@@ -6,6 +6,7 @@ import type { CoinView, CompanyView } from '../data/merge.js';
 import { useData, useStore, type Data, type LoadedPlanet } from '../data/store.js';
 import { age, coinLabel, count, money, NA, percent, shortAddress } from '../format.js';
 import { HowLink } from '../how/HowLink.js';
+import { useReplayDispatch, useReplayLife } from '../replay/store.js';
 import { useNow } from '../state/now.js';
 import { useView } from '../state/useView.js';
 import { planetLabel } from '../table/columns.js';
@@ -122,13 +123,43 @@ function CloseCard() {
   );
 }
 
-function CoinCard({ shown, company, headingId }: { shown: Shown; company: CompanyView; headingId: string }) {
+/** A launch time a life can start from: a finite time after 1970, in seconds. */
+const launchTime = (t: number | null): number | null => (typeof t === 'number' && Number.isFinite(t) && t > 0 ? t : null);
+
+/**
+ * Replays the coin's life on the scrubber's ruler, from its launch, or stops it while it is on the ruler. Shown only on
+ * the sky page, where the scrubber is. Before the launch record is in, the life waits at its launch (the sky would
+ * not show it playing): the scrubber plays it once the record is there.
+ */
+function LifeButton({ companyId, mint, launchedAt }: { companyId: string; mint: string; launchedAt: number }) {
+  const store = useStore();
+  const { tablesAsOf } = useData();
+  const { set } = useView();
+  const life = useReplayLife();
+  const dispatch = useReplayDispatch();
+  const on = life !== null && life.companyId === companyId && life.mint === mint;
+  const start = (): void => {
+    store.needReplay();
+    dispatch({ type: 'life', companyId, mint, launchedAt, wait: tablesAsOf === null });
+    set({ company: companyId, coin: mint });
+  };
+  return (
+    <p className="card-line life-line">
+      <button type="button" className="text-button card-life" onClick={on ? () => dispatch({ type: 'live' }) : start}>
+        {on ? 'Stop the replay' : "Replay this coin's life"}
+      </button>
+    </p>
+  );
+}
+
+function CoinCard({ shown, company, headingId, lifeReplay }: { shown: Shown; company: CompanyView; headingId: string; lifeReplay: boolean }) {
   const data = useData();
   const now = useNow();
   const { row } = shown;
   const times = figureTimes(row, shown.publishedAt, data);
   const [priceAt, priceNote] = times.price;
   const [poolAt, poolNote] = times.pool;
+  const launchedAt = launchTime(row.firstPoolCreatedAt);
   return (
     <>
       <header className="card-header">
@@ -158,6 +189,7 @@ function CoinCard({ shown, company, headingId }: { shown: Shown; company: Compan
         />
         <Figure label="Current DEXes" value={row.dexes.length === 0 ? NA : row.dexes.join(', ')} source={SOURCE.pools} at={priceAt} note={priceNote} />
       </div>
+      {lifeReplay && launchedAt !== null && <LifeButton companyId={company.id} mint={row.mint} launchedAt={launchedAt} />}
       <QuotedIn quoteMint={row.quoteMint} company={company} />
       <h3 className="card-section">Token details</h3>
       <Details tier={row.tier} details={row.details} />
@@ -175,9 +207,10 @@ function CoinCard({ shown, company, headingId }: { shown: Shown; company: Compan
 
 /**
  * The card of one memecoin of a company. It shows the row it already has at once, then the planet file's row
- * when that arrives; an answer for a card that has closed or changed meanwhile is dropped.
+ * when that arrives; an answer for a card that has closed or changed meanwhile is dropped. `lifeReplay`: the page
+ * has the replay scrubber (the sky page, with replay on), so the card can replay the coin's life.
  */
-export function TokenCard({ company, mint }: { company: CompanyView; mint: string }) {
+export function TokenCard({ company, mint, lifeReplay = false }: { company: CompanyView; mint: string; lifeReplay?: boolean }) {
   const data = useData();
   const store = useStore();
   const headingId = useId();
@@ -239,7 +272,7 @@ export function TokenCard({ company, mint }: { company: CompanyView; mint: strin
   return (
     <section className="panel-card token-card" aria-labelledby={headingId}>
       {row !== null ? (
-        <CoinCard shown={shown!} company={company} headingId={headingId} />
+        <CoinCard shown={shown!} company={company} headingId={headingId} lifeReplay={lifeReplay} />
       ) : (
         <>
           <div className="card-title-row">

@@ -100,6 +100,11 @@ export function Scrubber(): JSX.Element {
 
   // Replay moves only once the launch record is there; until then the sky stays live.
   const ready = history !== null;
+  // A life started from a card before the record was in plays from its launch once it is (unless the visitor has
+  // paused, moved or stopped it meanwhile: that ends the wait).
+  useEffect(() => {
+    if (ready && clock.waiting) dispatch({ type: 'play' });
+  }, [ready, clock.waiting, dispatch]);
   const { from, to, life } = clock;
   const live = clock.t === null;
   const t = clock.t ?? to;

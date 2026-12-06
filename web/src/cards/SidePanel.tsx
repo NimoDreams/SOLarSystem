@@ -48,7 +48,8 @@ function useFocusOnOpen(root: RefObject<HTMLElement | null>, selector: string, k
   }, [root, selector, key]);
 }
 
-export function SidePanel() {
+/** `lifeReplay`: the page has the replay scrubber (the sky page, with replay on); a token card can then replay a coin's life. */
+export function SidePanel({ lifeReplay = false }: { lifeReplay?: boolean }) {
   const { view, set } = useView();
   const { meta, companies } = useData();
   const root = useRef<HTMLElement>(null);
@@ -109,7 +110,7 @@ export function SidePanel() {
       ) : (
         <PlanetPanel company={company} />
       )}
-      {company !== undefined && view.coin !== null && <TokenCard key={cardKey} company={company} mint={view.coin} />}
+      {company !== undefined && view.coin !== null && <TokenCard key={cardKey} company={company} mint={view.coin} lifeReplay={lifeReplay} />}
     </aside>
   );
 }

@@ -110,7 +110,7 @@ function TablesOnly({ notice }: { notice: string | null }) {
  * the view switch, the arrivals feed, the selection's panel and card, the tables' drawer, the compass strip (drawn
  * with the sky) and the attribution. The page around the sky is drawn at once; the sky joins it when its chunk is in.
  */
-function SkyPage({ loadSky, onLost }: { loadSky: () => Promise<SkyComponent>; onLost: () => void }) {
+function SkyPage({ loadSky, onLost, replay }: { loadSky: () => Promise<SkyComponent>; onLost: () => void; replay: boolean }) {
   const { view, set } = useView();
   const howOpen = view.how !== null;
   const [Sky, setSky] = useState<SkyComponent | null>(null);
@@ -148,7 +148,8 @@ function SkyPage({ loadSky, onLost }: { loadSky: () => Promise<SkyComponent>; on
         </Drawer>
         {Sky !== null && <Sky onContextLost={onLost} />}
         <div className="sky-side">
-          <SidePanel />
+          {/* A coin's life is replayed from its card only here, where the scrubber is. */}
+          <SidePanel lifeReplay={replay} />
         </div>
         <Colophon className="colophon sky-colophon" />
       </div>
@@ -170,6 +171,6 @@ export function App(p: { features?: Features; webgl?: () => boolean; loadSky?: (
   if (features.sky && !narrow && webgl.current === null) webgl.current = (p.webgl ?? hasWebGL)();
   const page = pageMode(features, webgl.current ?? false, narrow, lost);
   const onLost = useCallback(() => setLost(true), []);
-  if (page.mode === 'sky') return <SkyPage loadSky={p.loadSky ?? loadSkyView} onLost={onLost} />;
+  if (page.mode === 'sky') return <SkyPage loadSky={p.loadSky ?? loadSkyView} onLost={onLost} replay={features.replay} />;
   return <TablesOnly notice={page.notice} />;
 }

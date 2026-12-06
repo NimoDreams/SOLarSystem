@@ -17,6 +17,11 @@ export interface ReplayClock {
   to: number;
   /** Set while one coin's life is on the ruler. */
   life: { companyId: string; mint: string } | null;
+  /**
+   * A life started before the launch record was in: held at its launch, not playing, until the scrubber plays it
+   * when the record arrives. Any move of the visitor's (pause, seek, step, play, live) ends the wait.
+   */
+  waiting: boolean;
   /** Under reduced motion: seconds of play not yet spent on a whole day. */
   heldSec: number;
 }
@@ -30,13 +35,14 @@ export type ClockAction =
   | { type: 'live' }
   | { type: 'speed'; speed: Speed }
   | { type: 'tick'; dtSec: number; reducedMotion: boolean }
-  | { type: 'life'; companyId: string; mint: string; launchedAt: number };
+  /** `wait`: the launch record is not in yet; the life holds at its launch until played. */
+  | { type: 'life'; companyId: string; mint: string; launchedAt: number; wait?: boolean };
 
 const fin = Number.isFinite;
 
 /** The live clock at the data's time `nowSec`, on the 30-day ruler. */
 export function liveClock(nowSec: number): ReplayClock {
-  return { t: null, playing: false, speed: 'fast', from: nowSec - RULER_SEC, to: nowSec, life: null, heldSec: 0 };
+  return { t: null, playing: false, speed: 'fast', from: nowSec - RULER_SEC, to: nowSec, life: null, heldSec: 0, waiting: false };
 }
 
 /** Back to live: the ruler keeps its end and is 30 days long again; the next `now` moves it on. */
@@ -46,7 +52,7 @@ const toLive = (c: ReplayClock): ReplayClock => ({ ...liveClock(c.to), speed: c.
 function seek(c: ReplayClock, t: number): ReplayClock {
   if (!fin(t)) return c;
   if (t >= c.to - REPLAY.snapShare * (c.to - c.from)) return toLive(c);
-  return { ...c, t: Math.max(c.from, t), heldSec: 0 };
+  return { ...c, t: Math.max(c.from, t), heldSec: 0, waiting: false };
 }
 
 /** Moves a playing replay on by `sec` of data; reaching the ruler's end is live. */
@@ -68,13 +74,13 @@ export function reduceClock(c: ReplayClock, a: ClockAction): ReplayClock {
       // an hour. Clamped at the ruler's start; reaching its end is live.
       if (!fin(a.bySec) || (c.t === null && a.bySec >= 0)) return c;
       const t = (c.t ?? c.to) + a.bySec;
-      return t >= c.to ? toLive(c) : { ...c, t: Math.max(c.from, t), heldSec: 0 };
+      return t >= c.to ? toLive(c) : { ...c, t: Math.max(c.from, t), heldSec: 0, waiting: false };
     }
     case 'play':
-      if (c.t === null) return { ...c, t: c.from, playing: true, heldSec: 0 };
-      return c.playing ? c : { ...c, playing: true };
+      if (c.t === null) return { ...c, t: c.from, playing: true, heldSec: 0, waiting: false };
+      return c.playing ? c : { ...c, playing: true, waiting: false };
     case 'pause':
-      return c.playing ? { ...c, playing: false } : c;
+      return c.playing || c.waiting ? { ...c, playing: false, waiting: false } : c;
     case 'live':
       return toLive(c);
     case 'speed':
@@ -94,7 +100,8 @@ export function reduceClock(c: ReplayClock, a: ClockAction): ReplayClock {
     case 'life': {
       if (!fin(a.launchedAt)) return c;
       const from = Math.min(a.launchedAt, c.to - REPLAY.lifeMinSec);
-      return { ...c, t: from, from, playing: true, speed: 'fast', life: { companyId: a.companyId, mint: a.mint }, heldSec: 0 };
+      const wait = a.wait === true;
+      return { ...c, t: from, from, playing: !wait, waiting: wait, speed: 'fast', life: { companyId: a.companyId, mint: a.mint }, heldSec: 0 };
     }
   }
 }
