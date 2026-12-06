@@ -1,5 +1,11 @@
+import { keys } from '@solarsystem/shared';
 import { describe, expect, it, vi } from 'vitest';
-import { coinOf, createEffects, emptyCoin, landingOf, MAX_MOVES, MAX_SHOTS, mayFly, wasOf, type CoinNow, type EffectsScene, type PlanetNow } from '../../src/scene/render/effects.js';
+import type { Fetcher } from '../../src/data/fetch.js';
+import { createStore, type Data } from '../../src/data/store.js';
+import { buildHistory, companiesAt, moonRowsAt, tierChangesBetween } from '../../src/replay/history.js';
+import { buildSky } from '../../src/scene/sky/model.js';
+import { sampleFiles } from '../data-fixtures.js';
+import { coinOf, createEffects, emptyCoin, landingOf, MAX_MOVES, MAX_SHOTS, mayFly, startMove, wasOf, type CoinNow, type EffectsScene, type PlanetNow } from '../../src/scene/render/effects.js';
 import { SCENE } from '../../src/scene/legend.js';
 import { ORBIT_STYLE } from '../../src/scene/render/overlay.js';
 import { PALETTE } from '../../src/scene/palette.js';
@@ -7,7 +13,7 @@ import { pieceSpeed, piecePoint } from '../../src/scene/sky/belt.js';
 import { hash01 } from '../../src/scene/sky/hash.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import { planetScale, projectTo } from '../../src/scene/sky/project.js';
-import type { BeltShape, Camera, Dir, SkyMoon, SkyPlanet, Viewport } from '../../src/scene/types.js';
+import type { BeltShape, Camera, Dir, SceneEvent, SkyModel, SkyMoon, SkyPlanet, Viewport } from '../../src/scene/types.js';
 
 const VP: Viewport = { w: 1600, h: 900, scale: 1 };
 const CAM: Camera = { az: 0, tilt: 0, zoom: 1 };
@@ -516,4 +522,112 @@ describe('wasOf: where a promoted or demoted coin was, never invented', () => {
     expect(wasOf([model({ pieces: [], moons: ['c'] }), model({ pieces: [], moons: ['c'] })], 'p', 'c', 'piece', out)).toBe(false);
     expect(wasOf([model({ pieces: ['c'], moons: [] }), model({ pieces: ['c'], moons: [] })], 'p', 'c', 'moon', out)).toBe(false);
   });
+});
+
+describe('a replayed step of the sample: its promotion is shown', () => {
+  /** The sample as the page holds it once the scrubber was reached for: tables and the state file loaded. */
+  async function loaded(): Promise<Data> {
+    const files = sampleFiles();
+    const BASE = '/data/v1/';
+    const fetcher: Fetcher = async (url) => {
+      const bytes = files.get(url.slice(BASE.length));
+      return bytes === undefined ? { ok: false, status: 404, bytes: new Uint8Array() } : { ok: true, status: 200, bytes: new Uint8Array(bytes) };
+    };
+    const polls: unknown[] = [];
+    const setTimer = ((fn: unknown, ms: number) => (ms === 30_000 ? polls.push(fn) : 0)) as unknown as typeof setTimeout;
+    const store = createStore({ fetcher, base: BASE, now: () => Date.UTC(2027, 0, 1), sample: true, setTimer, isHidden: () => false, warn: () => {} });
+    store.start();
+    await vi.waitFor(() => expect(polls).toHaveLength(1));
+    store.needReplay();
+    await vi.waitFor(() => expect(store.get().tablesState).toBe('ready'), { timeout: 5000 });
+    await vi.waitFor(() => expect(store.get().replay.state).not.toBeNull(), { timeout: 5000 });
+    store.stop();
+    expect(files.has(keys.replayState)).toBe(true);
+    return store.get();
+  }
+
+  /** Poop on Nvidia, a moon since 5 Dec 16:56 UTC: recorded in the 16:00 hour. */
+  const POOP = '9CJitU1qjFAZwgELvKWnEqv6MYvhMnvtEtbEMvDzBPKw';
+  const T0 = Date.UTC(2026, 11, 5, 15, 54) / 1000;
+  const T1 = Date.UTC(2026, 11, 5, 16) / 1000;
+
+  /** The step from T0 to T1 at the slow speed: the sky before and after, and what it plays, in the order played. */
+  async function step() {
+    const d = await loaded();
+    const h = buildHistory({ coins: d.coins, state: d.replay.state, fadeAfterDays: d.rules.fadeAfterDays.value });
+    const sky = (t: number): SkyModel => buildSky({ companies: companiesAt(d.companies, h, t), moons: moonRowsAt(h, t), nowSec: t });
+    // As the replay hands them on: only for a coin the sky draws at T1.
+    const drawn = new Set(companiesAt(d.companies, h, T1).flatMap((c) => (c.planet?.bodies ?? []).map((b) => `${b[0]}|${c.id}`)));
+    const events = (tierChangesBetween(h, T0, T1) as Array<Extract<SceneEvent, { kind: 'promoted' | 'demoted' }>>).filter((e) => drawn.has(`${e.mint}|${e.companyId}`));
+    return { before: sky(T0), after: sky(T1), events };
+  }
+
+  /** Plays the step's moves as the renderer does, with `selected` the selected planet, and draws once facing it. */
+  function play(s: Awaited<ReturnType<typeof step>>, selected: string, shown: (companyId: string) => boolean, facing = selected) {
+    const fx = createEffects({ reducedMotion: false, glow: GLOW });
+    for (const e of s.events) startMove(fx, e, [s.after, s.before], { shown: shown(e.companyId), priority: e.companyId === selected }, 0);
+    const target = s.after.planets.find((p) => p.id === facing)!;
+    const cam: Camera = { az: target.place.dir.az, tilt: target.place.dir.el, zoom: 1 };
+    const looked: string[] = [];
+    const r = recorder();
+    fx.draw({
+      ctx: r.ctx,
+      cam,
+      vp: VP,
+      timeSec: 0,
+      clockSec: 0.4,
+      planet: (id, out) => {
+        const p = s.after.planets.find((q) => q.id === id);
+        if (p === undefined) return false;
+        out.az = p.place.dir.az;
+        out.el = p.place.dir.el;
+        out.radius = p.place.radius;
+        out.belt = p.belt;
+        return true;
+      },
+      coin: (id, mint, out, hint) => {
+        const p = s.after.planets.find((q) => q.id === id);
+        const as = p === undefined ? null : coinOf(p, mint, out, hint);
+        if (as !== null) looked.push(mint);
+        return as;
+      },
+    });
+    return { fx, r, looked };
+  }
+
+  it('the step from 15:54 to 16:00 on 5 Dec holds more tier changes than the cap, the promotion of Poop after them', async () => {
+    const s = await step();
+    const at = s.events.findIndex((e) => e.mint === POOP);
+    expect(s.events[at]).toEqual({ kind: 'promoted', companyId: 'nvidia', mint: POOP });
+    // The cause of the move once missed: the cap was full of other planets' changes before it came.
+    expect(at).toBeGreaterThanOrEqual(MAX_MOVES);
+    // The sky before has it as a belt piece, the sky after as a moon.
+    const nvidia = (m: SkyModel) => m.planets.find((p) => p.id === 'nvidia')!;
+    expect(nvidia(s.before).pieces.mints).toContain(POOP);
+    expect(nvidia(s.after).moons.map((m) => m.mint)).toContain(POOP);
+  }, 20_000);
+
+  it('with Nvidia selected, its promotion is drawn even when every other change of the step is in view', async () => {
+    const s = await step();
+    const { r, looked } = play(s, 'nvidia', () => true);
+    expect(looked).toContain(POOP);
+    expect(r.of('arc').some((c) => c.fill === PALETTE['--gold-glow'])).toBe(true);
+  }, 20_000);
+
+  it('with nothing selected, a change for a planet out of view takes no slot: Poop is drawn when only Nvidia is in view', async () => {
+    const s = await step();
+    expect(play(s, 'none', (id) => id === 'nvidia', 'nvidia').looked).toEqual([POOP]);
+  }, 20_000);
+
+  it('a recorded demotion of the same step is drawn for its selected planet, in ink, from the moon it was', async () => {
+    const s = await step();
+    // Tesla's, in a step with more other changes than the cap.
+    const demoted = s.events.find((e) => e.kind === 'demoted' && e.companyId === 'tesla')!;
+    expect(s.events.filter((e) => e !== demoted).length).toBeGreaterThanOrEqual(MAX_MOVES);
+    expect(s.before.planets.find((p) => p.id === 'tesla')!.moons.map((m) => m.mint)).toContain(demoted.mint);
+    expect(s.after.planets.find((p) => p.id === 'tesla')!.pieces.mints).toContain(demoted.mint);
+    const { r, looked } = play(s, demoted.companyId, () => true);
+    expect(looked).toContain(demoted.mint);
+    expect(r.of('arc').some((c) => c.fill === PALETTE['--ink'])).toBe(true);
+  }, 20_000);
 });

@@ -9,7 +9,7 @@ import { blendInto } from '../sky/glide.js';
 import { planetOnScreen } from '../sky/project.js';
 import type { Camera, Dir, RendererFactory, Selection, SkyModel, SkyPlanet, Viewport } from '../types.js';
 import { createBelts, type Belt } from './belts.js';
-import { coinOf, createEffects, emptyCoin, landingOf, mayFly, wasOf, type CoinNow, type PlanetNow } from './effects.js';
+import { coinOf, createEffects, landingOf, mayFly, startMove, type CoinNow, type PlanetNow } from './effects.js';
 import { drawGlobe, globeExtent } from './globe.js';
 import { createOverlay, VEIL, type Placed } from './overlay.js';
 import { drawGraticule, drawPaper } from './paper.js';
@@ -332,6 +332,14 @@ export const createRenderer: RendererFactory = (host, o) => {
     return true;
   };
 
+  /** Whether planet `i` of the model is in view now (at its place in the model: mid-glide, near enough). */
+  function inView(i: number, view: Viewport): boolean {
+    const at = planetOnScreen(model!.planets[i]!.place.dir, cam, view);
+    if (at === null) return false;
+    const reach = drawn[i]!.reach * at.px;
+    return at.x + reach > 0 && at.x - reach < view.w && at.y + reach > 0 && at.y - reach < view.h;
+  }
+
   /** A coin as the model drawn now has it, for promotions and demotions. */
   const coinNow = (companyId: string, mint: string, out: CoinNow, hint: number): 'piece' | 'moon' | null => {
     const i = indexOf.get(companyId);
@@ -418,12 +426,12 @@ export const createRenderer: RendererFactory = (host, o) => {
       changed = true;
       if (model === null) return;
       if (e.kind === 'promoted' || e.kind === 'demoted') {
-        // From where the coin was: the model drawn now when it still has it so (the event came before the data that
-        // shows it), otherwise the model before. Found in neither, it is not shown: no position is invented.
-        const from = emptyCoin();
-        if (wasOf([model, previous], e.companyId, e.mint, e.kind === 'promoted' ? 'piece' : 'moon', from)) {
-          effects.move({ kind: e.kind, companyId: e.companyId, mint: e.mint, from }, clockSec);
-        }
+        // Only for a planet in view now, from where the coin was: the model drawn now when it still has it so (the
+        // event came before the data that shows it), otherwise the model before. Found in neither, it is not shown:
+        // no position is invented. The selected planet's own goes first.
+        const i = indexOf.get(e.companyId);
+        if (i === undefined || vp === null) return;
+        startMove(effects, e, [model, previous], { shown: inView(i, vp), priority: selection.planet === e.companyId }, clockSec);
         return;
       }
       if (e.kind !== 'launch') return;

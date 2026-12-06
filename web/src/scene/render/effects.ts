@@ -113,6 +113,25 @@ export function wasOf(
   return false;
 }
 
+/**
+ * Starts the move a promotion or demotion shows, as the renderer does: only for a planet in view (`shown`; one out of
+ * view would take a slot and show nothing), and only from where the coin was in `models` (see wasOf). Says whether
+ * it was handed to `fx` (which may still refuse it: reduced motion, the cap).
+ */
+export function startMove(
+  fx: Pick<Effects, 'move'>,
+  e: { kind: 'promoted' | 'demoted'; companyId: string; mint: string },
+  models: ReadonlyArray<Pick<SkyModel, 'planets'> | null>,
+  o: { shown: boolean; priority: boolean },
+  clockSec: number,
+): boolean {
+  if (!o.shown) return false;
+  const from = emptyCoin();
+  if (!wasOf(models, e.companyId, e.mint, e.kind === 'promoted' ? 'piece' : 'moon', from)) return false;
+  fx.move({ kind: e.kind, companyId: e.companyId, mint: e.mint, from, priority: o.priority }, clockSec);
+  return true;
+}
+
 /** One promotion or demotion being shown: `from` is the coin where it was (a piece when promoted, a moon when demoted). */
 interface Move {
   kind: 'promoted' | 'demoted';
@@ -124,6 +143,8 @@ interface Move {
   seen: boolean;
   /** Where the coin was last found where it goes (CoinNow.index), -1 before. */
   index: number;
+  /** Its planet is the selected one: it may take the slot of a move not yet drawn that is not. */
+  priority: boolean;
 }
 
 /** One launch being shown. */
@@ -160,9 +181,10 @@ export interface Effects {
   flying(clockSec: number): number;
   /**
    * Starts a promotion or demotion at `clockSec`, from where the coin was (its piece when promoted, its moon when
-   * demoted). Under reduced motion, or with MAX_MOVES already running, it is not shown.
+   * demoted). Under reduced motion it is not shown, nor with MAX_MOVES already running, unless it has `priority`
+   * (its planet is the selected one) and one of them has none and has not been drawn yet: that one gives way.
    */
-  move(m: { kind: 'promoted' | 'demoted'; companyId: string; mint: string; from: CoinNow }, clockSec: number): void;
+  move(m: { kind: 'promoted' | 'demoted'; companyId: string; mint: string; from: CoinNow; priority?: boolean }, clockSec: number): void;
   /** How many promotions and demotions are running at `clockSec`. */
   moving(clockSec: number): number;
   /** True while anything is to be drawn, and for the one frame after, which clears the last of it. */
@@ -423,8 +445,13 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
     move(m, clockSec) {
       if (o.reducedMotion) return;
       forgetMoves(clockSec);
-      if (moves.length >= MAX_MOVES) return;
-      moves.push({ kind: m.kind, companyId: m.companyId, mint: m.mint, from: { ...m.from }, startSec: clockSec, seen: false, index: -1 });
+      const priority = m.priority === true;
+      if (moves.length >= MAX_MOVES) {
+        const gives = priority ? moves.findIndex((x) => !x.priority && !x.seen) : -1;
+        if (gives < 0) return;
+        moves.splice(gives, 1);
+      }
+      moves.push({ kind: m.kind, companyId: m.companyId, mint: m.mint, from: { ...m.from }, startSec: clockSec, seen: false, index: -1, priority });
     },
 
     moving(clockSec) {
