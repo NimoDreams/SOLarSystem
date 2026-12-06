@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { coinOf, createEffects, landingOf, MAX_MOVES, MAX_SHOTS, mayFly, type CoinNow, type EffectsScene, type PlanetNow } from '../../src/scene/render/effects.js';
+import { coinOf, createEffects, emptyCoin, landingOf, MAX_MOVES, MAX_SHOTS, mayFly, wasOf, type CoinNow, type EffectsScene, type PlanetNow } from '../../src/scene/render/effects.js';
 import { SCENE } from '../../src/scene/legend.js';
+import { ORBIT_STYLE } from '../../src/scene/render/overlay.js';
 import { PALETTE } from '../../src/scene/palette.js';
 import { pieceSpeed, piecePoint } from '../../src/scene/sky/belt.js';
 import { hash01 } from '../../src/scene/sky/hash.js';
@@ -16,7 +17,7 @@ const DOT: BeltShape = { inner: 1e-9, outer: 1e-9, squash: 1, tilt: 0 };
 const RAD = Math.PI / 180;
 
 /** Every call, to the projection and to the context, in the order made: a point drawn can be traced to its direction. */
-const LOG: Array<{ op: string; args: number[]; ok?: boolean; fill?: string; stroke?: string }> = [];
+const LOG: Array<{ op: string; args: number[]; ok?: boolean; fill?: string; stroke?: string; alpha?: number; comp?: string }> = [];
 
 vi.mock('../../src/scene/sky/project.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/scene/sky/project.js')>();
@@ -32,11 +33,11 @@ vi.mock('../../src/scene/sky/project.js', async (importOriginal) => {
 
 /** A 2D context that records the calls the effects make and ignores the rest. */
 function recorder() {
-  const calls: Array<{ op: string; args: number[]; fill: string; stroke: string }> = [];
+  const calls: Array<{ op: string; args: number[]; fill: string; stroke: string; alpha: number; comp: string }> = [];
   const log =
     (op: string) =>
     (...args: unknown[]) => {
-      const c = { op, args: args.filter((a): a is number => typeof a === 'number'), fill: ctx.fillStyle, stroke: ctx.strokeStyle };
+      const c = { op, args: args.filter((a): a is number => typeof a === 'number'), fill: ctx.fillStyle, stroke: ctx.strokeStyle, alpha: ctx.globalAlpha, comp: ctx.globalCompositeOperation };
       calls.push(c);
       LOG.push(c);
     };
@@ -53,6 +54,7 @@ function recorder() {
     moveTo: log('moveTo'),
     lineTo: log('lineTo'),
     arc: log('arc'),
+    ellipse: log('ellipse'),
     drawImage: log('drawImage'),
   };
   return { ctx: ctx as unknown as CanvasRenderingContext2D, calls, of: (op: string) => calls.filter((c) => c.op === op) };
@@ -65,7 +67,7 @@ function scene(
   clockSec: number,
   planets: Record<string, { at: Dir; belt?: BeltShape }>,
   cam: Camera = CAM,
-  o: { timeSec?: number; coins?: Record<string, Partial<CoinNow> & { as: 'piece' | 'moon' }> } = {},
+  o: { timeSec?: number; coins?: Record<string, Partial<CoinNow> & { as: 'piece' | 'moon' }>; hints?: number[] } = {},
 ): EffectsScene {
   return {
     ctx,
@@ -73,7 +75,8 @@ function scene(
     vp: VP,
     timeSec: o.timeSec ?? 0,
     clockSec,
-    coin: (_id: string, mint: string, out: CoinNow) => {
+    coin: (_id: string, mint: string, out: CoinNow, hint: number) => {
+      o.hints?.push(hint);
       const c = o.coins?.[mint];
       if (c === undefined) return null;
       Object.assign(out, c);
@@ -246,10 +249,10 @@ describe('promotions and demotions', () => {
   /** The belt piece the coin was, and the moon it is now (orbit in planet radii, radius in css px). */
   const PIECE = { phase: 0.4, t: 0.5 };
   const MOON: SkyMoon = { mint: 'm', name: null, orbit: 3, radius: 5, share: 0.5, speed: 0.1, phase: 2.2 };
-  const asMoon = { as: 'moon' as const, phase: MOON.phase, speed: MOON.speed, orbit: MOON.orbit, radius: MOON.radius };
-  const asPiece = { as: 'piece' as const, ...PIECE };
-  const promoted = (mint = 'm', companyId = 'p') => ({ kind: 'promoted' as const, companyId, mint, from: { ...PIECE, orbit: 0, speed: 0, radius: 0 } });
-  const demoted = (mint = 'm') => ({ kind: 'demoted' as const, companyId: 'p', mint, from: { phase: MOON.phase, t: 0, orbit: MOON.orbit, speed: MOON.speed, radius: MOON.radius } });
+  const asMoon = { as: 'moon' as const, phase: MOON.phase, speed: MOON.speed, orbit: MOON.orbit, radius: MOON.radius, index: 0 };
+  const asPiece = { as: 'piece' as const, ...PIECE, index: 7 };
+  const promoted = (mint = 'm', companyId = 'p') => ({ kind: 'promoted' as const, companyId, mint, from: { ...PIECE, orbit: 0, speed: 0, radius: 0, index: 7 } });
+  const demoted = (mint = 'm') => ({ kind: 'demoted' as const, companyId: 'p', mint, from: { phase: MOON.phase, t: 0, orbit: MOON.orbit, speed: MOON.speed, radius: MOON.radius, index: 0 } });
 
   /** Where the scene draws a point given in planet radii from the centre of a planet of radius 20 at AT. */
   function onScreen(at: { x: number; y: number }): { x: number; y: number } {
@@ -396,11 +399,121 @@ describe('promotions and demotions', () => {
       pieces: { mints: ['x', 'y'], phase: new Float32Array([0.5, 1.5]), t: new Float32Array([0.25, 0.75]) },
       moons: [MOON],
     } as unknown as SkyPlanet;
-    const out: CoinNow = { phase: 0, t: 0, orbit: 0, speed: 0, radius: 0 };
+    const out: CoinNow = emptyCoin();
     expect(coinOf(planet, 'y', out)).toBe('piece');
-    expect(out).toMatchObject({ phase: 1.5, t: 0.75 });
+    expect(out).toMatchObject({ phase: 1.5, t: 0.75, index: 1 });
     expect(coinOf(planet, 'm', out)).toBe('moon');
-    expect(out).toMatchObject({ phase: MOON.phase, orbit: MOON.orbit, speed: MOON.speed, radius: MOON.radius });
+    expect(out).toMatchObject({ phase: MOON.phase, orbit: MOON.orbit, speed: MOON.speed, radius: MOON.radius, index: 0 });
     expect(coinOf(planet, 'zzz', out)).toBeNull();
+    // A hint that still names the coin is taken; a stale one (the belt changed) falls back to the search.
+    expect(coinOf(planet, 'x', out, 0)).toBe('piece');
+    expect(out.index).toBe(0);
+    expect(coinOf(planet, 'y', out, 0)).toBe('piece');
+    expect(out.index).toBe(1);
+    expect(coinOf(planet, 'm', out, 1)).toBe('moon');
+    expect(coinOf(planet, 'zzz', out, 0)).toBeNull();
+  });
+
+  /** The orbit strokes a move draws (not the clear): [centre x, centre y, a, b, tilt, start, end], with their opacity. */
+  const orbits = (r: ReturnType<typeof recorder>) =>
+    r.calls.filter((c, i) => c.op === 'ellipse' && c.comp === 'source-over' && r.calls.slice(i + 1).find((d) => d.op === 'stroke')?.stroke === ORBIT_STYLE);
+
+  it('on a promotion the new orbit draws itself behind the point: its sweep grows with the share and is whole at the end', () => {
+    const timeSec = 5;
+    let last = -1;
+    for (const share of [0.1, 0.3, 0.6, 0.9, 1 - 1e-4]) {
+      const fx = createEffects({ reducedMotion: false, glow: GLOW });
+      fx.move(promoted(), 0);
+      const r = recorder();
+      fx.draw(scene(r.ctx, share * SCENE.promoteSec, { p: { at: AT } }, CAM, { timeSec, coins: { m: asMoon } }));
+      // The overlay's whole orbit is cleared first.
+      const clear = r.of('ellipse').filter((c) => c.comp === 'destination-out');
+      expect(clear).toHaveLength(1);
+      expect(clear[0]!.args[6]! - clear[0]!.args[5]!).toBeCloseTo(2 * Math.PI, 9);
+      const drawn = orbits(r);
+      expect(drawn).toHaveLength(1);
+      const [, , a, b, , start, end] = drawn[0]!.args as number[];
+      const sweep = end! - start!;
+      expect(sweep).toBeGreaterThan(last);
+      last = sweep;
+      // On the moon's own orbit, ending at the point.
+      const c = { x: 0, y: 0, z: 0 };
+      projectTo(c, AT.az, AT.el, CAM, VP);
+      expect(a).toBeCloseTo(MOON.orbit * 20 * VP.scale * planetScale(CAM.zoom, c.z), 6);
+      expect(b! / a!).toBeCloseTo(BELT.squash, 9);
+    }
+    expect(last).toBeCloseTo(2 * Math.PI, 3);
+  });
+
+  it('on a demotion the old orbit fades, whole, to nothing', () => {
+    let last = 2;
+    for (const share of [0.05, 0.4, 0.8, 1 - 1e-4]) {
+      const fx = createEffects({ reducedMotion: false, glow: GLOW });
+      fx.move(demoted(), 0);
+      const r = recorder();
+      fx.draw(scene(r.ctx, share * SCENE.promoteSec, { p: { at: AT } }, CAM, { coins: { m: asPiece } }));
+      expect(r.of('ellipse').filter((c) => c.comp === 'destination-out')).toEqual([]);
+      const drawn = orbits(r);
+      expect(drawn).toHaveLength(1);
+      expect(drawn[0]!.args[6]! - drawn[0]!.args[5]!).toBeCloseTo(2 * Math.PI, 9);
+      expect(drawn[0]!.alpha).toBeLessThan(last);
+      last = drawn[0]!.alpha;
+    }
+    expect(last).toBeLessThan(1e-3);
+  });
+
+  it('a promotion ends as the overlay draws the moon: the ring faded out, the disc whole and outlined in ink', () => {
+    const fx = createEffects({ reducedMotion: false, glow: GLOW });
+    fx.move(promoted(), 0);
+    const r = recorder();
+    fx.draw(scene(r.ctx, SCENE.promoteSec * (1 - 1e-4), { p: { at: AT } }, CAM, { coins: { m: asMoon } }));
+    const ringStroke = r.calls.find((c) => c.op === 'stroke' && c.stroke === PALETTE['--gold'])!;
+    expect(ringStroke.alpha).toBeLessThan(1e-3);
+    const c = { x: 0, y: 0, z: 0 };
+    projectTo(c, AT.az, AT.el, CAM, VP);
+    const disc = MOON.radius * VP.scale * planetScale(CAM.zoom, c.z);
+    const outline = r.calls.findIndex((x, i) => x.op === 'arc' && Math.abs(x.args[2]! - disc) < 1e-2 && r.calls[i + 1]?.op === 'stroke' && r.calls[i + 1]?.stroke === PALETTE['--ink']);
+    expect(outline).toBeGreaterThan(-1);
+  });
+
+  it('looks the coin up where it was last found, frame after frame', () => {
+    const fx = createEffects({ reducedMotion: false, glow: GLOW });
+    fx.move(promoted(), 0);
+    const hints: number[] = [];
+    for (const clock of [0.1, 0.2, 0.3]) fx.draw(scene(recorder().ctx, clock, { p: { at: AT } }, CAM, { coins: { m: asMoon }, hints }));
+    expect(hints).toEqual([-1, asMoon.index, asMoon.index]);
+  });
+});
+
+describe('wasOf: where a promoted or demoted coin was, never invented', () => {
+  const pieces = (mints: string[]) => ({ mints, phase: new Float32Array(mints.map((_, i) => 0.1 * (i + 1))), t: new Float32Array(mints.map(() => 0.5)) });
+  const moon = (mint: string): SkyMoon => ({ mint, name: null, orbit: 3, radius: 4, share: 0, speed: 0.1, phase: 1 });
+  const model = (p: { pieces: string[]; moons: string[] }) => ({ planets: [{ id: 'p', pieces: pieces(p.pieces), moons: p.moons.map(moon) } as unknown as SkyPlanet] });
+
+  it('takes it from the model drawn now when that still has it in its old form', () => {
+    const out = emptyCoin();
+    expect(wasOf([model({ pieces: ['a', 'c'], moons: [] }), model({ pieces: ['c'], moons: [] })], 'p', 'c', 'piece', out)).toBe(true);
+    expect(out.phase).toBeCloseTo(0.2, 6);
+  });
+
+  it('otherwise from the model before', () => {
+    const out = emptyCoin();
+    expect(wasOf([model({ pieces: [], moons: ['c'] }), model({ pieces: ['x', 'y', 'c'], moons: [] })], 'p', 'c', 'piece', out)).toBe(true);
+    expect(out.phase).toBeCloseTo(0.3, 6);
+    expect(wasOf([model({ pieces: ['c'], moons: [] }), model({ pieces: [], moons: ['c'] })], 'p', 'c', 'moon', out)).toBe(true);
+    expect(out.orbit).toBe(3);
+  });
+
+  it('is false when neither model has it, or the company, or there is no model before', () => {
+    const out = emptyCoin();
+    expect(wasOf([model({ pieces: ['a'], moons: ['b'] }), model({ pieces: ['a'], moons: [] })], 'p', 'c', 'piece', out)).toBe(false);
+    expect(wasOf([model({ pieces: ['c'], moons: [] }), null], 'q', 'c', 'piece', out)).toBe(false);
+    expect(wasOf([model({ pieces: [], moons: ['c'] }), null], 'p', 'c', 'piece', out)).toBe(false);
+  });
+
+  it('is false when both have it only in its new form', () => {
+    const out = emptyCoin();
+    expect(wasOf([model({ pieces: [], moons: ['c'] }), model({ pieces: [], moons: ['c'] })], 'p', 'c', 'piece', out)).toBe(false);
+    expect(wasOf([model({ pieces: ['c'], moons: [] }), model({ pieces: ['c'], moons: [] })], 'p', 'c', 'moon', out)).toBe(false);
   });
 });

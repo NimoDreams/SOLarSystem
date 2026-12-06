@@ -13,8 +13,8 @@ import type { Camera, Selection, SkyModel, SkyPlanet, SkyStar, Viewport } from '
 import { globeExtent } from './globe.js';
 
 const TAU = 2 * Math.PI;
-const ORBIT_STYLE = ink(0.28);
-const ORBIT_WIDTH = 0.8;
+export const ORBIT_STYLE = ink(0.28);
+export const ORBIT_WIDTH = 0.8;
 const ORBIT_TICKS = 36;
 const ORBIT_TICK = 2.4;
 /** Orbits of planets smaller than this carry no ticks unless the planet is selected. */

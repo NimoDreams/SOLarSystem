@@ -9,7 +9,7 @@ import { blendInto } from '../sky/glide.js';
 import { planetOnScreen } from '../sky/project.js';
 import type { Camera, Dir, RendererFactory, Selection, SkyModel, SkyPlanet, Viewport } from '../types.js';
 import { createBelts, type Belt } from './belts.js';
-import { coinOf, createEffects, landingOf, mayFly, type CoinNow, type PlanetNow } from './effects.js';
+import { coinOf, createEffects, emptyCoin, landingOf, mayFly, wasOf, type CoinNow, type PlanetNow } from './effects.js';
 import { drawGlobe, globeExtent } from './globe.js';
 import { createOverlay, VEIL, type Placed } from './overlay.js';
 import { drawGraticule, drawPaper } from './paper.js';
@@ -333,9 +333,9 @@ export const createRenderer: RendererFactory = (host, o) => {
   };
 
   /** A coin as the model drawn now has it, for promotions and demotions. */
-  const coinNow = (companyId: string, mint: string, out: CoinNow): 'piece' | 'moon' | null => {
+  const coinNow = (companyId: string, mint: string, out: CoinNow, hint: number): 'piece' | 'moon' | null => {
     const i = indexOf.get(companyId);
-    return i === undefined || model === null ? null : coinOf(model.planets[i]!, mint, out);
+    return i === undefined || model === null ? null : coinOf(model.planets[i]!, mint, out, hint);
   };
 
   function setModel(m: SkyModel): void {
@@ -420,13 +420,9 @@ export const createRenderer: RendererFactory = (host, o) => {
       if (e.kind === 'promoted' || e.kind === 'demoted') {
         // From where the coin was: the model drawn now when it still has it so (the event came before the data that
         // shows it), otherwise the model before. Found in neither, it is not shown: no position is invented.
-        const was = e.kind === 'promoted' ? 'piece' : 'moon';
-        const from: CoinNow = { phase: 0, t: 0, orbit: 0, speed: 0, radius: 0 };
-        for (const m of [model, previous]) {
-          const p = m?.planets.find((q) => q.id === e.companyId);
-          if (p === undefined || coinOf(p, e.mint, from) !== was) continue;
+        const from = emptyCoin();
+        if (wasOf([model, previous], e.companyId, e.mint, e.kind === 'promoted' ? 'piece' : 'moon', from)) {
           effects.move({ kind: e.kind, companyId: e.companyId, mint: e.mint, from }, clockSec);
-          return;
         }
         return;
       }

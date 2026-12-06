@@ -4,8 +4,9 @@
 // where the factory and the planet are now, so a flight stays attached while the sky turns or the planet glides; a
 // trace is drawn piece by piece, and a piece with an end behind the viewer is left out, so no line crosses the viewer.
 // Promotions and demotions (visual direction 5.5, cut down): over promoteSec a gold point travels from where the coin's
-// belt piece was to where its moon is now while the moon's disc grows from nothing, and a thin gold ring closes on the
-// moon at the end; a demotion is the reverse in ink, without the ring. They never change the model, and are drawn only
+// belt piece was to where its moon is now while its ruled orbit draws itself behind it and the moon's disc grows from
+// nothing, and a thin gold ring closes on the moon at the end, fading; a demotion is the reverse in ink, without the
+// ring, the old orbit fading. They never change the model, and are drawn only
 // where the coin is drawn: no position is ever invented.
 // Drawn on the over layer's 2D canvas. A frame allocates nothing.
 import { SCENE } from '../legend.js';
@@ -13,8 +14,8 @@ import { PALETTE, withAlpha } from '../palette.js';
 import { pieceSpeed } from '../sky/belt.js';
 import { hash01 } from '../sky/hash.js';
 import { planetScale, projectTo, type Projected } from '../sky/project.js';
-import type { BeltShape, Camera, Dir, SceneEvent, SkyPlanet, Viewport } from '../types.js';
-import { MOON_DARK_TURN, MOON_HALO } from './overlay.js';
+import type { BeltShape, Camera, Dir, SceneEvent, SkyModel, SkyPlanet, Viewport } from '../types.js';
+import { MOON_DARK_TURN, MOON_HALO, ORBIT_STYLE, ORBIT_WIDTH } from './overlay.js';
 
 const TAU = 2 * Math.PI;
 const RAD = Math.PI / 180;
@@ -59,25 +60,57 @@ export interface CoinNow {
   orbit: number;
   speed: number;
   radius: number;
+  /** Where it was found: its index among the planet's pieces, or among its moons. */
+  index: number;
 }
 
-/** Fills `out` with `mint` as `p` has it: a belt piece, a moon, or neither (null). */
-export function coinOf(p: Pick<SkyPlanet, 'pieces' | 'moons'>, mint: string, out: CoinNow): 'piece' | 'moon' | null {
-  const i = p.pieces.mints.indexOf(mint);
+/** A CoinNow to fill. */
+export const emptyCoin = (): CoinNow => ({ phase: 0, t: 0, orbit: 0, speed: 0, radius: 0, index: -1 });
+
+/**
+ * Fills `out` with `mint` as `p` has it: a belt piece, a moon, or neither (null). `hint` is where it was found last
+ * (`out.index`): checked first, so a coin followed frame after frame is not searched for in the whole belt.
+ */
+export function coinOf(p: Pick<SkyPlanet, 'pieces' | 'moons'>, mint: string, out: CoinNow, hint = -1): 'piece' | 'moon' | null {
+  let i = hint >= 0 && p.pieces.mints[hint] === mint ? hint : -1;
+  let j = i < 0 && hint >= 0 && p.moons[hint]?.mint === mint ? hint : -1;
+  if (i < 0 && j < 0) {
+    i = p.pieces.mints.indexOf(mint);
+    if (i < 0) for (let n = 0; n < p.moons.length && j < 0; n++) if (p.moons[n]!.mint === mint) j = n;
+  }
   if (i >= 0) {
     out.phase = p.pieces.phase[i]!;
     out.t = p.pieces.t[i]!;
+    out.index = i;
     return 'piece';
   }
-  for (const m of p.moons) {
-    if (m.mint !== mint) continue;
-    out.phase = m.phase;
-    out.speed = m.speed;
-    out.orbit = m.orbit;
-    out.radius = m.radius;
-    return 'moon';
+  if (j < 0) return null;
+  const m = p.moons[j]!;
+  out.phase = m.phase;
+  out.speed = m.speed;
+  out.orbit = m.orbit;
+  out.radius = m.radius;
+  out.index = j;
+  return 'moon';
+}
+
+/**
+ * Where a coin was before a promotion (`was` 'piece') or a demotion ('moon'), filled into `out`: from the first of
+ * `models` (the model drawn now, then the one before) whose planet `companyId` has the coin in that form. False when
+ * none has: then the change is not shown, for no position is ever invented.
+ */
+export function wasOf(
+  models: ReadonlyArray<Pick<SkyModel, 'planets'> | null>,
+  companyId: string,
+  mint: string,
+  was: 'piece' | 'moon',
+  out: CoinNow,
+): boolean {
+  for (const m of models) {
+    const p = m?.planets.find((q) => q.id === companyId);
+    if (p !== undefined && coinOf(p, mint, out) === was) return true;
   }
-  return null;
+  return false;
 }
 
 /** One promotion or demotion being shown: `from` is the coin where it was (a piece when promoted, a moon when demoted). */
@@ -89,6 +122,8 @@ interface Move {
   startSec: number;
   /** Drawn at least once: one whose planet is behind the viewer at its first frame is not shown at all. */
   seen: boolean;
+  /** Where the coin was last found where it goes (CoinNow.index), -1 before. */
+  index: number;
 }
 
 /** One launch being shown. */
@@ -111,8 +146,8 @@ export interface EffectsScene {
   clockSec: number;
   /** Fills `out` with where the planet is now and says whether it is in the model. */
   planet: (id: string, out: PlanetNow) => boolean;
-  /** Fills `out` with the coin as the model has it now (see coinOf); null when the model does not draw it. */
-  coin: (companyId: string, mint: string, out: CoinNow) => 'piece' | 'moon' | null;
+  /** Fills `out` with the coin as the model has it now (see coinOf, and its `hint`); null when the model does not draw it. */
+  coin: (companyId: string, mint: string, out: CoinNow, hint: number) => 'piece' | 'moon' | null;
 }
 
 export interface Effects {
@@ -185,8 +220,8 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
   const a = [0, 0, 0];
   const b = [0, 0, 0];
   const dir = { az: 0, el: 0 };
-  const to: CoinNow = { phase: 0, t: 0, orbit: 0, speed: 0, radius: 0 };
-  const xy = { x: 0, y: 0 };
+  const to: CoinNow = emptyCoin();
+  const xy = { x: 0, y: 0, angle: 0 };
 
   const unit = (out: number[], az: number, el: number): void => {
     const c = Math.cos(el * RAD);
@@ -229,7 +264,7 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
   /**
    * The point `v` of the way from a piece (`piece`, on belt `belt`) to a moon (`moon`), both where they are at
    * `timeSec`, in planet radii from the planet's centre: across the belt's plane, the radius and the angle (the
-   * shorter way round) each part of the way, so the path is a short spiral. Written into `xy`.
+   * shorter way round) each part of the way, so the path is a short spiral. Written into `xy`, with the angle.
    */
   function between(belt: BeltShape, piece: CoinNow, moon: CoinNow, timeSec: number, v: number): void {
     const rho0 = belt.inner + piece.t * (belt.outer - belt.inner);
@@ -248,11 +283,16 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
     const st = Math.sin(belt.tilt);
     xy.x = x0 * ct - y0 * st;
     xy.y = x0 * st + y0 * ct;
+    xy.angle = angle;
   }
 
-  /** A moon's disc of radius `r` at (x, y): ink with its dark half, as the overlay draws it. */
-  function disc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  /** A moon's disc of radius `r` at (x, y), as the overlay draws it: on its paper halo, ink with its dark half, outlined. */
+  function disc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, hair: number): void {
     if (!(r > 0)) return;
+    ctx.fillStyle = PALETTE['--paper'];
+    ctx.beginPath();
+    ctx.arc(x, y, r + MOON_HALO * hair, 0, TAU);
+    ctx.fill();
     ctx.fillStyle = PALETTE['--ink'];
     ctx.beginPath();
     ctx.arc(x, y, r, 0, TAU);
@@ -261,6 +301,11 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
     ctx.beginPath();
     ctx.arc(x, y, r, MOON_DARK_TURN, MOON_DARK_TURN + Math.PI);
     ctx.fill();
+    ctx.strokeStyle = PALETTE['--ink'];
+    ctx.lineWidth = ORBIT_WIDTH * hair;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.stroke();
   }
 
   /** Draws the moves running now and forgets those over, or whose planet left the model or started behind the viewer. */
@@ -278,33 +323,58 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
       if (!front) continue;
       m.seen = true;
       // Where the coin goes must be drawn now; otherwise nothing is drawn this frame.
-      if (sc.coin(m.companyId, m.mint, to) !== (m.kind === 'promoted' ? 'moon' : 'piece')) continue;
+      if (sc.coin(m.companyId, m.mint, to, m.index) !== (m.kind === 'promoted' ? 'moon' : 'piece')) continue;
+      m.index = to.index;
       const piece = m.kind === 'promoted' ? m.from : to;
       const moon = m.kind === 'promoted' ? to : m.from;
       const px = k * planetScale(cam.zoom, end.z);
+      // The overlay's hairline at this zoom.
+      const hair = px * cam.zoom ** -0.6;
       const unit = now.radius * px;
       const share = age / SCENE.promoteSec;
       const u = easeOut(share);
-      // The moon's disc grows from nothing, or shrinks to it.
+      // How far along the point is, from the piece (0) to the moon (1).
+      const v = m.kind === 'promoted' ? u : 1 - u;
       const r = moon.radius * px;
-      const grown = m.kind === 'promoted' ? u : 1 - u;
+      const a = moon.orbit * unit;
+      const b = a * now.belt.squash;
       between(now.belt, piece, moon, sc.timeSec, 1);
       const mx = end.x + xy.x * unit;
       const my = end.y + xy.y * unit;
+      between(now.belt, piece, moon, sc.timeSec, v);
+      const x = end.x + xy.x * unit;
+      const y = end.y + xy.y * unit;
       ctx.globalAlpha = 1;
       if (m.kind === 'promoted') {
-        // The overlay has drawn the moon whole: what it drew there is cleared first.
+        // The overlay has drawn the orbit and the moon whole: what it drew of them is cleared first.
         ctx.globalCompositeOperation = 'destination-out';
+        ctx.lineWidth = ORBIT_WIDTH * hair + 2;
+        ctx.beginPath();
+        ctx.ellipse(end.x, end.y, a, b, now.belt.tilt, 0, TAU);
+        ctx.stroke();
         ctx.beginPath();
         ctx.arc(mx, my, r + MOON_HALO * px, 0, TAU);
         ctx.fill();
         ctx.globalCompositeOperation = 'source-over';
+        // The orbit draws itself behind the point, whole when it arrives.
+        ctx.strokeStyle = ORBIT_STYLE;
+        ctx.lineWidth = ORBIT_WIDTH * hair;
+        ctx.beginPath();
+        ctx.ellipse(end.x, end.y, a, b, now.belt.tilt, xy.angle - TAU * u, xy.angle);
+        ctx.stroke();
+      } else {
+        // The old orbit fades.
+        ctx.globalAlpha = 1 - u;
+        ctx.strokeStyle = ORBIT_STYLE;
+        ctx.lineWidth = ORBIT_WIDTH * hair;
+        ctx.beginPath();
+        ctx.ellipse(end.x, end.y, a, b, now.belt.tilt, 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
       }
-      disc(ctx, mx, my, r * grown);
+      // The moon's disc grows from nothing, or shrinks to it.
+      disc(ctx, mx, my, r * v, hair);
       // The point: gold with its glow on the way out, ink on the way back.
-      between(now.belt, piece, moon, sc.timeSec, m.kind === 'promoted' ? u : 1 - u);
-      const x = end.x + xy.x * unit;
-      const y = end.y + xy.y * unit;
       if (m.kind === 'promoted') {
         const g = GLOW_RADIUS * k;
         ctx.drawImage(glow!, x - g, y - g, 2 * g, 2 * g);
@@ -313,10 +383,10 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
       ctx.beginPath();
       ctx.arc(x, y, POINT_RADIUS * k, 0, TAU);
       ctx.fill();
-      // The ring closes on the moon at the end.
+      // The ring closes on the moon at the end, fading as a landing ring fades.
       if (m.kind === 'promoted' && share >= CLOSE_FROM) {
         const q = (share - CLOSE_FROM) / (1 - CLOSE_FROM);
-        ctx.globalAlpha = q;
+        ctx.globalAlpha = 1 - q;
         ctx.strokeStyle = PALETTE['--gold'];
         ctx.lineWidth = RING_WIDTH * k;
         ctx.beginPath();
@@ -354,7 +424,7 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
       if (o.reducedMotion) return;
       forgetMoves(clockSec);
       if (moves.length >= MAX_MOVES) return;
-      moves.push({ kind: m.kind, companyId: m.companyId, mint: m.mint, from: { ...m.from }, startSec: clockSec, seen: false });
+      moves.push({ kind: m.kind, companyId: m.companyId, mint: m.mint, from: { ...m.from }, startSec: clockSec, seen: false, index: -1 });
     },
 
     moving(clockSec) {
