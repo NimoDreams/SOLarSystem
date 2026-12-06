@@ -167,6 +167,8 @@ When an asteroid crosses the moon bar it brightens, leaves the belt outward alon
 
 *Note, 5 Dec 2026:* not built; the owner cut it from plan 4. A promotion, a demotion and a star becoming a planet (5.6) are redrawn in their new form at the next update, without animation.
 
+*Note, 6 Dec 2026 (plan 5, `site-v4`):* promotion and demotion are built, on the live sky and in a replay, over 1.6 s, not 2.5 s. On a promotion a gold point travels from the coin's belt piece to its moon along a short spiral, easing out, while the moon's disc grows from nothing, its ruled orbit draws itself in behind the point, and from 60% of the move a thin gold ring closes on the moon and fades. A demotion is the reverse in ink: the disc shrinks, an ink point travels back to the belt, the orbit fades, and there is no ring. With reduced motion, for a planet out of view or behind the viewer, when the coin's earlier place is not known, or with six moves already running, only the redraw is shown. A star becoming a planet is still redrawn without animation.
+
 ### 5.6 Stars
 
 Every star is a real tokenized stock. There are no decorative stars. Expect roughly a hundred in view at once.
@@ -318,10 +320,10 @@ Inside the same engraved box as the compass strip, separated by a hairline.
 
 *As built on 6 Dec 2026 (plan 5, `site-v4`):*
 
-- **A second speed.** At about 12 seconds for the ruler, the Berkshire burst of 1 Dec (188 launches in one hour) passes in a thirtieth of a second. So a small text button beside the play button switches between "30 days in 12 s" and "1 hour a second", one hour of data a second, for watching a burst. In a coin's life the fast speed reads "This life in 12 s". With reduced motion, play moves one day a second in whole-day cuts, and launches show their ring without the flight.
+- **A second speed.** At about 12 seconds for the ruler, the Berkshire burst of 1 Dec (188 launches in one hour and 97 in the next) passes in a thirtieth of a second. So a small text button beside the play button switches between "30 days in 12 s" and "1 hour a second", one hour of data a second, for watching a burst. In a coin's life the fast speed reads "This life in 12 s". With reduced motion, play moves one day a second in whole-day cuts, and launches show their ring without the flight.
 - **The launches-only band.** States were recorded only from the recorder's start (4 Dec 2026, 17:00 UTC on the scrubber). The ruler up to that moment is hatched with fine diagonal ink lines (ink at 35%) and labelled `launches only` in small italics; while the playhead is in it, the line under the ruler adds "Before 4 Dec 2026, 17:00 UTC only launches were recorded: bodies appear at today's state." When the server publishes no state file, the whole ruler is hatched and the line says so.
 - **What is today's.** Belts, launches and moons follow the replay time; planets keep today's size, place and rings, and the panels, cards, tables and feed show today's figures. A line under the ruler says so while replaying ("Belts, launches and moons as they were. Planets, panels and tables are today's."), and the feed dims to 40% as 7.4 asks.
-- Also as built: the compass box is 114 px tall (was 104) to hold the scrubber; the day bars stay empty and play is disabled until the visitor first points at or focuses the scrubber, which fetches the launch record; the date at the right is to the hour, in UTC; the arrow keys step one hour (with Shift one day), Home and End go to the start and to live, Space plays and pauses; a coin's life puts its own lifetime on the ruler, with its launch day and "now" at the ends, no day bars, and "The life of <symbol>" with "Back to 30 days" under it, and the coin keeps a white ring.
+- Also as built: the compass box is 114 px tall (was 104) to hold the scrubber; the day bars stay empty and play is disabled until the visitor first points at or focuses the scrubber, which fetches the launch record; the date at the right is to the hour, in UTC; the arrow keys step one hour (with Shift one day), Home and End go to the start and to live, Space plays and pauses; a coin's life puts its own lifetime on the ruler, with its launch day and "now" at the ends, no day bars, and "The life of <symbol>" with "Back to 30 days" under it, and the coin keeps a white ring; a recorded promotion or demotion that is played shows its move as on the live sky (5.5).
 
 ### 7.7 Tables
 
@@ -344,7 +346,7 @@ The "Tables" switch raises a drawer from the bottom over 0.5 s, covering the low
 | Launch flight / trace fade | 2.5 s ease-out / 1.8 s |
 | Feed row flash | 2.2 s |
 | Planet re-rank glide | About 3 s ease-in-out |
-| Promotion to moon | About 2.5 s |
+| Promotion to moon | About 2.5 s (as built in plan 5: 1.6 s, and the reverse for a demotion; 5.5) |
 | Belt drift, moon orbits, star twinkle | Continuous and slow; nothing in the scene moves fast except a launch |
 
 With `prefers-reduced-motion`, camera moves and panels cut instead of easing, and belt drift, twinkle and breathing stop. Launch traces still appear but without the flight.
