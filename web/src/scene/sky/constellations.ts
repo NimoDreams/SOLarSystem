@@ -6,7 +6,8 @@ import { wrapAz } from './project.js';
 /**
  * The constellations placed in the sky. A vertex whose stock is not a star now takes the next reserve that is a
  * star and unused; with none left it has no star and the lines still meet there. A star sits at one vertex only,
- * across constellations too: the first constellation to take it keeps it.
+ * across constellations too. Every constellation's own stocks are claimed first, in file order, and only then are
+ * reserves handed out (in file order), so an earlier constellation's reserve never takes a later one's own star.
  */
 export function seatConstellations(
   defs: ReadonlyArray<ConstellationDef>,
@@ -14,17 +15,20 @@ export function seatConstellations(
 ): SkyConstellation[] {
   const symbolOf = new Map(stars.map((s) => [s.id, s.symbol]));
   const taken = new Set<string>();
-  return defs.map((d): SkyConstellation => {
-    const free = (id: string): boolean => symbolOf.has(id) && !taken.has(id);
-    // Stocks that are still stars keep their own vertex first, so a reserve never takes a place a later stock holds.
-    const own = d.stars.map((id) => {
+  const free = (id: string): boolean => symbolOf.has(id) && !taken.has(id);
+  // Pass one: stocks that are still stars keep their own vertex, across every constellation.
+  const own = defs.map((d) =>
+    d.stars.map((id) => {
       if (!free(id)) return null;
       taken.add(id);
       return id;
-    });
+    }),
+  );
+  // Pass two: vacant vertices take the next unused reserve that is a star.
+  return defs.map((d, i): SkyConstellation => {
     let next = 0;
     const vertices = d.vertices.map((o, k) => {
-      let star = own[k]!;
+      let star = own[i]![k]!;
       if (star === null) {
         while (next < d.reserves.length && !free(d.reserves[next]!)) next++;
         if (next < d.reserves.length) {

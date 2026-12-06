@@ -227,8 +227,10 @@ describe('buildSky with constellations', () => {
     const isStar = new Set(companies.filter((c) => c.kind === 'star').map((c) => c.id));
     for (const d of CONSTELLATIONS) for (const id of [...d.stars, ...d.reserves]) expect(isStar.has(id), id).toBe(true);
     const sky = buildSky({ companies, moons: [], nowSec: meta.generatedAt, constellations: CONSTELLATIONS });
-    expect(sky.constellations[0]!.vertices.every((v) => v.star !== null)).toBe(true);
-    expect(sky.stars.filter((s) => s.vertex)).toHaveLength(12);
+    for (const c of sky.constellations) expect(c.vertices.every((v) => v.star !== null), c.id).toBe(true);
+    // Every vertex keeps its own stock: no reserve is needed in the sample.
+    expect(sky.constellations.map((c) => c.vertices.map((v) => v.star))).toEqual(CONSTELLATIONS.map((d) => d.stars));
+    expect(sky.stars.filter((s) => s.vertex)).toHaveLength(23);
   });
 });
 
