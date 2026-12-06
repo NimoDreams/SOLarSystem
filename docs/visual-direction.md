@@ -316,6 +316,13 @@ Inside the same engraved box as the compass strip, separated by a hairline.
 - Dragging snaps to live within the last 1.5% of the ruler. Play runs from the chosen day to live in about 12 seconds; pressing play while live restarts from 30 days ago.
 - **(call)** Replay changes belts, launches and moons only. Planets keep today's positions and sizes, because re-ranking heat for every past moment needs far more stored history.
 
+*As built on 6 Dec 2026 (plan 5, `site-v4`):*
+
+- **A second speed.** At about 12 seconds for the ruler, the Berkshire burst of 1 Dec (188 launches in one hour) passes in a thirtieth of a second. So a small text button beside the play button switches between "30 days in 12 s" and "1 hour a second", one hour of data a second, for watching a burst. In a coin's life the fast speed reads "This life in 12 s". With reduced motion, play moves one day a second in whole-day cuts, and launches show their ring without the flight.
+- **The launches-only band.** States were recorded only from the recorder's start (4 Dec 2026, 17:00 UTC on the scrubber). The ruler up to that moment is hatched with fine diagonal ink lines (ink at 35%) and labelled `launches only` in small italics; while the playhead is in it, the line under the ruler adds "Before 4 Dec 2026, 17:00 UTC only launches were recorded: bodies appear at today's state." When the server publishes no state file, the whole ruler is hatched and the line says so.
+- **What is today's.** Belts, launches and moons follow the replay time; planets keep today's size, place and rings, and the panels, cards, tables and feed show today's figures. A line under the ruler says so while replaying ("Belts, launches and moons as they were. Planets, panels and tables are today's."), and the feed dims to 40% as 7.4 asks.
+- Also as built: the compass box is 114 px tall (was 104) to hold the scrubber; the day bars stay empty and play is disabled until the visitor first points at or focuses the scrubber, which fetches the launch record; the date at the right is to the hour, in UTC; the arrow keys step one hour (with Shift one day), Home and End go to the start and to live, Space plays and pauses; a coin's life puts its own lifetime on the ruler, with its launch day and "now" at the ends, no day bars, and "The life of <symbol>" with "Back to 30 days" under it, and the coin keeps a white ring.
+
 ### 7.7 Tables
 
 The "Tables" switch raises a drawer from the bottom over 0.5 s, covering the lower two-thirds and leaving the sky visible above. It has the double rule on three sides.
