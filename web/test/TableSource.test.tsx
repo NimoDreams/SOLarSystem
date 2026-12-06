@@ -29,6 +29,21 @@ describe('the source line above a table', () => {
     expect(tableSourceText([{ heading: 'Liquidity', source: 'pools' }], null, 0)).toMatch(/Time not recorded\.$/);
   });
 
+  it('says which figures are newer, and when, only when some are and their time differs', () => {
+    const cols = [{ heading: 'Liquidity', source: 'pools' as const }, { heading: '24h volume', source: 'pools' as const }];
+    const plain = tableSourceText(cols, 0, 600);
+    expect(tableSourceText(cols, 0, 600, undefined)).toBe(plain);
+    expect(tableSourceText(cols, 0, 600, { headings: ['Liquidity'], unlisted: false, at: 0 })).toBe(plain);
+    expect(tableSourceText(cols, 0, 600, { headings: [], unlisted: false, at: 300 })).toBe(plain);
+    expect(tableSourceText(cols, 0, 600, { headings: ['Liquidity', '24h volume'], unlisted: false, at: 300 })).toBe(
+      `${plain} For memecoins in the sky now, Liquidity and 24h volume are as of ${when(300)}, ${age(300, 600)} ago.`,
+    );
+    expect(tableSourceText(cols, 0, 600, { headings: [], unlisted: true, at: 300 })).toBe(`${plain} Every figure of a memecoin not yet in the full list is as of ${when(300)}, ${age(300, 600)} ago.`);
+    expect(tableSourceText(cols, 0, 600, { headings: ['Liquidity'], unlisted: true, at: null })).toBe(
+      `${plain} For memecoins in the sky now, Liquidity is newer, of a time not recorded, and so is every figure of a memecoin not yet in the full list.`,
+    );
+  });
+
   it('renders the sentence as one line of text, aged by the clock', () => {
     const { container } = render(
       <NowProvider value={1796530320}>

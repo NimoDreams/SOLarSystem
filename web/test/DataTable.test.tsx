@@ -90,6 +90,21 @@ describe('DataTable', () => {
     expect(bodyRows()[0]!.querySelectorAll('td')[1]!.getAttribute('title')).toBe(`Source: ${SOURCE.pools}. Time not recorded.`);
   });
 
+  it('a cell\'s time can depend on its row and column', () => {
+    const columns: Column<Item>[] = [
+      { id: 'name', heading: 'Name', numeric: false, value: (r) => r.name, source: 'recorded' },
+      { id: 'size', heading: 'Size', numeric: true, value: (r) => r.size, source: 'pools' },
+    ];
+    const at = (r: Item, c: Column<Item>): number | null => (r.id === 'r1' && c.id === 'size' ? 600 : r.id === 'r2' ? null : 0);
+    render(<DataTable label="Things" columns={columns} rows={items(3)} total={3} rowKey={(r) => r.id} sort={null} onSort={() => {}} onOpen={() => {}} now={900} at={at} empty="x" viewportHeight={600} />);
+    const titles = bodyRows().map((r) => [...r.querySelectorAll('td')].map((td) => td.getAttribute('title')));
+    expect(titles).toEqual([
+      [sourceLine(SOURCE.recorded, 0, 900), sourceLine(SOURCE.pools, 0, 900)],
+      [sourceLine(SOURCE.recorded, 0, 900), sourceLine(SOURCE.pools, 600, 900)],
+      [sourceLine(SOURCE.recorded, null, 900), sourceLine(SOURCE.pools, null, 900)],
+    ]);
+  });
+
   it('renders at most a window of rows out of 20,000', () => {
     const { container } = table({ rows: items(20000) });
     const rendered = bodyRows();

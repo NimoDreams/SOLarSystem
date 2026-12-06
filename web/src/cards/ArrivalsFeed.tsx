@@ -1,6 +1,6 @@
 // The new arrivals feed (visual direction 7.4): launches, promotions, demotions and new planets, newest first.
 // Each row opens its reason; the coin opens its card and the ticker its planet.
-import { explainEvent, type ArrivalEvent, type Rule, type RuleId } from '@solarsystem/shared';
+import { explainEvent, type ArrivalEvent, type GlossaryEntry, type Rule, type RuleId } from '@solarsystem/shared';
 import { memo, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { CompanyView } from '../data/merge.js';
 import { useData } from '../data/store.js';
@@ -86,8 +86,11 @@ function whyAbout(e: ArrivalEvent, planet: string): string {
   }
 }
 
-/** Where How it works explains an event that names no rule: a launch at the factories, a new planet at what a planet is. */
-const HOW_SECTION: ReadonlyMap<string, string> = new Map([
+/**
+ * Where How it works explains an event that names no rule: a launch at the factories, a new planet at what a planet
+ * is. A body section is typed by the glossary's ids; the sky's legend ids are plain strings, so that one is not.
+ */
+const HOW_SECTION: ReadonlyMap<string, `body-${GlossaryEntry['id']}` | 'sky-factories'> = new Map<string, `body-${GlossaryEntry['id']}` | 'sky-factories'>([
   ['launch', 'sky-factories'],
   ['star_to_planet', 'body-planet'],
 ]);

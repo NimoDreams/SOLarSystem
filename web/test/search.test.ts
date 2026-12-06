@@ -17,7 +17,7 @@ function star(id: string, symbol: string, name: string): CompanyEntry {
 }
 
 function coin(mint: string, companyId: string, tier: Tier, name: string, symbol: string, liquidityUsd: number): CoinView {
-  return { ...row({ mint: addr(mint), companyId, tier, name, symbol, liquidityUsd }), live: false, nameFrom: 'tables' };
+  return { ...row({ mint: addr(mint), companyId, tier, name, symbol, liquidityUsd }), live: false, nameFrom: 'tables', fromSystem: [] };
 }
 
 const idx = buildIndex(

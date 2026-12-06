@@ -1072,7 +1072,7 @@ describe('SkyView: replaying', () => {
   const hot = SAMPLE.companies!.find((c) => c.kind === 'planet' && c.heatRank === 1)!;
   /** A launch replayed, well inside the ruler. */
   const L = NOW - 3 * 86400;
-  const coin = (o: Partial<TableRow>): CoinView => ({ ...row({ companyId: hot.id, tier: 'dust', ...o }), live: false, nameFrom: 'tables' });
+  const coin = (o: Partial<TableRow>): CoinView => ({ ...row({ companyId: hot.id, tier: 'dust', ...o }), live: false, nameFrom: 'tables', fromSystem: [] });
   const COINS = [coin({ mint: addr('rpe'), firstPoolCreatedAt: L - 10 * H }), coin({ mint: addr('rpn'), firstPoolCreatedAt: L, originDex: 'pump-fun' })];
   const launch = (mint: string, at: number): ArrivalEvent => ({ at, kind: 'launch', companyId: hot.id, symbol: null, name: null, originDex: 'pump-fun', ruleId: null, detail: {}, mint });
   const OLD = [launch('old-a', NOW - 30)];

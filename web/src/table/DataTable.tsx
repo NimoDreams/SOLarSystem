@@ -58,8 +58,11 @@ export interface DataTableProps<T> {
   onSort: (s: NonNullable<View['sort']>) => void;
   onOpen: (r: T) => void;
   now: number;
-  /** The time of the file the figures come from, said with each column's source as a numeric cell's title. */
-  at: number | null;
+  /**
+   * The time of the file the figures come from, said with each column's source as a cell's title; a function when
+   * it differs by row and column (a memecoin figure a body of system.json overwrote).
+   */
+  at: number | null | ((row: T, col: Column<T>) => number | null);
   /** Said when no row is left. */
   empty: string;
   /** The scroll area's height in pixels; measured when left out. */
@@ -98,12 +101,13 @@ export function DataTable<T>(p: DataTableProps<T>) {
     setFocusKey(null);
   }, [active, desc]);
 
-  // A cell's title: the column's own, else its source and the file's age, the same for every cell of the column.
-  const sourceTitles = useMemo(
-    () => new Map(p.columns.flatMap((c) => (c.source === undefined ? [] : [[c.id, sourceLine(SOURCE[c.source], p.at, now)] as const]))),
-    [p.columns, p.at, now],
-  );
-  const titleOf = (c: Column<T>, r: T): string | undefined => c.title?.(r) ?? sourceTitles.get(c.id);
+  // A cell's title: the column's own, else its source and the age of the file its figure came from.
+  const { at } = p;
+  const titleOf = (c: Column<T>, r: T): string | undefined => {
+    const own = c.title?.(r);
+    if (own !== undefined || c.source === undefined) return own;
+    return sourceLine(SOURCE[c.source], typeof at === 'function' ? at(r, c) : at, now);
+  };
 
   const { start, end } = visibleRange(scrollTop, height, ROW_HEIGHT, sorted.length, OVERSCAN);
   const span = p.columns.length;

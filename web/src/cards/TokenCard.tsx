@@ -37,7 +37,7 @@ function knownRow(d: Data, companyId: string, mint: string): CoinView | null {
 }
 
 /** A planet file's row as a card row. */
-const fromPlanet = (r: MemecoinRow, companyId: string): CoinView => ({ ...r, companyId, live: false, nameFrom: 'planet' });
+const fromPlanet = (r: MemecoinRow, companyId: string): CoinView => ({ ...r, companyId, live: false, nameFrom: 'planet', fromSystem: [] });
 
 type Time = [number | null, ReactNode];
 
