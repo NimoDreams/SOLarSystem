@@ -36,7 +36,7 @@ describe('createController', () => {
     const s = ready().state();
     expect(s.camera).toEqual({ az: 0, tilt: 0, zoom: 1 });
     expect(s.target).toEqual(s.camera);
-    expect(s.selection).toEqual({ planet: null, coin: null, star: null, hover: null });
+    expect(s.selection).toEqual({ planet: null, coin: null, star: null, constellation: null, hover: null });
     expect(s.dragging).toBe(false);
   });
 
@@ -165,7 +165,7 @@ describe('createController', () => {
   it('selecting a planet focuses it; Esc steps back to the landing zoom facing the same way', () => {
     const c = ready();
     c.select({ company: 'hot', coin: null }, { turn: true });
-    expect(c.state().selection).toEqual({ planet: 'hot', coin: null, star: null, hover: null });
+    expect(c.state().selection).toEqual({ planet: 'hot', coin: null, star: null, constellation: null, hover: null });
     expect(c.state().target).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, vp)));
     for (let i = 0; i < 100; i++) c.tick(0.05);
     const there = c.state().camera;
@@ -266,7 +266,7 @@ describe('createController', () => {
       for (let i = 0; i < 100; i++) c.tick(0.05);
       const there = c.state().camera;
       give(c, model([cool], sky.stars), vp);
-      expect(c.state().selection).toEqual({ planet: null, coin: null, star: null, hover: null });
+      expect(c.state().selection).toEqual({ planet: null, coin: null, star: null, constellation: null, hover: null });
       expect(c.state().target).toEqual({ az: there.az, tilt: there.tilt, zoom: 1 });
       c.select({ company: 'starA', coin: null }, { turn: true });
       give(c, model([cool]), vp);

@@ -97,6 +97,19 @@ export const SCENE = {
   pickMoonPx: 4,
   pickPiecePx: 5,
   pickStarPx: 9,
+  // Constellations (visual direction 5.7): the zoom a selected one turns to; a vertex star's core and glow radius in
+  // css px; line opacity at rest (breathing between the two over lineBreatheSec) and on hover; the ease of hover in
+  // seconds; the name's opacity at rest; how near the pointer must be to a line, in css px.
+  constellationZoom: 1.7,
+  vertexCore: 1.2,
+  vertexGlow: 6,
+  lineRestMin: 0.16,
+  lineRestMax: 0.25,
+  lineHover: 0.75,
+  lineBreatheSec: 6,
+  lineEaseSec: 0.3,
+  nameRest: 0.45,
+  pickLinePx: 6,
 } as const;
 
 /** The word a surging planet carries, in gold: under its name in the sky and beside its heat rank in its panel. */

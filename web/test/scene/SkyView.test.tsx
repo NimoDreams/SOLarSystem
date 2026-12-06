@@ -163,7 +163,7 @@ describe('SkyView', () => {
     expect(calls.models).toHaveLength(1);
     expect(calls.models[0]!.planets.length).toBe(SAMPLE.companies!.filter((c) => c.kind === 'planet').length);
     expect(calls.cameras.at(-1)).toEqual({ az: 0, tilt: 0, zoom: 1 });
-    expect(calls.selections.at(-1)).toEqual({ planet: null, coin: null, star: null, hover: null });
+    expect(calls.selections.at(-1)).toEqual({ planet: null, coin: null, star: null, constellation: null, hover: null });
 
     sizeHost(1200, 700);
     expect(calls.sizes.at(-1)!.vp).toEqual({ w: 1200, h: 700, scale: 0.75 });

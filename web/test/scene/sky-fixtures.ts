@@ -40,10 +40,10 @@ export function planet(id: string, dir: Dir, radius: number, o: Partial<SkyPlane
 }
 
 export function star(id: string, dir: Dir): SkyStar {
-  return { id, ticker: id.toUpperCase(), dir, colour: '#ffffff', lit: true, core: 1, glow: 4 };
+  return { id, ticker: id.toUpperCase(), dir, colour: '#ffffff', lit: true, core: 1, glow: 4, vertex: false };
 }
 
 export function model(planets: SkyPlanet[], stars: SkyStar[] = []): SkyModel {
   // Smallest first, as buildSky orders them.
-  return { planets: [...planets].sort((a, b) => a.place.radius - b.place.radius), stars, factories: [] };
+  return { planets: [...planets].sort((a, b) => a.place.radius - b.place.radius), stars, constellations: [], factories: [] };
 }
