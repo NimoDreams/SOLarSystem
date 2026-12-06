@@ -55,6 +55,9 @@ describe('the page under 900 px', () => {
   });
 });
 
+/** The page's notice: why the sky is not shown. (The search box has a status line of its own.) */
+const notice = (): string | null => document.querySelector('.notice[role="status"]')?.textContent ?? null;
+
 const NOTICE = 'Your browser cannot show the sky (WebGL is unavailable). The tables hold the same data.';
 const FAILED = 'The sky could not be shown this time. Reloading the page will try again; the tables hold the same data.';
 
@@ -119,7 +122,7 @@ describe('the page at 900 px and wider', () => {
     const { loadSky, webgl } = await skyPage({ webgl: false });
     expect(webgl).toHaveBeenCalledTimes(1);
     expect(loadSky).not.toHaveBeenCalled();
-    expect(screen.getByRole('status').textContent).toBe(NOTICE);
+    expect(notice()).toBe(NOTICE);
     expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
     expect(skyHost()).toBeNull();
   });
@@ -131,7 +134,7 @@ describe('the page at 900 px and wider', () => {
     act(() => calls.lost[0]!());
     expect(skyHost()).toBeNull();
     expect(calls.disposed).toBe(1);
-    expect(screen.getByRole('status').textContent).toBe(FAILED);
+    expect(notice()).toBe(FAILED);
     // The tables page works: a row opens its panel.
     const row = [...document.querySelectorAll<HTMLElement>('tr[data-key]')].find((r) => r.textContent?.includes('NVIDIA'))!;
     fireEvent.click(row);
@@ -147,7 +150,7 @@ describe('the page at 900 px and wider', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByRole('status').textContent).toBe(FAILED);
+    expect(notice()).toBe(FAILED);
     expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
   });
 
@@ -388,3 +391,62 @@ describe('a constellation with a company that is not one of its stars (call 6, R
   });
 });
 
+
+describe('search on both pages (Review Focus 5)', () => {
+  const searchBoxes = (): HTMLElement[] => screen.queryAllByRole('combobox', { name: 'Search' });
+
+  it('both pages render exactly one search box', async () => {
+    screenIs({ narrow: true });
+    renderWith(fakeStore(DATA), <App />);
+    expect(searchBoxes()).toHaveLength(1);
+    expect(document.querySelector('.masthead .masthead-search')).not.toBeNull();
+    cleanup();
+    for (const search of ['', '?view=tables']) {
+      at(search);
+      await skyPage();
+      expect(searchBoxes(), search).toHaveLength(1);
+      expect(document.querySelector('.sky-search .search')).not.toBeNull();
+      cleanup();
+    }
+  });
+
+  it('choosing a result with the drawer open closes the drawer, selects in the sky, and leaves a running replay running', async () => {
+    at('?view=tables');
+    screenIs({ narrow: false });
+    const f = fakeFrames();
+    const replay = createReplayStore({ nowSec: () => T0, raf: f.raf, caf: f.caf, reducedMotion: () => false });
+    const { calls, factory } = fakeRenderer();
+    renderWith(fakeStore(DATA), <App webgl={() => true} loadSky={() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />)} />, T0, replay);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => replay.dispatch({ type: 'play' }));
+    act(() => f.frames(5));
+    expect(replay.get().playing).toBe(true);
+    expect(drawer().hasAttribute('inert')).toBe(false);
+    const pushed = vi.spyOn(window.history, 'pushState');
+    const box = searchBoxes()[0]!;
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'nvda' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(pushed).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?company=nvidia');
+    expect(drawer().hasAttribute('inert')).toBe(true);
+    expect(screen.getByRole('complementary', { name: 'Selection' })).toBeTruthy();
+    expect(calls.selections.at(-1)?.planet).toBe('nvidia');
+    act(() => f.frames(5));
+    expect(replay.get().t).not.toBeNull();
+    expect(replay.get().playing).toBe(true);
+  });
+
+  it('"/" from the page focuses the box, and does nothing behind How it works', async () => {
+    await skyPage();
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(document.activeElement).toBe(searchBoxes()[0]);
+    cleanup();
+    at('?how=');
+    await skyPage();
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(document.activeElement).not.toBe(searchBoxes()[0]);
+  });
+});

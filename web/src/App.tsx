@@ -6,6 +6,7 @@ import { SidePanel } from './cards/SidePanel.js';
 import { useData } from './data/store.js';
 import { HowItWorks } from './how/HowItWorks.js';
 import { HowLink } from './how/HowLink.js';
+import { SearchBox } from './search/SearchBox.js';
 import { ChoicesCloseDrawer, Drawer } from './shell/Drawer.js';
 import { ViewSwitch } from './shell/ViewSwitch.js';
 import { NARROW, useMediaQuery } from './state/media.js';
@@ -42,7 +43,8 @@ function SkipLink({ onSkip }: { onSkip?: () => void }) {
   );
 }
 
-function Masthead({ className }: { className: string }) {
+/** The wordmark and the freshness label; on the tables page the search box too, at the right. */
+function Masthead({ className, search = false }: { className: string; search?: boolean }) {
   const { freshness } = useData();
   return (
     <header className={className}>
@@ -52,6 +54,11 @@ function Masthead({ className }: { className: string }) {
       <span className="freshness" aria-live="polite" title={freshness.detail}>
         {freshness.label}
       </span>
+      {search && (
+        <div className="masthead-search">
+          <SearchBox />
+        </div>
+      )}
     </header>
   );
 }
@@ -87,7 +94,7 @@ function TablesOnly({ notice }: { notice: string | null }) {
     <>
       <div className="frame" inert={howOpen}>
         <SkipLink />
-        <Masthead className="masthead" />
+        <Masthead className="masthead" search />
         {notice !== null && (
           <p className="notice" role="status">
             {notice}
@@ -109,7 +116,7 @@ function TablesOnly({ notice }: { notice: string | null }) {
 
 /**
  * The sky as the page (visual direction 7.1): the sky fills the window; over it the wordmark and freshness label,
- * the view switch, the arrivals feed, the selection's panel and card, the tables' drawer, the compass strip (drawn
+ * the view switch, the search box, the arrivals feed, the selection's panel and card, the tables' drawer, the compass strip (drawn
  * with the sky) and the attribution. The page around the sky is drawn at once; the sky joins it when its chunk is in.
  */
 function SkyPage({ loadSky, onLost, replay }: { loadSky: () => Promise<SkyComponent>; onLost: () => void; replay: boolean }) {
@@ -143,6 +150,10 @@ function SkyPage({ loadSky, onLost, replay }: { loadSky: () => Promise<SkyCompon
           </ChoicesCloseDrawer>
         </div>
         <ViewSwitch />
+        {/* Top right, above the selection's panel (design, "Where the visual direction is silent"). */}
+        <div className="sky-search">
+          <SearchBox />
+        </div>
         <Drawer open={view.mode === 'tables'}>
           <main id={TABLES_ID} className="tables" aria-label="Tables" tabIndex={-1}>
             <TablesPage />
