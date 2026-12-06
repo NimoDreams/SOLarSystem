@@ -1433,7 +1433,7 @@ aws s3 sync web/dist "s3://$BUCKET/site/" --exclude "assets/*" --delete --cache-
 
 Expect the same lines as the dry run, without `(dryrun)` (on the first upload of `site-v1`, the five above).
 
-The address keeps the pages for up to a minute (`max-age=60`), so the new page shows within about a minute; no other step (such as clearing CloudFront's cache) is needed. Now you can go back to the main branch: `git checkout main`.
+The address keeps the pages for up to a minute (`max-age=60`), so the new page normally shows within about a minute. (If it does not, CloudFront may be holding an older copy of the page: section 17.3, "Check the page itself is the new one", has the check and the cure.) Now you can go back to the main branch: `git checkout main`.
 
 ### 15.6 Checks, from the Mac
 
@@ -1776,7 +1776,7 @@ If the dry run matches, the same command without `--dryrun`:
 aws s3 sync web/dist "s3://$BUCKET/site/" --exclude "assets/*" --delete --cache-control "max-age=60" --region us-east-1
 ```
 
-Expect the same lines as the dry run, without `(dryrun)`. The new page shows within about a minute; no other step is needed.
+Expect the same lines as the dry run, without `(dryrun)`. The new page normally shows within about a minute; the last check of this section makes sure of it.
 
 **Check the sky's two script files are served.** The page itself names only the first script; the sky's two are fetched later, so check them by name. Put the site address into a variable as in section 9.6:
 
@@ -1793,6 +1793,30 @@ curl -sI "$SITE/assets/<that name>" | head -n 1
 ```
 
 Expect `HTTP/2 200` both times. A `404` means upload 1 did not finish: do it again, then check again.
+
+**Check the page itself is the new one.** Wait a minute, then compare the script the page you built names with the script the live page names (`web/dist` must still hold the `site-v3` build):
+
+```
+grep -o 'assets/[^"]*\.js' web/dist/index.html
+curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'
+```
+
+Each prints one line like `assets/index-AbC123xY.js`. **The same path twice:** the new page is live; go on.
+
+**Two different paths:** CloudFront is still handing out a copy of the old page that it stored earlier. This happened on 5 Dec with `site-v3`: the uploads were right, but CloudFront had stored the `site-v2` page without an expiry time of its own, and it keeps such a copy for up to a day. Two commands cure it. First send the page again by name, so the copy in the bucket is certainly the new one and carries the one-minute expiry:
+
+```
+aws s3 cp web/dist/index.html "s3://$BUCKET/site/index.html" --cache-control "max-age=60" --region us-east-1
+```
+
+Expect one line starting `upload: web/dist/index.html to s3://` and ending in `/site/index.html`. Then tell CloudFront to drop its stored copy of the page:
+
+```
+DIST=$(aws cloudformation describe-stacks --region us-east-1 --stack-name SolarSystemStack --query "Stacks[0].Outputs[?OutputKey=='DistributionId'].OutputValue" --output text)
+aws cloudfront create-invalidation --distribution-id "$DIST" --paths "/" "/index.html"
+```
+
+Expect a short block of JSON with `"Status": "InProgress"`. It changes nothing in the stack and costs nothing at this size (the first 1,000 paths a month are free). Wait a minute and run the two comparing commands again: they must now print the same path. If the second command answers that access is denied, tell the agents; the stored copy also expires on its own within a day of the earlier upload.
 
 Now go back to the main branch (`git checkout main`) and run checks 1 to 4 of 15.6, which are unchanged. Check 2 still prints one line, now the new `index-` script's name.
 
@@ -1826,7 +1850,7 @@ The address is in the address bar; keep it out of screenshots you share. Expect,
 
 If not:
 
-- **The old page** (on a wide window, the tables fill the page and there is no "Sky" and "Tables" switch): wait a minute and reload. Then compare script names as in 16.3: `grep -o 'assets/[^"]*\.js' web/dist/index.html` (with `site-v3` still built) and `curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'` must print the same path. If they differ, do 17.3 again.
+- **The old page** (on a wide window, the tables fill the page and there is no "Sky" and "Tables" switch): wait a minute and reload. Then compare script names as in 16.3: `grep -o 'assets/[^"]*\.js' web/dist/index.html` (with `site-v3` still built) and `curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'` must print the same path. If they differ, CloudFront is still handing out its stored copy of the old page: do the two commands under "Two different paths" at the end of 17.3 (doing the uploads again does not help).
 - **The page is blank**, or the sky stays empty with no planets while the tables in the drawer have rows: open the browser's console as in 15.6 ("If not") and tell the agents the first red line, with the site address replaced by `<site>`.
 - Anything else that is wrong: as under "If not" in 15.6.
 
