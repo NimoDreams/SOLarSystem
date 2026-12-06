@@ -304,10 +304,11 @@ describe('SkyView', () => {
     renderWith(store, <SkyView createRenderer={factory} />);
     const planets = SAMPLE.companies!.filter((c) => c.kind === 'planet').length;
     const stars = SAMPLE.companies!.filter((c) => c.kind === 'star').length;
-    expect(planets).toBe(99);
+    expect(planets).toBe(SAMPLE.meta!.counts.planets + SAMPLE.meta!.counts.standIns);
+    expect(planets).toBeGreaterThan(1);
     expect(stars).toBeGreaterThan(1000);
     const sky = screen.getByRole('img');
-    expect(sky.getAttribute('aria-label')).toBe(`The sky: 99 planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. The tables hold the same data.`);
+    expect(sky.getAttribute('aria-label')).toBe(`The sky: ${planets} planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. The tables hold the same data.`);
     // One of each is not "1 planets".
     store.update({ companies: [SAMPLE.companies!.find((c) => c.kind === 'planet')!, SAMPLE.companies!.find((c) => c.kind === 'star')!] });
     expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The arrow keys turn it. The tables hold the same data.');
