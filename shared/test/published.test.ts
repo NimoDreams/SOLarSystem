@@ -33,7 +33,7 @@ describe('published contract', () => {
   it('fixes the tier codes and constants', () => {
     expect(Object.keys(TIER_CODES)).toEqual(['moon', 'asteroid', 'dust', 'faded']);
     expect(Object.values(TIER_CODES)).toEqual([0, 1, 2, 3]);
-    expect(CACHE_SECONDS).toEqual({ meta: 15, system: 30, arrivals: 15, planet: 30, moons: 30, table: 86400, replay: 300 });
+    expect(CACHE_SECONDS).toEqual({ meta: 15, system: 30, arrivals: 15, planet: 30, moons: 30, table: 86400, replay: 30 });
     expect(ARRIVAL_KINDS).toEqual(['launch', 'star_to_planet', 'promoted', 'demoted']);
     expect(PUBLISHED_VERSION).toBe(1);
     expect(DATA_PREFIX).toBe('data/v1/');

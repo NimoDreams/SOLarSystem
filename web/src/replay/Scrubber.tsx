@@ -5,7 +5,7 @@
 // SVG attribute, never a style. The launch record (the tables) and the state file are asked for the first time the
 // visitor reaches for it.
 import { span } from '@solarsystem/shared';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react';
 import { useData, useStore } from '../data/store.js';
 import { MONTHS, shortAddress } from '../format.js';
 import { sceneLabel } from '../scene/sky/labels.js';
@@ -106,6 +106,13 @@ export function Scrubber(): JSX.Element {
     if (ready && clock.waiting) dispatch({ type: 'play' });
   }, [ready, clock.waiting, dispatch]);
   const { from, to, life } = clock;
+  // The coin whose life is on the ruler, looked up once per life (or new tables), not at every frame of its play.
+  const lifeCompany = life?.companyId ?? null;
+  const lifeMint = life?.mint ?? null;
+  const lifeCoin = useMemo(
+    () => (lifeMint === null ? undefined : data.coins.find((c) => c.companyId === lifeCompany && c.mint === lifeMint)),
+    [data.coins, lifeCompany, lifeMint],
+  );
   const live = clock.t === null;
   const t = clock.t ?? to;
   const length = to - from;
@@ -187,8 +194,7 @@ export function Scrubber(): JSX.Element {
   // The line under the ruler while replaying: whose life it is, or what the sky shows and whether only launches were recorded then.
   let line: JSX.Element | null = null;
   if (life !== null) {
-    const coin = data.coins.find((c) => c.companyId === life.companyId && c.mint === life.mint);
-    const label = sceneLabel(coin?.symbol ?? null) || sceneLabel(coin?.name ?? null) || sceneLabel(shortAddress(life.mint));
+    const label = sceneLabel(lifeCoin?.symbol ?? null) || sceneLabel(lifeCoin?.name ?? null) || sceneLabel(shortAddress(life.mint));
     const rebuilt = history !== null && isReconstructed(history, life.companyId, life.mint);
     line = (
       <p className="scrub-line">
