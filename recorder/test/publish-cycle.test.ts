@@ -45,7 +45,7 @@ let db: Db;
 afterEach(() => {
   if (db?.open) db.close();
 });
-function setup(o: { samples?: SampleStore; tablesEverySec?: number; hb?: Heartbeat } = {}) {
+function setup(o: { samples?: SampleStore; tablesEverySec?: number; replayEverySec?: number; hb?: Heartbeat } = {}) {
   db = openDb(':memory:');
   ingestPools(db, [pool(), pool({ address: 'P2', baseMint: 'M2' })], { now: T - 10, sweep: 'partial' });
   const sink = memorySink();
@@ -54,6 +54,7 @@ function setup(o: { samples?: SampleStore; tablesEverySec?: number; hb?: Heartbe
   const publisher = createPublisher({
     db, samples: o.samples ?? noSamples, sink, heartbeat: hb, log: (l) => logs.push(l),
     ...(o.tablesEverySec !== undefined ? { tablesEverySec: o.tablesEverySec } : {}),
+    ...(o.replayEverySec !== undefined ? { replayEverySec: o.replayEverySec } : {}),
   });
   return { publisher, sink, hb, logs };
 }
@@ -241,6 +242,107 @@ describe('cycle', () => {
   });
 });
 
+describe('the replay state file', () => {
+  const replayPuts = (sink: ReturnType<typeof memorySink>): Put[] => sink.puts.filter((p) => p.key === fileKeys.replayState);
+
+  it('puts replay/state.json on the first cycle, names it in meta, and not again until replayEverySec has passed', async () => {
+    const { publisher, sink, logs } = setup({ replayEverySec: 600 });
+    await publisher.cycle(T);
+    const keys = keysOf(sink.puts);
+    expect(keys).toContain('replay/state.json');
+    expect(keys.indexOf('replay/state.json')).toBeGreaterThan(keys.indexOf('moons.json'));
+    expect(keys.indexOf('replay/state.json')).toBeLessThan(keys.indexOf(`tables/${T}/memecoins-0.json`));
+    expect(replayPuts(sink)[0]?.cache).toBe(CACHE_SECONDS.replay);
+    const state = JSON.parse(sink.last('replay/state.json')!.toString()) as { version: number; builtAt: number };
+    expect(state).toMatchObject({ version: 1, builtAt: T });
+    expect(meta(sink).files.replay).toEqual({ state: contentHash(sink.last('replay/state.json')!), builtAt: T });
+    expect(logs.join('\n')).toMatch(/replay state: \d+ coins, \d+ steps, \d+ bytes gzipped, \d+ ms/);
+
+    await publisher.cycle(T + 60);
+    await publisher.cycle(T + 599);
+    expect(replayPuts(sink)).toHaveLength(1);
+    expect(meta(sink).files.replay).toEqual({ state: contentHash(replayPuts(sink)[0]!.body), builtAt: T });
+
+    await publisher.cycle(T + 600);
+    expect(replayPuts(sink)).toHaveLength(2);
+    expect(meta(sink).files.replay).toEqual({ state: contentHash(sink.last('replay/state.json')!), builtAt: T + 600 });
+  });
+
+  it('with no override, the replay file is rebuilt exactly SCHEDULE.replaySec after the last build', async () => {
+    const { publisher, sink } = setup();
+    await publisher.cycle(T);
+    await publisher.cycle(T + SCHEDULE.replaySec - 1);
+    expect(replayPuts(sink)).toHaveLength(1);
+    await publisher.cycle(T + SCHEDULE.replaySec);
+    expect(replayPuts(sink)).toHaveLength(2);
+  });
+
+  it('a replay build that throws does not stop the cycle: meta is written, files.replay keeps its last value, the log says why', async () => {
+    const { publisher, sink, logs, hb } = setup({ replayEverySec: 600 });
+    await publisher.cycle(T);
+    const first = meta(sink).files.replay;
+    expect(first).not.toBeNull();
+    // the observations query now fails: a database error in the second build
+    db.exec('ALTER TABLE observations RENAME COLUMN tier TO tier_gone');
+    const before = sink.puts.length;
+    await expect(publisher.cycle(T + 600)).resolves.toBeDefined();
+    expect(keysOf(sink.puts.slice(before))).not.toContain('replay/state.json');
+    expect(keysOf(sink.puts)[sink.puts.length - 1]).toBe('meta.json');
+    expect(meta(sink).files.replay).toEqual(first);
+    expect(meta(sink).generatedAt).toBe(T + 600);
+    expect(logs.filter((l) => l.startsWith('replay state failed: '))).toHaveLength(1);
+    expect(logs.join('\n')).toContain('tier');
+    expect(hb.reports[hb.reports.length - 1]).toMatchObject({ publishedOk: 1 });
+
+    // a failing build is retried after replayEverySec, not every minute
+    await publisher.cycle(T + 660);
+    expect(logs.filter((l) => l.startsWith('replay state failed: '))).toHaveLength(1);
+    await publisher.cycle(T + 1200);
+    expect(logs.filter((l) => l.startsWith('replay state failed: '))).toHaveLength(2);
+
+    db.exec('ALTER TABLE observations RENAME COLUMN tier_gone TO tier');
+    await publisher.cycle(T + 1800);
+    expect(meta(sink).files.replay?.builtAt).toBe(T + 1800);
+  });
+
+  it('a replay build that throws before any success leaves files.replay null, and is retried after replayEverySec', async () => {
+    const { publisher, sink, logs } = setup({ replayEverySec: 600 });
+    db.exec('ALTER TABLE observations RENAME COLUMN tier TO tier_gone');
+    await publisher.cycle(T);
+    expect(keysOf(sink.puts)).not.toContain('replay/state.json');
+    expect(meta(sink).files.replay).toBeNull();
+    expect(logs.filter((l) => l.startsWith('replay state failed: '))).toHaveLength(1);
+    await publisher.cycle(T + 60);
+    expect(logs.filter((l) => l.startsWith('replay state failed: '))).toHaveLength(1);
+    db.exec('ALTER TABLE observations RENAME COLUMN tier_gone TO tier');
+    await publisher.cycle(T + 600);
+    expect(meta(sink).files.replay).toEqual({ state: contentHash(sink.last('replay/state.json')!), builtAt: T + 600 });
+  });
+
+  it('a failed put of replay/state.json does not stop the cycle, and meta keeps the last good file', async () => {
+    const { publisher, sink, logs } = setup({ replayEverySec: 600 });
+    await publisher.cycle(T);
+    const first = meta(sink).files.replay;
+    sink.fail.add('replay/state.json');
+    await publisher.cycle(T + 600);
+    expect(meta(sink).files.replay).toEqual(first);
+    expect(logs.join('\n')).toContain('replay state failed: put replay/state.json');
+    expect(keysOf(sink.puts)[sink.puts.length - 1]).toBe('meta.json');
+  });
+
+  it('meta.json is still the last file written', async () => {
+    const { publisher, sink } = setup({ replayEverySec: 600 });
+    for (const t of [T, T + 60, T + 600, T + 1800]) {
+      const before = sink.puts.length;
+      await publisher.cycle(t);
+      const keys = keysOf(sink.puts.slice(before));
+      expect(keys[keys.length - 1], `cycle at ${t}`).toBe('meta.json');
+      expect(keys.filter((k) => k === 'meta.json')).toHaveLength(1);
+    }
+    expect(replayPuts(sink)).toHaveLength(3);
+  });
+});
+
 describe('error descriptions in the log', () => {
   const awsError = (): Error => Object.assign(Object.assign(new Error('User arn:aws:sts::ACCT-ID:assumed-role/R/i-0abc is not authorized on arn:aws:s3:::some-bucket'), { name: 'AccessDenied' }), { $metadata: { httpStatusCode: 403 } });
 
@@ -368,6 +470,7 @@ describe('the intervals come from SCHEDULE', () => {
     expect(readFileSync(join(src, 'publish.ts'), 'utf8')).toContain('SCHEDULE.publishSec');
     expect(readFileSync(join(src, 'publish.ts'), 'utf8')).not.toMatch(/60_?000/);
     expect(readFileSync(join(src, 'publish', 'cycle.ts'), 'utf8')).toContain('SCHEDULE.tablesSec');
+    expect(readFileSync(join(src, 'publish', 'cycle.ts'), 'utf8')).toContain('SCHEDULE.replaySec');
     expect(readFileSync(join(src, 'publish', 'cycle.ts'), 'utf8')).not.toMatch(/1800/);
   });
 });

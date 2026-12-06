@@ -73,8 +73,8 @@ const one = <T>(db: Db, sql: string, ...params: unknown[]): T => db.prepare(sql)
  * in the database and are left out here, before anything is counted. Bind NEVER_MEMECOIN_MINTS where the fragment sits.
  * company_tokens exists in every recorder database, recorder-v4 included.
  */
-const NEVER_MEMECOIN_MINTS = [...BASE_CURRENCIES, ...EXCLUDED_TOKENS].map((c) => c.mint);
-const canBeMemecoinSql = (column: string): string =>
+export const NEVER_MEMECOIN_MINTS = [...BASE_CURRENCIES, ...EXCLUDED_TOKENS].map((c) => c.mint);
+export const canBeMemecoinSql = (column: string): string =>
   `(${column} NOT IN (SELECT mint FROM company_tokens) AND ${column} NOT IN (${NEVER_MEMECOIN_MINTS.map(() => '?').join(', ')}))`;
 
 interface PoolSummary { count: number; top: string; topLiquidity: number; topQuote: string; dexes: Set<string> }
@@ -119,7 +119,7 @@ function poolSummaries(db: Db): Map<string, PoolSummary> {
  * A missing table reads as empty and is never created here; a missing column reads as null because
  * `SELECT *` simply does not return it.
  */
-const hasTable = (db: Db, name: string): boolean => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+export const hasTable = (db: Db, name: string): boolean => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
 
 const mark = (v: number | null): boolean | null => (v === 1 ? true : v === 0 ? false : null);
 
