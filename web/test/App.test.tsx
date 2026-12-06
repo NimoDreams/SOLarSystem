@@ -49,15 +49,16 @@ afterEach(() => {
 
 describe('the page under 900 px', () => {
   // The snapshots were taken from the page as it was before the sky became the page (plan 4, task 5): under 900 px
-  // without WebGL it must stay exactly that page, but for the notice saying why it has no sky (plan 6, task 7).
-  it('is the tables page of before the sky, unchanged', () => {
+  // without WebGL it must stay exactly that page, but for what plan 6 added to it: the search box (task 4), the source
+  // lines (task 5) and the notice saying why it has no sky (task 7).
+  it('is the tables page of before the sky, with the search box, the notice and the source lines added', () => {
     screenIs({ narrow: true });
     const { container } = renderWith(fakeStore(DATA), <App webgl={() => false} />);
     expect(rolesAndNames(container)).toMatchSnapshot();
     expect(pageText(container)).toMatchSnapshot();
   });
 
-  it('with a panel open is the tables page of before the sky, unchanged', () => {
+  it('with a panel open is the tables page of before the sky, with the search box, the notice and the source lines added', () => {
     screenIs({ narrow: true });
     at('?tab=moons&company=nvidia');
     const { container } = renderWith(fakeStore(DATA), <App webgl={() => false} />);

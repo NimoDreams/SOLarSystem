@@ -40,7 +40,10 @@ function pair(v: unknown, elLimit: number, azLimit: number): { az: number; el: n
   return az === null || el === null ? null : { az, el };
 }
 
-/** A list of company ids with repeats within it removed (first place kept); null when it is not a list of ids. */
+/**
+ * A list of company ids as written, repeats kept (`readOne` drops a repeated reserve; seating leaves a repeated star's
+ * later vertex to the reserves); null when it is not a list of ids.
+ */
 function ids(v: unknown, max: number): string[] | null {
   if (!Array.isArray(v) || v.length > max) return null;
   const out: string[] = [];

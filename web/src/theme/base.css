@@ -165,7 +165,8 @@ a {
     grid-template-areas: 'feed' 'tables';
   }
 
-  /* The overlay covers the workspace only: the masthead and "Data by CoinGecko API" stay in view. */
+  /* The overlay covers the workspace only: the masthead and "Data by CoinGecko API" stay in view (on the strip page,
+     which scrolls, the footer sticks to the foot of the window over it: shell.css). */
   .workspace-panel .side-panel {
     position: absolute;
     inset: 0;

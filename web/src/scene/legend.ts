@@ -283,7 +283,8 @@ export const LEGEND: ReadonlyArray<{
       'Which stock sits at which point means nothing: the choice is arbitrary, and it is not a ranking or a recommendation. ' +
       'When a stock at a point is no longer a star, another stock takes its place; with none left, the lines still meet there and no star is drawn. ' +
       'The constellations are hand-made tributes, not data. ' +
-      `Hovering one brightens it. Selecting one turns the sky to it and zooms in ${s.constellationZoom} times, names the stock at each point and lists them in the panel. ` +
+      `Hovering one brightens it. On the wide sky, selecting one turns the sky to it and zooms in ${s.constellationZoom} times, names the stock at each point and lists them in the panel. ` +
+      'In the sky strip on a small screen, selecting one turns the strip up to it without zooming in, and only the panel names its stocks. ' +
       'With reduced motion turned on its lines stay still.',
   },
   {
@@ -309,11 +310,23 @@ export const LEGEND: ReadonlyArray<{
     id: 'keys',
     title: 'The sky by keyboard',
     text: () =>
-      'With the sky focused, the arrow keys turn it left and right and tilt it up and down, by less when it is zoomed in. ' +
+      'On the wide sky, with the sky focused, the arrow keys turn it left and right and tilt it up and down, by less when it is zoomed in; in the sky strip on a small screen only the left and right arrow keys turn it, and the up and down keys scroll the page. ' +
       'Page Down and Page Up step through the planets, hottest first: each is selected, its panel opens and the sky turns to it, and past the last the steps start again. ' +
       'Esc steps back one level at a time: an open memecoin card first, then the selected company, then a selected constellation. ' +
       'The / key, typed anywhere outside a text field, moves to the search box. ' +
-      "The constellations are buttons on the compass strip, a planet's moons are buttons in its panel, and every star and memecoin is reached through search and the tables.",
+      "On the wide sky the constellations are buttons on the compass strip; the sky strip has no compass, and a constellation is reached there by its link, or by a tap once the strip has turned up to it. A planet's moons are buttons in its panel, and every star and memecoin is reached through search and the tables.",
+  },
+  {
+    id: 'strip',
+    title: 'On a small screen',
+    text: (s = SCENE) =>
+      'On a narrow window, such as a phone held upright, the sky is a strip above the tables. ' +
+      `It opens level, zoomed in ${s.stripZoom} times compared with the wide sky's opening view, and keeps that zoom. ` +
+      'Dragging sideways, or the left and right arrow keys, turn it all the way round; you cannot tilt it, and a vertical swipe scrolls the page. ' +
+      `A selection, whether a tap, a search, a table row, a link or Page Down and Page Up, turns the strip up or down to it, by at most ${s.tiltLimitDeg} degrees, and stepping back to nothing levels it again. ` +
+      `Its text is never drawn smaller than ${s.stripTextMinPx} pixels, so it carries fewer words than the wide sky: a planet's label is its ticker alone (its name when it has no ticker), with no count of bodies and no ${SURGING_WORD} word, though a surging planet keeps its gold halo. ` +
+      'A selected planet has no names of issuers or moons around it, and a selected constellation no tickers at its points: the panel under the strip lists them all. ' +
+      'The strip has no compass, no scrubber and no hover note, and no arrivals feed over it: the feed is with the tables, below.',
   },
   {
     id: 'replay',

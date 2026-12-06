@@ -1,6 +1,6 @@
 import { buildRules, RULE_VALUES, ROLLING_WINDOW, type RuleId } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
-import { LEGEND, REPLAY_LEGEND, SCENE, type ReplayValues, type SceneValues } from '../../src/scene/legend.js';
+import { LEGEND, REPLAY_LEGEND, SCENE, SURGING_WORD, type ReplayValues, type SceneValues } from '../../src/scene/legend.js';
 
 /** SCENE with every number doubled. */
 const doubledScene = Object.fromEntries(
@@ -33,6 +33,7 @@ describe('LEGEND', () => {
       'factories',
       'not-drawn',
       'keys',
+      'strip',
       'replay',
     ]);
     expect(LEGEND.filter((e) => e.shownIn === 'replay').map((e) => e.id)).toEqual(['replay']);
@@ -81,6 +82,43 @@ describe('LEGEND', () => {
     for (const s of ['arrow keys', 'Page Down and Page Up', 'hottest first', 'Esc', 'memecoin card first, then the selected company, then a selected constellation', 'The / key', 'search box', 'compass strip', 'search and the tables']) {
       expect(t, s).toContain(s);
     }
+    // Tilting and the compass are the wide sky's: the sky strip turns left and right only and has no compass.
+    expect(t).toContain('On the wide sky, with the sky focused, the arrow keys turn it left and right and tilt it up and down');
+    expect(t).toContain('in the sky strip on a small screen only the left and right arrow keys turn it');
+    expect(t).toContain('On the wide sky the constellations are buttons on the compass strip');
+    expect(t).not.toMatch(/^With the sky focused, the arrow keys/);
+  });
+
+  it('says how the sky strip on a small screen differs, from SCENE: its zoom, its smallest text, no tilt, what a selection does, tickers only', () => {
+    const entry = LEGEND.find((e) => e.id === 'strip')!;
+    expect(entry.title).toBe('On a small screen');
+    expect(entry.shownIn).toBeUndefined();
+    const t = entry.text();
+    expect(t).toContain(`${String(SCENE.stripZoom)} times`);
+    expect(t).toContain(`${String(SCENE.stripTextMinPx)} pixels`);
+    expect(t).toContain(`${String(SCENE.tiltLimitDeg)} degrees`);
+    for (const s of [
+      'strip above the tables',
+      'Dragging sideways, or the left and right arrow keys, turn it',
+      'you cannot tilt it',
+      'a vertical swipe scrolls the page',
+      'turns the strip up or down to it',
+      'stepping back to nothing levels it again',
+      'its ticker alone',
+      `no ${SURGING_WORD} word`,
+      'the panel under the strip lists them all',
+      'no compass, no scrubber',
+    ]) {
+      expect(t, s).toContain(s);
+    }
+    const other = entry.text({ ...SCENE, stripZoom: 3.1, stripTextMinPx: 12, tiltLimitDeg: 25 });
+    for (const s of ['3.1 times', '12 pixels', '25 degrees']) expect(other, s).toContain(s);
+  });
+
+  it('says what selecting a constellation does on the wide sky and in the sky strip', () => {
+    const t = LEGEND.find((e) => e.id === 'constellations')!.text();
+    expect(t).toContain(`On the wide sky, selecting one turns the sky to it and zooms in ${String(SCENE.constellationZoom)} times, names the stock at each point`);
+    expect(t).toContain('In the sky strip on a small screen, selecting one turns the strip up to it without zooming in, and only the panel names its stocks');
   });
 
   it('the check finds a typed number', () => {
