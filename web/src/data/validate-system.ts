@@ -132,6 +132,12 @@ export function readMeta(json: unknown): MetaFile | null {
     version !== null && chunks !== null && Number.isInteger(version) && Number.isInteger(chunks) && chunks >= 1 && chunks <= MAX_CHUNKS
       ? { version, chunks }
       : null;
+  // recorder-v6 and older name no state file; a malformed entry names none either.
+  const r = obj(files['replay']);
+  const replayState = hash(r?.['state']);
+  const builtAt = r?.['builtAt'];
+  const replay =
+    replayState !== null && typeof builtAt === 'number' && Number.isInteger(builtAt) && builtAt >= 0 ? { state: replayState, builtAt } : null;
   // A rule the file does not carry takes its default, as buildRules would.
   const ruleValues = obj(o['rules']) ?? {};
   const rules = { ...RULE_VALUES };
@@ -156,7 +162,7 @@ export function readMeta(json: unknown): MetaFile | null {
       moons: hash(files['moons']) ?? '',
       planets,
       tables,
-      replay: null,
+      replay,
     },
   };
 }

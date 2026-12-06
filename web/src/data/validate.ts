@@ -6,3 +6,4 @@
 export { hasMoonsFile, readMeta, readRulesInForce, readSystem } from './validate-system.js';
 export { readArrivals } from './validate-arrivals.js';
 export { readChunk, readMoons, readPlanet } from './validate-rows.js';
+export { readReplayState } from './validate-replay.js';

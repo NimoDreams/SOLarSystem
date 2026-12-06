@@ -8,6 +8,7 @@ import {
   type MetaFile,
   type MoonsFile,
   type PlanetFile,
+  type ReplayStateFile,
   type Rule,
   type RuleId,
   type SystemFile,
@@ -17,7 +18,17 @@ import { createContext, createElement, useContext, useSyncExternalStore, type Re
 import { loadJson, type Fetcher } from './fetch.js';
 import { freshness } from './freshness.js';
 import { coinKey, coinViews, companyViews, type CoinView, type CompanyView } from './merge.js';
-import { hasMoonsFile, readArrivals, readChunk, readMeta, readMoons, readPlanet, readRulesInForce, readSystem } from './validate.js';
+import {
+  hasMoonsFile,
+  readArrivals,
+  readChunk,
+  readMeta,
+  readMoons,
+  readPlanet,
+  readReplayState,
+  readRulesInForce,
+  readSystem,
+} from './validate.js';
 
 export interface Data {
   meta: MetaFile | null;
@@ -42,6 +53,12 @@ export interface Data {
   /** When the loaded table chunks were written (the publisher versions them by that time). */
   tablesAsOf: number | null;
   tablesState: 'idle' | 'loading' | 'ready' | 'unavailable';
+  /** The replay state file, fetched only once needReplay() was called. */
+  replay: {
+    /** idle: not asked for. none: the server names no state file. unavailable: named, but it could not be had. */
+    status: 'idle' | 'loading' | 'ready' | 'none' | 'unavailable';
+    state: ReplayStateFile | null;
+  };
   freshness: ReturnType<typeof freshness>;
 }
 
@@ -105,6 +122,10 @@ export function createStore(o: StoreOptions) {
   let tablesVersion: number | null = null;
   let tablesState: Data['tablesState'] = 'idle';
   let tablesWanted = false;
+  // The replay state file: held with the hash meta named it by; one object, replaced only when status or file change.
+  let replay: Data['replay'] = { status: 'idle', state: null };
+  let replayHash = '';
+  let replayWanted = false;
   let fetchFailing = false;
   const heldAt: Data['publishedAt'] = { system: null, moons: null, arrivals: null };
   const planets = new Map<string, { hash: string; file: PlanetFile; publishedAt: number | null }>();
@@ -137,6 +158,8 @@ export function createStore(o: StoreOptions) {
   let roundSeq = 0;
   let tablesLoading = 0;
   let tablesSeq = 0;
+  let replayLoading = 0;
+  let replaySeq = 0;
 
   const listeners = new Set<() => void>();
   let data: Data = snapshot([], []);
@@ -153,6 +176,7 @@ export function createStore(o: StoreOptions) {
       publishedAt: { ...heldAt, moons: moonsFile === null ? null : heldAt.moons },
       tablesAsOf: tablesState === 'ready' ? tablesVersion : null,
       tablesState,
+      replay,
       freshness: freshness(meta, nowSec(), { sample: o.sample, fetchFailing }),
     };
   }
@@ -189,8 +213,15 @@ export function createStore(o: StoreOptions) {
 
   /** Refreshes the parts of the snapshot that change with time or state alone; notifies only on a change. */
   function touch(): void {
-    const next = { ...data, tablesState, tablesAsOf: tablesState === 'ready' ? tablesVersion : null, freshness: freshness(meta, nowSec(), { sample: o.sample, fetchFailing }) };
+    const next = {
+      ...data,
+      tablesState,
+      tablesAsOf: tablesState === 'ready' ? tablesVersion : null,
+      replay,
+      freshness: freshness(meta, nowSec(), { sample: o.sample, fetchFailing }),
+    };
     const same =
+      next.replay === data.replay &&
       next.tablesState === data.tablesState &&
       next.tablesAsOf === data.tablesAsOf &&
       next.freshness.label === data.freshness.label &&
@@ -308,6 +339,59 @@ export function createStore(o: StoreOptions) {
     touch();
   }
 
+  function needTables(): void {
+    tablesWanted = true;
+    const gen = generation;
+    void loadTables(() => !stopped && gen === generation).catch(() => warn('loading the tables failed'));
+  }
+
+  /** Holds this replay status and file; a new object only when one of them changed, so an unchanged replay keeps its identity. */
+  function setReplay(status: Data['replay']['status'], state: ReplayStateFile | null): void {
+    if (replay.status !== status || replay.state !== state) replay = { status, state };
+  }
+
+  /**
+   * The state file meta names, once needReplay() was called and when its hash differs from the held one. A file
+   * that fails, is stale or does not validate keeps the held one; with none held the status is unavailable.
+   */
+  async function loadReplay(valid: () => boolean): Promise<void> {
+    if (!valid()) return;
+    if (!replayWanted || replayLoading !== 0 || meta === null) return;
+    const r = meta.files.replay;
+    if (r === null) {
+      // The server names no state file (recorder-v6 and older, or one rolled back to it): replay is launches only.
+      replayHash = '';
+      setReplay('none', null);
+      touch();
+      return;
+    }
+    if (replay.state !== null && replayHash === r.state) return;
+    const token = ++replaySeq;
+    replayLoading = token;
+    if (replay.state === null) {
+      setReplay('loading', null);
+      touch();
+    }
+    let got: Loaded<ReplayStateFile>;
+    try {
+      got = await load(keys.replayState, r.state, readReplayState);
+    } catch (e) {
+      if (replayLoading === token) replayLoading = 0;
+      throw e;
+    }
+    const current = replayLoading === token;
+    if (current) replayLoading = 0;
+    // Abandoned or cancelled meanwhile: apply nothing.
+    if (!current || !valid()) return;
+    if (isFile(got)) {
+      replayHash = r.state;
+      setReplay('ready', got);
+    } else {
+      setReplay(replay.state === null ? 'unavailable' : 'ready', replay.state);
+    }
+    touch();
+  }
+
   /** One poll with a deadline; the next is scheduled when it ends or is abandoned, so polls never overlap. */
   function round(gen: number): void {
     if (stopped || gen !== generation) return;
@@ -324,6 +408,7 @@ export function createStore(o: StoreOptions) {
       if (abandoned && valid()) {
         roundSeq += 1;
         tablesLoading = 0;
+        replayLoading = 0;
         fetchFailing = true;
       }
       try {
@@ -337,7 +422,7 @@ export function createStore(o: StoreOptions) {
     void (async () => {
       try {
         await poll(valid);
-        await loadTables(valid);
+        await Promise.all([loadTables(valid), loadReplay(valid)]);
       } catch {
         warn('a poll failed');
       } finally {
@@ -370,6 +455,7 @@ export function createStore(o: StoreOptions) {
       paused = false;
       generation += 1;
       tablesLoading = 0;
+      replayLoading = 0;
       const gen = generation;
       round(gen);
       setTimer(() => clock(gen), CLOCK_MS);
@@ -379,6 +465,7 @@ export function createStore(o: StoreOptions) {
       paused = false;
       generation += 1;
       tablesLoading = 0;
+      replayLoading = 0;
     },
     /** Call on `visibilitychange`: a poll loop paused while the page was hidden polls at once when shown. */
     visibilityChanged(): void {
@@ -387,10 +474,13 @@ export function createStore(o: StoreOptions) {
       round(generation);
     },
     /** Called when a memecoin tab opens. */
-    needTables(): void {
-      tablesWanted = true;
+    needTables,
+    /** Called when the visitor first reaches for the scrubber: loads the tables (as needTables) and the state file meta names. */
+    needReplay(): void {
+      replayWanted = true;
+      needTables();
       const gen = generation;
-      void loadTables(() => !stopped && gen === generation).catch(() => warn('loading the tables failed'));
+      void loadReplay(() => !stopped && gen === generation).catch(() => warn('loading the replay state failed'));
     },
     /**
      * A planet file, only for an id meta lists, with when it was published; an unchanged file is not fetched

@@ -39,6 +39,7 @@ function build(over = {}) {
     planets: { nvidia: put('planets/nvidia.json', over.planet ?? '{"id":"nvidia"}') },
     tables: { version: 7, chunks: 1 },
   };
+  if (over.replay !== undefined) files.replay = { state: put('replay/state.json', over.replay), builtAt: 1796342340 };
   put('tables/7/memecoins-0.json', '{"rows":[]}');
   const meta = { version: 1, generatedAt: 1796342400, files };
   writeFileSync(path.join(pub, 'data/v1/meta.json'), JSON.stringify(meta));
@@ -59,6 +60,25 @@ describe('captureSample', () => {
     expect(readme).toContain('2026-12-04');
     expect(readme).toContain('not live');
     expect(readme).not.toContain(tmp);
+  });
+
+  it('copies the replay state file meta names, checked against its hash', async () => {
+    build({ replay: '{"version":1,"coins":[]}' });
+    const r = await captureSample({ publishedDir: pub, outDir: out, log: quiet });
+    expect(r.files).toHaveLength(7);
+    const gz = path.join(out, 'data/v1/replay/state.json.gz');
+    expect(gunzipSync(readFileSync(gz))).toEqual(readFileSync(path.join(pub, 'data/v1/replay/state.json')));
+    // A state file that is not the one meta names is not captured.
+    writeFileSync(path.join(pub, 'data/v1/replay/state.json'), '{"version":1,"coins":[1]}');
+    await expect(captureSample({ publishedDir: pub, outDir: out, log: quiet })).rejects.toThrow(/hash mismatch: replay\/state\.json/);
+  });
+
+  it('copies no replay state file when meta names none, even if one lies in the folder', async () => {
+    build();
+    put('replay/state.json', '{"version":1,"coins":[]}');
+    const r = await captureSample({ publishedDir: pub, outDir: out, log: quiet });
+    expect(r.files).toHaveLength(6);
+    expect(existsSync(path.join(out, 'data/v1/replay'))).toBe(false);
   });
 
   it('fails on a content hash that does not match', async () => {

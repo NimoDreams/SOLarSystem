@@ -1,8 +1,9 @@
 // Captures a real snapshot of the published data for local development and tests.
 //   node scripts/capture-sample.mjs <publishedDir> <outDir>
 // <publishedDir> is the folder a local publisher wrote (it holds data/v1/meta.json). Exactly the files
-// meta.json names are copied, each gzipped, to <outDir>/data/v1/<same path>.gz. A file is checked against
-// its content hash in meta.json before anything is written, so a half-written snapshot is never captured.
+// meta.json names (the replay state file among them, when it names one) are copied, each gzipped, to
+// <outDir>/data/v1/<same path>.gz. A file is checked against its content hash in meta.json before anything
+// is written, so a half-written snapshot is never captured.
 // Contents are never printed.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -86,6 +87,8 @@ export async function captureSample({ publishedDir, outDir, log = console.log })
     ...Object.entries(f.planets ?? {}).map(([id, h]) => [keys.planet(id), hashOf(keys.planet(id), h)]),
   ];
   if (f.tables) for (let i = 0; i < f.tables.chunks; i++) wanted.push([keys.table(f.tables.version, i), null]);
+  // recorder-v6 and older name no replay state file; a newer one names it with its hash.
+  if (f.replay !== null && f.replay !== undefined) wanted.push([keys.replayState, hashOf(keys.replayState, f.replay.state)]);
 
   const loaded = [];
   let ignored = 0;
