@@ -130,7 +130,9 @@ describe('the How it works page', () => {
     expect(headings).toEqual(GLOSSARY.filter((g) => g.shownIn === 'tables').map((g) => g.title));
     expect(text(page())).not.toMatch(/belt|factory|constellation/i);
     expect(page().querySelector('#sky')).toBeNull();
-    expect(within(section('limits')).getAllByRole('listitem')).toHaveLength(LIMITS.filter((l) => l.shownIn === 'tables').length);
+    // The shared limits of the tables era, and the search box's own line (search is on every page).
+    expect(within(section('limits')).getAllByRole('listitem')).toHaveLength(LIMITS.filter((l) => l.shownIn === 'tables').length + 1);
+    expect(text(section('limits'))).toContain('memecoins are searchable once their list has loaded');
     const none = { sky: false, constellations: false, replay: false };
     const all = { sky: true, constellations: true, replay: true };
     expect(shownNow(GLOSSARY, all)).toHaveLength(GLOSSARY.length);

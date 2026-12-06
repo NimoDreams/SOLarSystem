@@ -92,10 +92,20 @@
   outline-color: var(--paper);
 }
 
+/* ---- The search box: top right, the width of the panel; the panel starts below it. Its results drop over the panel. */
+.sky-search {
+  position: absolute;
+  top: var(--top);
+  right: var(--edge);
+  z-index: 4;
+  width: 300px;
+}
+
 /* ---- The selection's panel and card: a column at the right, above the compass; only the cards take the pointer. */
 .sky-side {
   position: absolute;
-  top: 72px;
+  /* Below the search box (32 px) and a gap. */
+  top: calc(var(--top) + 32px + 12px);
   right: var(--edge);
   bottom: calc(var(--compass-foot) + var(--compass-height) + 14px);
   z-index: 2;
@@ -329,6 +339,25 @@
 .compass-issuer-5 { fill: var(--issuer-5); }
 .compass-issuer-6 { fill: var(--issuer-6); }
 .compass-issuer-unknown { fill: var(--issuer-unknown); }
+
+/* ---- The search box on the tables page: at the right of the masthead; under 900 px the full width under the wordmark. */
+.masthead {
+  flex-wrap: wrap;
+}
+
+.masthead-search {
+  width: 300px;
+  margin-left: auto;
+  /* The masthead's items sit on their baseline: the box keeps its own height. */
+  align-self: center;
+}
+
+@media (max-width: 899.98px) {
+  .masthead-search {
+    width: 100%;
+    margin-left: 0;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .drawer,

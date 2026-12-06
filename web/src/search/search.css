@@ -1,0 +1,99 @@
+/* The search box (design section 6, "Search"): a ruled field, and under it the results in the shared panel style
+   (visual direction 7). Where it sits on each page is in shell.css. Colours come from tokens.css only. */
+
+.search {
+  position: relative;
+  pointer-events: auto;
+}
+
+.search-input {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--ink-70);
+  border-radius: 0;
+  background-color: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: var(--size-table);
+  font-variant-numeric: var(--numbers);
+}
+
+.search-input::placeholder {
+  font-style: italic;
+  color: var(--ink-55);
+}
+
+.search-input:focus-visible {
+  outline-offset: -4px;
+}
+
+/* Under the box, over the panel and the sky; out of the flow, so the box alone sets the height of what holds it. */
+.search-drop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* The results, in the shared panel style. */
+.search-list {
+  margin: 0;
+  pointer-events: auto;
+  padding: 7px 9px;
+  list-style: none;
+  border: 1px solid var(--ink-70);
+  background-color: var(--panel);
+  box-shadow:
+    inset 0 0 0 4px var(--panel),
+    inset 0 0 0 5px var(--ink-35);
+}
+
+.search-list[hidden] {
+  display: none;
+}
+
+.search-option {
+  padding: 6px 6px 5px;
+  overflow: hidden;
+  font-size: var(--size-table);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.search-option + .search-option {
+  border-top: 1px solid var(--ink-18);
+}
+
+.search-option:hover,
+.search-option[aria-selected='true'] {
+  background-color: var(--ink-07);
+}
+
+.search-option[aria-selected='true'] {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+
+.search-sub {
+  font-size: var(--size-sub-label);
+  color: var(--ink-60);
+}
+
+.search-status {
+  margin: 4px 0 0;
+  padding: 5px 10px;
+  border: 1px solid var(--ink-35);
+  background-color: var(--panel);
+  font-style: italic;
+  font-size: var(--size-sub-label);
+  color: var(--ink-70);
+}
+
+.search-status:empty {
+  display: none;
+}

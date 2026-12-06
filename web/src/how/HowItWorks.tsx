@@ -262,6 +262,10 @@ function Limits({ rules, inForce, features }: { rules: Rules; inForce: InForce; 
           .map((l) => (
           <li key={l.id}>{l.text(rules)}</li>
         ))}
+        <li>
+          Search finds companies at once; memecoins are searchable once their list has loaded, which starts when the
+          search box is first used.
+        </li>
       </ul>
     </Section>
   );
