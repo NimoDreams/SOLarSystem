@@ -766,6 +766,19 @@ describe('SkyView: turning, picking and the URL', () => {
       expect(camera(calls).zoom).toBeCloseTo(focusTarget(planet.place.dir, planet.place.radius, VP).zoom, 3);
     });
 
+    it('a link with a coin and a constellation keeps the planet and its coin, and clears the constellation', () => {
+      const { calls, model } = setup();
+      const p = model.planets.find((x) => x.moons.length > 0)!;
+      const mint = p.moons[0]!.mint;
+      const pushes = vi.spyOn(window.history, 'pushState');
+      window.history.replaceState(null, '', `/?company=${p.id}&coin=${mint}&constellation=solana`);
+      act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(p.id)}&coin=${mint}`);
+      expect(pushes).not.toHaveBeenCalled();
+      runFrame();
+      expect(calls.selections.at(-1)).toMatchObject({ planet: p.id, coin: mint, constellation: null });
+    });
+
     it('a link with a non-member company replaces its entry: Back leaves the page it came from', () => {
       const { model } = setup();
       const planet = hottest(model);

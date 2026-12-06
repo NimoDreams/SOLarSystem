@@ -15,7 +15,7 @@ const solana = constellation('solana', { az: 10, el: 23 }, [{ az: -4, el: 3 }, {
 /** A 2D context that records strokes (with the alpha, colour and glow they were made with) and the text drawn. */
 function recorder() {
   const strokes: Array<{ alpha: number; colour: string; blur: number; width: number }> = [];
-  const texts: Array<{ text: string; alpha: number; colour: string; font: string }> = [];
+  const texts: Array<{ text: string; x: number; y: number; alpha: number; colour: string; font: string }> = [];
   const state = { globalAlpha: 1, strokeStyle: '', fillStyle: '', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '' };
   const saved: Array<typeof state> = [];
   const ctx = new Proxy(state as Record<string, unknown>, {
@@ -23,8 +23,8 @@ function recorder() {
       if (key === 'save') return () => saved.push({ ...state });
       if (key === 'restore') return () => Object.assign(state, saved.pop());
       if (key === 'stroke') return () => strokes.push({ alpha: state.globalAlpha, colour: state.strokeStyle, blur: state.shadowBlur, width: state.lineWidth });
-      if (key === 'fillText') return (text: string) => texts.push({ text, alpha: state.globalAlpha, colour: state.fillStyle, font: state.font });
-      if (key === 'measureText') return () => ({ width: 10 });
+      if (key === 'fillText') return (text: string, x: number, y: number) => texts.push({ text, x, y, alpha: state.globalAlpha, colour: state.fillStyle, font: state.font });
+      if (key === 'measureText') return (text: string) => ({ width: 7 * text.length });
       if (key in target) return target[key as string];
       return () => undefined;
     },
@@ -139,4 +139,24 @@ describe('the overlay draws constellations (visual direction 5.7)', () => {
     expect(r.texts).toEqual([]);
     expect(r.gold()).toHaveLength(2);
   });
+
+  it('puts the name past the end of every vertex ticker when selected, the ticker of the vertex level with the centre included', () => {
+    // A vertex level with the centre and furthest right, as BMNR is in the Solana shape, with a long ticker.
+    const level = constellation('solana', { az: 10, el: 23 }, [{ az: -4, el: 3 }, { az: 4, el: 0 }, { az: 0, el: -3 }], [[0, 1], [1, 2]], ['a', 'longticker', null]);
+    const rest = recorder();
+    createOverlay().draw(rest.ctx, scene([level]));
+    const chosen = recorder();
+    createOverlay().draw(chosen.ctx, scene([level], { selection: { constellation: 'solana' } }));
+    const ticker = chosen.texts.find((t) => t.text === 'LONGTICKER')!;
+    const name = chosen.texts.find((t) => t.text === 'Solana')!;
+    expect(Math.abs(name.y - ticker.y)).toBeLessThan(1);
+    expect(name.x).toBeGreaterThan(ticker.x + 7 * 'LONGTICKER'.length);
+    // At rest no ticker is drawn and the name sits just past the shape.
+    expect(rest.texts.find((t) => t.text === 'Solana')!.x).toBeLessThan(ticker.x);
+    // The selected member's own label is where its ticker would be: the name clears it too.
+    const member = recorder();
+    createOverlay().draw(member.ctx, scene([level], { selection: { constellation: 'solana', star: 'longticker' } }));
+    expect(member.texts.find((t) => t.text === 'Solana')!.x).toBe(name.x);
+  });
 });
+

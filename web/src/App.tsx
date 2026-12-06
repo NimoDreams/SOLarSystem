@@ -98,7 +98,7 @@ function TablesOnly({ notice }: { notice: string | null }) {
           <main id={TABLES_ID} className="tables" aria-label="Tables" tabIndex={-1} inert={covered}>
             <TablesPage />
           </main>
-          <SidePanel />
+          <SidePanel settlesConstellation />
         </div>
         <Colophon className="colophon" />
       </div>

@@ -126,6 +126,16 @@ describe('stylesheets', () => {
     expect(gold.sort()).toEqual(['.compass-glow-core', '.compass-glow-edge', '.compass-hot', '.compass-mark-star', '.compass-ping']);
   });
 
+  it('cuts nothing in a constellation\'s table of stars: its cells wrap and are not clipped', () => {
+    const sheet = css('cards/cards.css');
+    const body = rules(sheet, '.constellation-stars th,\n.constellation-stars td,\n.constellation-stars td .text-button')[0]!;
+    for (const [p, v] of [['white-space', 'normal'], ['overflow', 'visible'], ['overflow-wrap', 'anywhere'], ['text-overflow', 'clip']]) {
+      expect(declares(body, p!, v!), p).toBe(true);
+    }
+    const widths = [...sheet.matchAll(/\.constellation-stars t[dh][^{]*\{\s*width:\s*(\d+)%/g)].map((m) => Number(m[1]));
+    expect(widths.reduce((a, b) => a + b, 0)).toBeLessThan(100);
+  });
+
   it('clips the sky page so nothing can scroll it, and dims the feed to 40% while replaying', () => {
     expect(rules(css('shell/shell.css'), '.sky-page').some((b) => declares(b, 'overflow', 'clip'))).toBe(true);
     expect(rules(css('cards/cards.css'), '.feed-replaying').some((b) => declares(b, 'opacity', '0.4'))).toBe(true);

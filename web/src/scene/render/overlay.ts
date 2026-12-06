@@ -335,36 +335,45 @@ export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: f
 
   /**
    * Each constellation's name in the italic display face, right of the shape and level with its centre; a selected
-   * one's seated vertices each labelled with the ticker in upper case. A ticker of the selected star is left to its
-   * own label.
+   * one's seated vertices each labelled with the ticker in upper case. The name sits past the shape's rightmost point
+   * and, when selected, past the end of every ticker label (the selected star's own label is at the same place). A
+   * ticker of the selected star is left to its own label.
    */
   function drawConstellationNames(ctx: CanvasRenderingContext2D, s: OverlayScene): void {
     const k = s.vp.scale;
+    const tickerFont = italic(TYPE['--size-sub-label'] * k * 1.1);
+    const tickerGap = (STAR_RING + 6) * k;
     for (const c of s.model.constellations) {
       const at = corners.get(c.id);
       if (at === undefined) continue;
-      const centre = project(c.centre, s.cam, s.vp);
-      const seen = at.filter((p): p is { x: number; y: number } => p !== null);
-      if (centre !== null && seen.length > 0) {
-        const right = Math.max(...seen.map((p) => p.x));
-        ctx.font = italicDisplay(NAME_SIZE * k);
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.globalAlpha = SCENE.nameRest + (1 - SCENE.nameRest) * (lit.get(c.id)?.k ?? 0);
-        ctx.fillStyle = PALETTE['--gold'];
-        ctx.fillText(sceneLabel(c.name), right + NAME_GAP * k, centre.y);
-        ctx.globalAlpha = 1;
-      }
-      if (s.selection.constellation !== c.id) continue;
-      ctx.font = italic(TYPE['--size-sub-label'] * k * 1.1);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = PALETTE['--ink'];
+      const selected = s.selection.constellation === c.id;
+      let right = Number.NEGATIVE_INFINITY;
+      const tickers: Array<{ text: string; x: number; y: number }> = [];
+      ctx.font = tickerFont;
       c.vertices.forEach((v, i) => {
         const p = at[i];
-        if (p == null || v.star === null || v.star === s.selection.star) return;
-        ctx.fillText(sceneLabel(v.ticker).toUpperCase(), p.x + (STAR_RING + 6) * k, p.y);
+        if (p == null) return;
+        right = Math.max(right, p.x);
+        if (!selected || v.star === null) return;
+        const text = sceneLabel(v.ticker).toUpperCase();
+        right = Math.max(right, p.x + tickerGap + ctx.measureText(text).width);
+        if (v.star !== s.selection.star) tickers.push({ text, x: p.x + tickerGap, y: p.y });
       });
+      if (selected) {
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = PALETTE['--ink'];
+        for (const t of tickers) ctx.fillText(t.text, t.x, t.y);
+      }
+      const centre = project(c.centre, s.cam, s.vp);
+      if (centre === null || right === Number.NEGATIVE_INFINITY) continue;
+      ctx.font = italicDisplay(NAME_SIZE * k);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.globalAlpha = SCENE.nameRest + (1 - SCENE.nameRest) * (lit.get(c.id)?.k ?? 0);
+      ctx.fillStyle = PALETTE['--gold'];
+      ctx.fillText(sceneLabel(c.name), right + NAME_GAP * k, centre.y);
+      ctx.globalAlpha = 1;
     }
   }
 
