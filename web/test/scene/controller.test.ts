@@ -286,7 +286,7 @@ describe('createController', () => {
     });
   });
 
-  it('holds a hover until it changes, and drops it with a new model', () => {
+  it('holds a hover until it changes; a new model keeps it while the hovered thing is still there, and drops it when gone', () => {
     const c = ready();
     c.hover({ kind: 'planet', id: 'cool' });
     const s = c.state().selection;
@@ -295,7 +295,58 @@ describe('createController', () => {
     c.hover({ kind: 'star', id: 'starA' });
     expect(c.state().selection.hover).toEqual({ kind: 'star', id: 'starA' });
     give(c, sky, vp);
+    expect(c.state().selection.hover).toEqual({ kind: 'star', id: 'starA' });
+    give(c, model([hot, cool]), vp);
     expect(c.state().selection.hover).toBeNull();
+  });
+
+  it('keeps the hover over each new model while a planet is selected, as a replay offers ten a second', () => {
+    const c = ready();
+    c.select({ company: 'hot', coin: null }, { turn: true });
+    c.hover({ kind: 'body', companyId: 'hot', mint: 'pieceA' });
+    for (let i = 0; i < 10; i++) give(c, model([{ ...hot }, cool], sky.stars), vp);
+    expect(c.state().selection).toMatchObject({ planet: 'hot', hover: { kind: 'body', companyId: 'hot', mint: 'pieceA' } });
+    c.hover({ kind: 'moon', companyId: 'hot', mint: 'moonA' });
+    give(c, model([{ ...hot, moons: [] }, cool], sky.stars), vp);
+    expect(c.state().selection).toMatchObject({ planet: 'hot', hover: null });
+  });
+
+  it('while holding coins, a selected coin a model does not have is held, and ringed again by the first model that has it', () => {
+    const c = ready();
+    const without = model([{ ...hot, moons: [], pieces: pieces([{ mint: 'pieceB', t: 0.2, phase: 1 }]) }, cool], sky.stars);
+    c.select({ company: 'hot', coin: 'pieceA' }, { turn: true });
+    c.holdCoins(true);
+    give(c, without, vp);
+    expect(c.state().selection).toMatchObject({ planet: 'hot', coin: null });
+    expect(c.heldCoin()).toBe('pieceA');
+    give(c, without, vp);
+    expect(c.heldCoin()).toBe('pieceA');
+    give(c, sky, vp);
+    expect(c.state().selection).toMatchObject({ planet: 'hot', coin: 'pieceA' });
+    expect(c.heldCoin()).toBeNull();
+    // A coin selected while it is not there is held too; back to live (holding off) the next model rings it or lets it go.
+    give(c, without, vp);
+    c.holdCoins(false);
+    give(c, sky, vp);
+    expect(c.state().selection.coin).toBe('pieceA');
+    c.holdCoins(true);
+    c.select({ company: 'hot', coin: 'pieceA' }, { turn: false });
+    give(c, without, vp);
+    c.holdCoins(false);
+    give(c, without, vp);
+    expect(c.state().selection.coin).toBeNull();
+    expect(c.heldCoin()).toBeNull();
+    give(c, sky, vp);
+    expect(c.state().selection.coin).toBeNull();
+    // Another selection, or Esc, lets a held coin go.
+    c.holdCoins(true);
+    c.select({ company: 'hot', coin: 'pieceA' }, { turn: false });
+    give(c, without, vp);
+    c.key('Escape');
+    expect(c.heldCoin()).toBeNull();
+    expect(c.state().selection).toMatchObject({ planet: 'hot', coin: null });
+    give(c, sky, vp);
+    expect(c.state().selection.coin).toBeNull();
   });
 
   it('never holds a camera that is not a number, whatever it is given', () => {

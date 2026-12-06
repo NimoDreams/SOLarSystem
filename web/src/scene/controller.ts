@@ -74,6 +74,10 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   let moved = false;
   /** The planet the target is the focus of, until something else moves the camera: a new size or model re-aims it. */
   let focusOn: string | null = null;
+  /** While replaying, a selected coin that is not a body at the replayed moment is held, not dropped (plan 5, call 5). */
+  let holding = false;
+  /** The coin held: selected, but not ringed until a model has it again. */
+  let held: string | null = null;
 
   const planetOf = (id: string): SkyPlanet | undefined => model?.planets.find((p) => p.id === id);
   const starOf = (id: string) => model?.stars.find((s) => s.id === id);
@@ -139,31 +143,49 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   const mayApply = (nowMs: number): boolean =>
     press === null && selection.planet === null && (nowMs - appliedMs >= beatMs || newPlanets());
 
-  /** Keeps what is selected while it is still there in the model on screen (Review Focus 3). */
+  /** Whether what the pointer is over is still in the model on screen. */
+  function stillThere(h: Hit): boolean {
+    if (h.kind === 'planet') return planetOf(h.id) !== undefined;
+    if (h.kind === 'star') return starOf(h.id) !== undefined;
+    const p = planetOf(h.companyId);
+    return p !== undefined && (h.kind === 'moon' ? p.moons.some((m) => m.mint === h.mint) : p.pieces.mints.includes(h.mint));
+  }
+
+  /** The coin to ring on `planet` for `want`; while holding, one that is not its body now is held for a later model. */
+  function coinOn(planet: SkyPlanet, want: string | null): string | null {
+    const coin = want !== null && isCoinOf(planet, want) ? want : null;
+    held = holding && coin === null ? want : null;
+    return coin;
+  }
+
+  /** Keeps what is selected, and what is hovered, while it is still there in the model on screen (Review Focus 3). */
   function keepSelection(): void {
     const s = selection;
     const company = s.planet ?? s.star;
+    const hover = s.hover !== null && stillThere(s.hover) ? s.hover : null;
     if (company !== null) {
       const planet = planetOf(company);
       const star = starOf(company);
       if (planet !== undefined) {
-        const coin = s.coin !== null && isCoinOf(planet, s.coin) ? s.coin : null;
-        selection = { planet: planet.id, coin, star: null, hover: null };
+        const coin = coinOn(planet, s.coin ?? held);
+        selection = s.planet === planet.id && s.coin === coin && s.star === null && s.hover === hover ? s : { planet: planet.id, coin, star: null, hover };
         if (focusOn === planet.id) focus(planet);
       } else if (star !== undefined) {
         // The company is still there, now as a star: it stays selected, and its coin goes.
-        selection = { planet: null, coin: null, star: star.id, hover: null };
+        held = null;
+        selection = { planet: null, coin: null, star: star.id, hover };
       } else {
-        selection = NOTHING;
+        selection = { ...selection, hover };
         stepBack();
       }
-    } else if (s.hover !== null) {
-      selection = NOTHING;
+    } else if (s.hover !== hover) {
+      selection = { ...NOTHING, hover };
     }
     if (focusOn !== null && planetOf(focusOn) === undefined) focusOn = null;
   }
 
   function stepBack(): void {
+    held = null;
     selection = selection.hover === null ? NOTHING : { ...NOTHING, hover: selection.hover };
     // The current direction, at the landing zoom.
     aim({ az: camera.az, tilt: camera.tilt, zoom: LANDING.zoom });
@@ -176,13 +198,15 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     }
     const planet = planetOf(what.company);
     if (planet !== undefined) {
-      // A coin that is not one of the planet's bodies this minute (a faded coin from the tables) has nothing to ring.
-      const coin = what.coin !== null && isCoinOf(planet, what.coin) ? what.coin : null;
+      // A coin that is not one of the planet's bodies this minute (a faded coin from the tables) has nothing to ring;
+      // while replaying it is held, to be ringed when a later moment has it.
+      const coin = coinOn(planet, what.coin);
       selection = { planet: planet.id, coin, star: null, hover: selection.hover };
       if (so.turn) focus(planet);
       return;
     }
     const star = starOf(what.company);
+    held = null;
     if (star !== undefined) {
       selection = { planet: null, coin: null, star: star.id, hover: selection.hover };
       if (so.turn) aim({ az: star.dir.az, tilt: star.dir.el, zoom: LANDING.zoom });
@@ -313,8 +337,10 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     key(k: ControllerKey): void {
       if (k === 'Escape') {
         // One level at a time: an open coin closes first, keeping its planet and the camera; then the company goes.
-        if (selection.coin !== null) selection = { ...selection, coin: null };
-        else stepBack();
+        if (selection.coin !== null || held !== null) {
+          selection = { ...selection, coin: null };
+          held = null;
+        } else stepBack();
         return;
       }
       const z = Math.max(1, target.zoom);
@@ -330,6 +356,20 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     /** Turns to an azimuth and levels the tilt, at the zoom it has. */
     turnTo(az: number): void {
       aim({ az, tilt: 0, zoom: target.zoom });
+    },
+
+    /**
+     * While on, a selected coin that a model does not have is held rather than dropped, and ringed again by the first
+     * model that has it (a replay moves back and forth across coins' lives). Turned off, the next model rings it or
+     * lets it go, as live.
+     */
+    holdCoins(on: boolean): void {
+      holding = on;
+    },
+
+    /** The selected coin held for a later model, if any. */
+    heldCoin(): string | null {
+      return held;
     },
 
     hover(h: Hit | null): void {

@@ -3,7 +3,9 @@ import { closeOpenDisclosure } from '../cards/disclosure.js';
 import { issuerName } from '../cards/IssuerChip.js';
 import { useData, useStore } from '../data/store.js';
 import { count, money } from '../format.js';
-import { Scrubber } from '../replay/Scrubber.js';
+import { hourText, Scrubber } from '../replay/Scrubber.js';
+import { useReplaying } from '../replay/store.js';
+import { useReplaySky } from '../replay/useReplaySky.js';
 import { useMediaQuery } from '../state/media.js';
 import { FEATURES } from '../state/scene.js';
 import { useView } from '../state/useView.js';
@@ -79,16 +81,20 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const [stress] = useState(() => (import.meta.env.DEV ? stressTarget(window.location.search) : null));
   const [replay] = useState(() => (import.meta.env.DEV ? replayMode(window.location.search) : null));
   const [turns, setTurns] = useState(0);
-  const companies = useMemo(() => {
-    if (import.meta.env.DEV && stress !== null) return repeatBodies(data.companies, stress);
-    if (import.meta.env.DEV && replay !== null) return replayCompanies(data.companies, hottestOf(data.companies), turns);
-    return data.companies;
-  }, [data.companies, stress, replay, turns]);
-  // The data's own time, so the same files give the same picture; read only when the arrays change.
   const generatedAt = meta?.generatedAt ?? null;
-  const at = useRef(generatedAt);
-  at.current = generatedAt;
-  const model = useMemo(() => buildSky({ companies, moons, nowSec: at.current ?? Math.floor(Date.now() / 1000) }), [companies, moons]);
+  // Today's data while live; while replaying, each planet's bodies and the moons of the replayed moment, and the
+  // things that happened since the last step. The same arrays until the sky time or the data changes.
+  const sky = useReplaySky({ companies: data.companies, moons, nowSec: generatedAt });
+  const companies = useMemo(() => {
+    if (import.meta.env.DEV && stress !== null) return repeatBodies(sky.companies, stress);
+    if (import.meta.env.DEV && replay !== null) return replayCompanies(sky.companies, hottestOf(sky.companies), turns);
+    return sky.companies;
+  }, [sky.companies, stress, replay, turns]);
+  // The data's own time (the replayed moment while replaying), so the same files give the same picture; read only
+  // when the arrays change. A replayed launch is then fresh at its own time, as a live one is.
+  const at = useRef(sky.nowSec);
+  at.current = sky.nowSec;
+  const model = useMemo(() => buildSky({ companies, moons: sky.moons, nowSec: at.current ?? Math.floor(Date.now() / 1000) }), [companies, sky.moons]);
   const others = useMemo(() => otherIssuerOrder(companies), [companies]);
   // The model on screen: the newest content at the places of the layout last applied (the re-rank beat).
   const [shown, setShown] = useState<SkyModel | null>(null);
@@ -295,10 +301,15 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // A new model is offered to the controller, which shows its content at once and its layout on the beat, and the
   // renderer draws what the controller shows. What the controller had to let go of (a company gone from the data, a
   // coin no longer the planet's) leaves the URL too, replacing the entry: the data moved, not the visitor.
+  // While a replayed moment is drawn, a selected coin it does not have is held, not dropped: the URL keeps it and its
+  // card stays open (call 5); it is ringed again when a later moment, or the live sky, has it.
+  const replayedNow = useRef(sky.replaying);
+  replayedNow.current = sky.replaying;
   useEffect(() => {
     const state = live.current;
     state.model = model;
     const before = controller.state().selection;
+    controller.holdCoins(replayedNow.current);
     controller.offerModel(model, wallMs());
     const after = controller.state().selection;
     state.push();
@@ -309,7 +320,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     if ((after.planet ?? after.star) === null) {
       applied.current = { key: keyOf(null, null), pending: false, model, stale };
       set({ company: null, coin: null }, { push: false });
-    } else if (before.coin !== null && after.coin === null && v.coin === before.coin) {
+    } else if (before.coin !== null && after.coin === null && v.coin === before.coin && controller.heldCoin() !== before.coin) {
       applied.current = { key: keyOf(v.company, null), pending: false, model, stale };
       set({ coin: null }, { push: false });
     }
@@ -402,16 +413,32 @@ export function SkyView(p: SkyViewProps): JSX.Element {
 
   // The arrivals list, watched from the first one loaded (which is what came before: nothing is replayed), against the
   // data's own time. It is shown the list on every poll (each brings a new data time), not only when the list changes,
-  // so its gap rule measures the time since the list was last seen.
+  // so its gap rule measures the time since the list was last seen. While the replay clock is off live (whether or not
+  // the launch record is in to draw it) it is shown nothing, and it is let go: back to live, the list there is a first
+  // list however short the replay was, so nothing old flies.
   const watcher = useRef<ReturnType<typeof createArrivalWatcher> | null>(null);
   const arrivalsLoaded = data.publishedAt.arrivals !== null;
   const { arrivals } = data;
+  const replaying = useReplaying();
   useEffect(() => {
     if (import.meta.env.DEV && replay !== null) return;
+    if (replaying) {
+      watcher.current = null;
+      return;
+    }
     if (!arrivalsLoaded || generatedAt === null) return;
     watcher.current ??= createArrivalWatcher();
     showEvents(watcher.current(arrivals, generatedAt));
-  }, [arrivals, generatedAt, arrivalsLoaded, showEvents, replay]);
+  }, [arrivals, generatedAt, arrivalsLoaded, showEvents, replay, replaying]);
+
+  // What a replay step played (call 8), each event once: the same array is never played twice, whatever renders or
+  // effects run again (StrictMode included). After the model effect above, so the sky already shows the step.
+  const played = useRef(sky.events);
+  useEffect(() => {
+    if (played.current === sky.events) return;
+    played.current = sky.events;
+    showEvents(sky.events);
+  }, [sky.events, showEvents]);
 
   // Dev only: the sample's own launches replayed, re-timed to the moment they are replayed; the ranks turned in `glide`.
   const arrivalsRef = useRef(arrivals);
@@ -585,7 +612,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     set({ coin: null });
   };
 
-  const label = `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}. The arrow keys turn it. The tables hold the same data.`;
+  const replayed = sky.replaying && sky.nowSec !== null ? ` Replaying ${hourText(sky.nowSec)}.` : '';
+  const label = `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}.${replayed} The arrow keys turn it. The tables hold the same data.`;
   return (
     <div className="sky-view">
       <div
