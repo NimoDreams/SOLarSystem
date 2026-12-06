@@ -13,6 +13,7 @@ describe('coin views', () => {
     const views = coinViews({ system: s, chunks: [chunk([row(), same])], moons: null, arrivals: null });
     const v = views.find((x) => x.mint === coin)!;
     expect(v).toMatchObject({ tier: 'moon', liquidityUsd: 60000, volume24hUsd: 900, live: true, nameFrom: 'tables', name: 'Coin' });
+    expect(v.fromSystem).toEqual(['tier', 'liquidityUsd', 'volume24hUsd']);
     // The chunk's tierSince and lowSince belong to the tier it had then; with a new tier they are not known.
     expect(v.tierSince).toBeNull();
     expect(v.lowSince).toBeNull();
@@ -23,6 +24,8 @@ describe('coin views', () => {
     const s = system([company({ planet: planetEntry({ bodies: [body(coin, 1, null, null)] }) })]);
     const v = coinViews({ system: s, chunks: [chunk([row()])], moons: null, arrivals: null })[0]!;
     expect(v).toMatchObject({ liquidityUsd: 3000, volume24hUsd: 500, live: true });
+    // Only the tier came from system.json; the figures are still the table's.
+    expect(v.fromSystem).toEqual(['tier']);
     // ...and a zero in a body is a reading, kept as zero.
     const z = system([company({ planet: planetEntry({ bodies: [body(coin, 1, 0, 0)] }) })]);
     expect(coinViews({ system: z, chunks: [chunk([row()])], moons: null, arrivals: null })[0]).toMatchObject({ liquidityUsd: 0, volume24hUsd: 0 });
@@ -61,7 +64,7 @@ describe('coin views', () => {
     const fresh = addr('new');
     const s = system([company({ planet: planetEntry({ bodies: [body(fresh, 1, 2500, 10)] }) })]);
     const v = coinViews({ system: s, chunks: [], moons: null, arrivals: arrivals([]) })[0]!;
-    expect(v).toMatchObject({ mint: fresh, name: null, symbol: null, originDex: null, nameFrom: null, live: true });
+    expect(v).toMatchObject({ mint: fresh, name: null, symbol: null, originDex: null, nameFrom: null, live: true, fromSystem: 'all' });
   });
 
   it('moons.json replaces the chunk row of a moon', () => {
@@ -75,7 +78,7 @@ describe('coin views', () => {
   it('a row in the chunks but in no body keeps its chunk values and is not live', () => {
     const faded = row({ mint: addr('gone'), tier: 'faded' });
     const v = coinViews({ system: system([company()]), chunks: [chunk([faded])], moons: null, arrivals: null })[0]!;
-    expect(v).toEqual({ ...faded, live: false, nameFrom: 'tables' });
+    expect(v).toEqual({ ...faded, live: false, nameFrom: 'tables', fromSystem: [] });
   });
 
   it('only a body makes a row live: a moons.json row in no body is not live', () => {

@@ -23,7 +23,7 @@ const R = T0;
 const COMPANIES = ['apple', 'nvidia'];
 const NV = 1;
 
-const coin = (tag: string, o: Partial<TableRow> = {}): CoinView => ({ ...row({ mint: addr(tag), ...o }), live: false, nameFrom: 'tables' });
+const coin = (tag: string, o: Partial<TableRow> = {}): CoinView => ({ ...row({ mint: addr(tag), ...o }), live: false, nameFrom: 'tables', fromSystem: [] });
 const entry = (tag: string, steps: number[], o: { company?: number; mark?: 0 | 1 } = {}): ReplayCoinEntry => [o.company ?? NV, addr(tag), o.mark ?? 0, steps];
 const state = (coins: ReplayCoinEntry[], from: number | null = R) => replayState({ from, stepSec: H, companies: COMPANIES, coins });
 const build = (coins: CoinView[], st: ReturnType<typeof state> | null): History => buildHistory({ coins, state: st, fadeAfterDays: 30 });

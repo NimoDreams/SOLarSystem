@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { SOURCE, sourceLine } from '../cards/Figure.js';
 import { count, NA } from '../format.js';
 import type { View } from '../state/url.js';
 import { sortRows, type Column } from './columns.js';
@@ -57,6 +58,11 @@ export interface DataTableProps<T> {
   onSort: (s: NonNullable<View['sort']>) => void;
   onOpen: (r: T) => void;
   now: number;
+  /**
+   * The time of the file the figures come from, said with each column's source as a cell's title; a function when
+   * it differs by row and column (a memecoin figure a body of system.json overwrote).
+   */
+  at: number | null | ((row: T, col: Column<T>) => number | null);
   /** Said when no row is left. */
   empty: string;
   /** The scroll area's height in pixels; measured when left out. */
@@ -94,6 +100,14 @@ export function DataTable<T>(p: DataTableProps<T>) {
     setScrollTop(0);
     setFocusKey(null);
   }, [active, desc]);
+
+  // A cell's title: the column's own, else its source and the age of the file its figure came from.
+  const { at } = p;
+  const titleOf = (c: Column<T>, r: T): string | undefined => {
+    const own = c.title?.(r);
+    if (own !== undefined || c.source === undefined) return own;
+    return sourceLine(SOURCE[c.source], typeof at === 'function' ? at(r, c) : at, now);
+  };
 
   const { start, end } = visibleRange(scrollTop, height, ROW_HEIGHT, sorted.length, OVERSCAN);
   const span = p.columns.length;
@@ -198,7 +212,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
                 onKeyDown={(e) => onKeyDown(e, r, index)}
               >
                 {p.columns.map((c) => (
-                  <td key={c.id} className={c.numeric ? 'num' : undefined} title={c.title?.(r)}>
+                  <td key={c.id} className={c.numeric ? 'num' : undefined} title={titleOf(c, r)}>
                     {c.cell !== undefined ? c.cell(r, now) : textOf(c.value(r, now))}
                   </td>
                 ))}

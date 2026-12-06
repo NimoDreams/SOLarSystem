@@ -6,6 +6,7 @@ import { useChooseRow } from '../../shell/Drawer.js';
 import { useView } from '../../state/useView.js';
 import { filterCompanies, STAR_COLUMNS, resolveSort } from '../columns.js';
 import { DataTable } from '../DataTable.js';
+import { TableSource } from '../TableSource.js';
 import { TextFilter } from '../Filters.js';
 import { NO_MATCH } from './copy.js';
 
@@ -14,7 +15,7 @@ const companyKey = (c: CompanyView): string => c.id;
 export function StarsTab() {
   const { view, set } = useView();
   const choose = useChooseRow();
-  const { companies } = useData();
+  const { companies, publishedAt } = useData();
   const now = useNow();
   const all = useMemo(() => companies.filter((c) => c.kind === 'star'), [companies]);
   const rows = useMemo(() => filterCompanies(all, view), [all, view]);
@@ -24,6 +25,7 @@ export function StarsTab() {
       <div className="filters">
         <TextFilter />
       </div>
+      <TableSource columns={STAR_COLUMNS} at={publishedAt.system} />
       <DataTable
         label="Stars"
         columns={STAR_COLUMNS}
@@ -34,6 +36,7 @@ export function StarsTab() {
         onSort={(s) => set({ sort: s })}
         onOpen={(c) => choose({ company: c.id })}
         now={now}
+        at={publishedAt.system}
         empty={NO_MATCH}
       />
     </>

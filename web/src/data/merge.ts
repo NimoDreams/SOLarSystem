@@ -42,7 +42,12 @@ export interface CoinView extends Omit<TableRow, 'tierSince' | 'poolCount'> {
   live: boolean;
   /** The file the name, symbol and origin came from; null when no file had them. */
   nameFrom: 'tables' | 'arrivals' | 'moons' | 'planet' | null;
+  /** What this minute's system.json supplied: every figure of a row known only from a body, else the fields its body overwrote. */
+  fromSystem: 'all' | readonly SystemField[];
 }
+
+/** The fields a body of system.json overwrites in a row known from another file. */
+export type SystemField = 'tier' | 'liquidityUsd' | 'volume24hUsd';
 
 const TIER_BY_CODE: Record<number, Tier> = Object.fromEntries(Object.entries(TIER_CODES).map(([t, c]) => [c, t as Tier]));
 
@@ -80,9 +85,9 @@ export function coinViews(i: {
   arrivals: ArrivalsFile | null;
 }): CoinView[] {
   const rows = new Map<string, CoinView>();
-  for (const c of i.chunks) for (const r of c.rows) rows.set(keyOf(r.mint, r.companyId), { ...r, live: false, nameFrom: 'tables' });
+  for (const c of i.chunks) for (const r of c.rows) rows.set(keyOf(r.mint, r.companyId), { ...r, live: false, nameFrom: 'tables', fromSystem: [] });
   // moons.json is as fresh as system.json: its rows replace the chunk's. Only a body makes a row live.
-  for (const r of i.moons?.moons ?? []) rows.set(keyOf(r.mint, r.companyId), { ...r, live: false, nameFrom: 'moons' });
+  for (const r of i.moons?.moons ?? []) rows.set(keyOf(r.mint, r.companyId), { ...r, live: false, nameFrom: 'moons', fromSystem: [] });
 
   // The newest launch event of each coin, for a coin launched since the last chunk.
   const launches = new Map<string, ArrivalEvent>();
@@ -109,6 +114,11 @@ export function coinViews(i: {
           liquidityUsd: liquidityUsd ?? known.liquidityUsd,
           volume24hUsd: volume24hUsd ?? known.volume24hUsd,
           live: true,
+          fromSystem: [
+            'tier',
+            ...(liquidityUsd === null ? [] : (['liquidityUsd'] as const)),
+            ...(volume24hUsd === null ? [] : (['volume24hUsd'] as const)),
+          ],
         });
         continue;
       }
@@ -135,6 +145,7 @@ export function coinViews(i: {
         details: null,
         live: true,
         nameFrom: launch === undefined ? null : 'arrivals',
+        fromSystem: 'all',
       });
     }
   }

@@ -6,6 +6,10 @@ import { coinViews, companyViews } from '../src/data/merge.js';
 import { createStore, StoreProvider, type Data, type Store } from '../src/data/store.js';
 import { NowProvider } from '../src/state/now.js';
 import { TablesPage } from '../src/table/TablesPage.js';
+import { SOURCE, sourceLine } from '../src/cards/Figure.js';
+import { ASTEROID_COLUMNS, MOON_COLUMNS, PLANET_COLUMNS, STAR_COLUMNS, type Column } from '../src/table/columns.js';
+import { tableSourceText } from '../src/table/TableSource.js';
+import { age, when } from '../src/format.js';
 import { addr, body, company, meta, planetEntry, row, sampleFiles, system, T0 } from './data-fixtures.js';
 
 const BASE = '/data/v1/';
@@ -207,6 +211,95 @@ describe('the tabs over fixtures', () => {
     page(old);
     expect(old.needTables).toHaveBeenCalled();
     expect(screen.getByText('Loading the full list.')).toBeTruthy();
+  });
+
+  it('each tab says, between its filters and its table, where its figures come from and the time of their file', () => {
+    // Each case's system.json has its table's file time, so no figure is newer than the line says.
+    const cases: [string, ReadonlyArray<Column<never>>, Data['publishedAt'], number][] = [
+      ['', PLANET_COLUMNS, { system: T0 - 300, moons: T0 - 60, arrivals: T0 }, T0 - 300],
+      ['?tab=stars', STAR_COLUMNS, { system: T0 - 300, moons: T0 - 60, arrivals: T0 }, T0 - 300],
+      ['?tab=moons', MOON_COLUMNS, { system: T0 - 60, moons: T0 - 60, arrivals: T0 }, T0 - 60],
+      ['?tab=asteroids', ASTEROID_COLUMNS, { system: T0 - 1200, moons: T0 - 60, arrivals: T0 }, T0 - 1200],
+    ];
+    for (const [search, columns, publishedAt, time] of cases) {
+      at(search);
+      page(fakeStore({ ...ready, publishedAt }));
+      const line = screen.getByText(tableSourceText(columns, time, T0));
+      expect(line.previousElementSibling!.classList.contains('filters')).toBe(true);
+      expect(line.nextElementSibling!.querySelector('table')).not.toBeNull();
+      // Every numeric cell says the same source and time as its hover title.
+      const heads = [...screen.getAllByRole('columnheader')];
+      const cells = [...bodyRows()[0]!.querySelectorAll('td')];
+      columns.forEach((c, i) => {
+        expect(heads[i]!.textContent).toContain(c.heading);
+        if (c.numeric) expect(cells[i]!.getAttribute('title'), c.id).toBe(sourceLine(SOURCE[c.source!], time, T0));
+      });
+      cleanup();
+    }
+  });
+
+  describe('memecoin figures this minute\'s system.json overwrote', () => {
+    const SYSTEM = T0 - 300;
+    const TABLES = T0 - 1200;
+    const calmRow = row({ mint: addr('calm'), tier: 'asteroid', name: 'Calm', liquidityUsd: 100 });
+    // The rock is live (its body gives tier, liquidity and volume), the calm coin is in no body, and the fresh coin is only in a body.
+    const withBodies = (bodies: ReturnType<typeof body>[]) => {
+      const s = system([company({ planet: planetEntry({ counts: { moon: 1, asteroid: 2, dust: 0, faded: 0 }, bodies }) })]);
+      const cs = coinViews({ system: s, chunks: [{ version: 1, tableVersion: TABLES, chunk: 0, chunks: 1, rows: [moonRow, rockRow, calmRow] }], moons: null, arrivals: null });
+      return { ...ready, companies: companyViews(s, rules), coins: cs, moons: cs.filter((c) => c.tier === 'moon' && c.live), publishedAt: { system: SYSTEM, moons: null, arrivals: T0 } } satisfies Partial<Data>;
+    };
+    const cellsOf = (mint: string): Record<string, string | null> => {
+      const r = bodyRows().find((x) => x.getAttribute('data-key')!.startsWith(mint))!;
+      const tds = [...r.querySelectorAll('td')];
+      return Object.fromEntries(screen.getAllByRole('columnheader').map((h, i) => [h.textContent!.replace(/[▲▼]/g, ''), tds[i]!.getAttribute('title')]));
+    };
+    const line = (): string => document.querySelector('.table-source')!.textContent!;
+
+    it('a live row\'s liquidity carries the system time; its age and a calm row\'s cells carry the tables\' time', () => {
+      at('?tab=asteroids');
+      page(fakeStore(withBodies([body(addr('moon'), 0, null, 900), body(addr('rock'), 1, 3000, 500)])));
+      const rock = cellsOf(addr('rock'));
+      expect(rock['Liquidity']).toBe(sourceLine(SOURCE.pools, SYSTEM, T0));
+      expect(rock['24h volume']).toBe(sourceLine(SOURCE.pools, SYSTEM, T0));
+      expect(rock['Age']).toBe(sourceLine(SOURCE.pools, TABLES, T0));
+      expect(rock['Last active']).toBe(sourceLine(SOURCE.recorded, TABLES, T0));
+      const calm = cellsOf(addr('calm'));
+      for (const h of ['Liquidity', '24h volume', 'Age', 'Last active']) expect(calm[h], h).toContain(`As of ${when(TABLES)}`);
+      expect(line()).toBe(
+        `${tableSourceText(ASTEROID_COLUMNS, TABLES, T0)} For memecoins in the sky now, Tier, Liquidity and 24h volume are as of ${when(SYSTEM)}, ${age(SYSTEM, T0)} ago.`,
+      );
+    });
+
+    it('a body with no reading leaves the table\'s figure and its time; a coin only in a body is as of system.json in every figure', () => {
+      at('?tab=asteroids');
+      page(fakeStore(withBodies([body(addr('rock'), 1, null, null), body(addr('fresh'), 1, 50, 5)])));
+      const rock = cellsOf(addr('rock'));
+      expect(rock['Liquidity']).toBe(sourceLine(SOURCE.pools, TABLES, T0));
+      const fresh = cellsOf(addr('fresh'));
+      for (const h of ['Liquidity', '24h volume', 'Age', 'Last active']) expect(fresh[h], h).toContain(`As of ${when(SYSTEM)}`);
+      expect(line()).toBe(
+        `${tableSourceText(ASTEROID_COLUMNS, TABLES, T0)} For memecoins in the sky now, Tier is as of ${when(SYSTEM)}, ${age(SYSTEM, T0)} ago, and so is every figure of a memecoin not yet in the full list.`,
+      );
+    });
+
+    it('with no live row, or with both files of one time, the line is the plain one', () => {
+      at('?tab=asteroids');
+      page(fakeStore(withBodies([])));
+      expect(line()).toBe(tableSourceText(ASTEROID_COLUMNS, TABLES, T0));
+      cleanup();
+      page(fakeStore({ ...withBodies([body(addr('rock'), 1, 3000, 500)]), publishedAt: { system: TABLES, moons: null, arrivals: T0 } }));
+      expect(line()).toBe(tableSourceText(ASTEROID_COLUMNS, TABLES, T0));
+    });
+
+    it('the Moons tab without moons.json: the full list\'s time, with what the bodies overwrote as of system.json', () => {
+      at('?tab=moons');
+      page(fakeStore({ ...withBodies([body(addr('moon'), 0, null, 900)]), meta: meta({}, { moons: '' }) }));
+      const moon = cellsOf(addr('moon'));
+      expect(moon['Liquidity']).toBe(sourceLine(SOURCE.pools, TABLES, T0));
+      expect(moon['24h volume']).toBe(sourceLine(SOURCE.pools, SYSTEM, T0));
+      expect(moon['Moon since']).toBe(sourceLine(SOURCE.recorded, TABLES, T0));
+      expect(line()).toBe(`${tableSourceText(MOON_COLUMNS, TABLES, T0)} For memecoins in the sky now, 24h volume is as of ${when(SYSTEM)}, ${age(SYSTEM, T0)} ago.`);
+    });
   });
 
   it('without the time of the full list, the note says only that it is the full list', () => {
