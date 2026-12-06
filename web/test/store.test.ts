@@ -3,7 +3,8 @@ import { keys, type MetaFile, type PlanetFile, type TableChunk } from '@solarsys
 import { describe, expect, it, vi } from 'vitest';
 import type { Fetcher } from '../src/data/fetch.js';
 import { createStore } from '../src/data/store.js';
-import { addr, arrival, arrivals, body, chunk, company, meta, moons, planetEntry, row, system, T0 } from './data-fixtures.js';
+import { REPLAY_MAX_BYTES } from '../src/data/validate.js';
+import { addr, arrival, arrivals, body, chunk, company, meta, moons, planetEntry, replayCoin, replayState, row, system, T0 } from './data-fixtures.js';
 
 const BASE = '/data/v1/';
 const sha16 = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex').slice(0, 16);
@@ -16,6 +17,8 @@ interface Release {
   planets?: Record<string, PlanetFile>;
   chunks?: TableChunk[];
   tableVersion?: number;
+  /** The replay state file meta names; none when absent. */
+  replay?: unknown;
   meta?: Partial<MetaFile>;
 }
 
@@ -23,12 +26,15 @@ interface Release {
 function origin() {
   const files = new Map<string, string>();
   const asked: string[] = [];
+  /** The byte cap each request carried, by key (the last one asked). */
+  const limits = new Map<string, number | undefined>();
   const down = new Set<string>();
   const gates = new Map<string, Promise<void>>();
   let hanging = false;
-  const fetcher: Fetcher = async (url) => {
+  const fetcher: Fetcher = async (url, limit) => {
     const key = url.slice(BASE.length);
     asked.push(key);
+    limits.set(key, limit?.maxBytes);
     if (hanging) return new Promise(() => {});
     const body = files.get(key);
     const gate = gates.get(key);
@@ -64,13 +70,15 @@ function origin() {
       moons: r.moons === undefined ? '' : put(keys.moons, r.moons),
       planets,
       tables: r.chunks === undefined ? null : { version, chunks: r.chunks[0]?.chunks ?? 0 },
-      replay: null,
+      replay: r.replay === undefined ? null : { state: put(keys.replayState, r.replay), builtAt: r.generatedAt - 60 },
     };
     const m: Record<string, unknown> = { ...meta({ generatedAt: r.generatedAt, ...r.meta }), files };
     if (r.moons === undefined) delete (m['files'] as Record<string, unknown>)['moons'];
+    // A recorder-v6 meta has no replay field at all.
+    if (r.replay === undefined) delete (m['files'] as Record<string, unknown>)['replay'];
     put(keys.meta, m);
   };
-  return { files, asked, down, fetcher, put, publish, hold, hang: (h: boolean) => (hanging = h) };
+  return { files, asked, limits, down, fetcher, put, publish, hold, hang: (h: boolean) => (hanging = h) };
 }
 
 const POLL = 30_000;
@@ -606,5 +614,135 @@ describe('the data store', () => {
     await tick();
     expect(h.o.asked).toEqual([]);
     expect(h.polls()).toHaveLength(2);
+  });
+});
+
+describe('the replay state file', () => {
+  const withReplay = (o: Partial<Release> = {}): Release => ({ ...v1(), chunks: [chunk([row()])], replay: replayState(), ...o });
+
+  it('needReplay loads the tables and the state file meta names; status goes idle, loading, ready', async () => {
+    const h = harness();
+    h.o.publish(withReplay());
+    await h.start();
+    expect(h.store.get().replay).toEqual({ status: 'idle', state: null });
+    expect(h.store.get().tablesState).toBe('idle');
+    h.store.needReplay();
+    expect(h.store.get().replay.status).toBe('loading');
+    await vi.waitFor(() => expect(h.store.get().replay.status).toBe('ready'));
+    expect(h.store.get().replay.state).toEqual(replayState());
+    await vi.waitFor(() => expect(h.store.get().tablesState).toBe('ready'));
+    expect(h.o.asked.filter((k) => k === keys.replayState)).toHaveLength(1);
+    // An unchanged hash is not fetched again, and the held file keeps its identity.
+    const held = h.store.get().replay;
+    await h.poll();
+    expect(h.o.asked.filter((k) => k === keys.replayState)).toHaveLength(1);
+    expect(h.store.get().replay).toBe(held);
+    // A new file is fetched by the next poll after meta names it.
+    const next = replayState({ builtAt: T0, coins: [replayCoin(1, addr('next'))] });
+    h.o.publish(withReplay({ generatedAt: T0 + 60, replay: next }));
+    await h.poll();
+    expect(h.store.get().replay).toEqual({ status: 'ready', state: next });
+    expect(h.warn).not.toHaveBeenCalled();
+  });
+
+  it('a meta without files.replay gives status none and asks for no state file', async () => {
+    const h = harness();
+    h.o.publish({ ...v1(), chunks: [chunk([row()])] });
+    await h.start();
+    h.store.needReplay();
+    await vi.waitFor(() => expect(h.store.get().replay.status).toBe('none'));
+    await vi.waitFor(() => expect(h.store.get().tablesState).toBe('ready'));
+    await h.poll();
+    expect(h.store.get().replay).toEqual({ status: 'none', state: null });
+    expect(h.o.asked).not.toContain(keys.replayState);
+    // A server rolled back to one that names no state file: the held file is let go, as the moons file is.
+    h.o.publish(withReplay({ generatedAt: T0 + 60 }));
+    await h.poll();
+    expect(h.store.get().replay.status).toBe('ready');
+    h.o.publish({ ...v1(), generatedAt: T0 + 120, chunks: [chunk([row()])] });
+    await h.poll();
+    expect(h.store.get().replay).toEqual({ status: 'none', state: null });
+    expect(h.warn).not.toHaveBeenCalled();
+  });
+
+  it('a state file that fails to load gives unavailable; a later good one gives ready', async () => {
+    const h = harness();
+    h.o.publish(withReplay());
+    h.o.down.add(keys.replayState);
+    await h.start();
+    h.store.needReplay();
+    await vi.waitFor(() => expect(h.store.get().replay.status).toBe('unavailable'));
+    expect(h.store.get().replay.state).toBeNull();
+    // The rest of the data is not disturbed.
+    await vi.waitFor(() => expect(h.store.get().tablesState).toBe('ready'));
+    expect(h.store.get().freshness.label).toBe('LIVE');
+    // An edge still serving another file's bytes under the named hash is no better.
+    h.o.down.delete(keys.replayState);
+    h.o.files.set(keys.replayState, JSON.stringify(replayState({ builtAt: 1 })));
+    await h.poll();
+    expect(h.store.get().replay).toEqual({ status: 'unavailable', state: null });
+    h.o.put(keys.replayState, replayState());
+    await h.poll();
+    expect(h.store.get().replay).toEqual({ status: 'ready', state: replayState() });
+  });
+
+  it('a new state file that does not validate keeps the held one', async () => {
+    const h = harness();
+    h.o.publish(withReplay());
+    await h.start();
+    h.store.needReplay();
+    await vi.waitFor(() => expect(h.store.get().replay.status).toBe('ready'));
+    h.o.publish(withReplay({ generatedAt: T0 + 60, replay: { ...replayState(), stepSec: 0 } }));
+    await h.poll();
+    expect(h.store.get().meta?.generatedAt).toBe(T0 + 60);
+    expect(h.store.get().replay).toEqual({ status: 'ready', state: replayState() });
+    expect(h.warn).toHaveBeenCalledWith(`${keys.replayState} was refused`);
+    // And a new one that fails to load keeps it too.
+    h.o.publish(withReplay({ generatedAt: T0 + 120, replay: replayState({ builtAt: T0 }) }));
+    h.o.down.add(keys.replayState);
+    await h.poll();
+    expect(h.store.get().replay).toEqual({ status: 'ready', state: replayState() });
+  });
+
+  it('a state file over REPLAY_MAX_BYTES is refused before it is hashed or parsed; a later good one gives ready', async () => {
+    const h = harness();
+    // A 50 MB body that is well formed and named by its true hash: only its size can refuse it.
+    const huge = { ...replayState(), pad: 'x'.repeat(50 * 1024 * 1024) };
+    h.o.publish(withReplay({ replay: huge }));
+    const parse = vi.spyOn(JSON, 'parse');
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    try {
+      await h.start();
+      h.store.needReplay();
+      await vi.waitFor(() => expect(h.store.get().replay.status).toBe('unavailable'));
+      expect(h.store.get().replay.state).toBeNull();
+      expect(h.o.limits.get(keys.replayState)).toBe(REPLAY_MAX_BYTES);
+      // Neither hashed nor parsed: no call saw a body anywhere near the cap.
+      expect(parse.mock.calls.every(([text]) => String(text).length < REPLAY_MAX_BYTES)).toBe(true);
+      expect(digest.mock.calls.every(([, data]) => (data as ArrayBufferView).byteLength < REPLAY_MAX_BYTES)).toBe(true);
+      expect(h.warn).toHaveBeenCalledWith(`${keys.replayState} was refused: over its size cap`);
+      // The other files carry no cap, as before.
+      expect(h.o.limits.get(keys.meta)).toBeUndefined();
+      expect(h.o.limits.get(keys.system)).toBeUndefined();
+    } finally {
+      parse.mockRestore();
+      digest.mockRestore();
+    }
+    h.o.publish(withReplay({ generatedAt: T0 + 60 }));
+    await h.poll();
+    expect(h.store.get().replay).toEqual({ status: 'ready', state: replayState() });
+  });
+
+  it('without needReplay no state file is ever requested', async () => {
+    const h = harness();
+    h.o.publish(withReplay());
+    await h.start();
+    h.store.needTables();
+    await vi.waitFor(() => expect(h.store.get().tablesState).toBe('ready'));
+    h.o.publish(withReplay({ generatedAt: T0 + 60, replay: replayState({ builtAt: T0 }) }));
+    await h.poll();
+    await h.poll();
+    expect(h.o.asked).not.toContain(keys.replayState);
+    expect(h.store.get().replay).toEqual({ status: 'idle', state: null });
   });
 });

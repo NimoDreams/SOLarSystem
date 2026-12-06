@@ -1,6 +1,16 @@
 import { ALL_RULES, cleanText, keys } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
-import { hasMoonsFile, readArrivals, readChunk, readMeta, readMoons, readPlanet, readRulesInForce, readSystem } from '../src/data/validate.js';
+import {
+  hasMoonsFile,
+  readArrivals,
+  readChunk,
+  readMeta,
+  readMoons,
+  readPlanet,
+  readReplayState,
+  readRulesInForce,
+  readSystem,
+} from '../src/data/validate.js';
 import { addr, arrival, arrivals, body, chunk, company, json, meta, moons, planetEntry, row, sampleFiles, system } from './data-fixtures.js';
 
 const cp = String.fromCodePoint;
@@ -35,11 +45,13 @@ describe('validation of published files', () => {
 
   it('accepts every file of the sample', () => {
     const files = sampleFiles();
-    // meta, system, arrivals and moons, then one file per planet and one per table chunk, as meta lists them.
+    // meta, system, arrivals and moons, then one file per planet and one per table chunk, as meta lists them,
+    // and the replay state file when meta names one.
     const listed = readMeta(JSON.parse(files.get(keys.meta)!.toString('utf8')))!;
     const expectedPlanets = Object.keys(listed.files.planets).length;
     const expectedChunks = listed.files.tables!.chunks;
-    expect(files.size).toBe(4 + expectedPlanets + expectedChunks);
+    const expectedReplay = listed.files.replay === null ? 0 : 1;
+    expect(files.size).toBe(4 + expectedPlanets + expectedChunks + expectedReplay);
     expect(expectedPlanets).toBe(99);
     expect(expectedChunks).toBe(5);
     const parse = (key: string): unknown => JSON.parse(files.get(key)!.toString('utf8'));
@@ -67,6 +79,10 @@ describe('validation of published files', () => {
       } else if (key.startsWith('tables/')) {
         chunks += 1;
         expect(readChunk(raw)?.rows.length).toBe((raw['rows'] as unknown[]).length);
+      } else if (key === keys.replayState) {
+        expect(expectedReplay).toBe(1);
+        // A valid file reads back as itself.
+        expect(readReplayState(raw)).toEqual(raw);
       } else {
         throw new Error(`unexpected sample file ${key}`);
       }
@@ -206,6 +222,30 @@ describe('validation of published files', () => {
     expect(readMeta(json({ ...meta(), files: { ...meta().files, planets: { nvidia: 'not a hash', apple: 'eeeeeeeeeeeeeeee' } } }))?.files.planets).toEqual({
       apple: 'eeeeeeeeeeeeeeee',
     });
+  });
+
+  it('reads files.replay when its hash and build time are well formed, and gives null otherwise', () => {
+    const replay = { state: 'eeeeeeeeeeeeeeee', builtAt: 1_796_430_000 };
+    expect(readMeta(json(meta({}, { replay })))?.files.replay).toEqual(replay);
+    expect(readMeta(json(meta({}, { replay: { ...replay, builtAt: 0 } })))?.files.replay).toEqual({ ...replay, builtAt: 0 });
+    // A recorder-v6 meta has no replay field at all.
+    const { replay: _r, ...v6Files } = meta().files;
+    expect(readMeta(json({ ...meta(), files: v6Files }))?.files.replay).toBeNull();
+    for (const bad of [
+      null,
+      'eeeeeeeeeeeeeeee',
+      { state: 'not a hash', builtAt: 1 },
+      { state: 'EEEEEEEEEEEEEEEE', builtAt: 1 },
+      { state: 'eeeeeeeeeeeeeeee' },
+      { state: 'eeeeeeeeeeeeeeee', builtAt: -1 },
+      { state: 'eeeeeeeeeeeeeeee', builtAt: 1.5 },
+      { state: 'eeeeeeeeeeeeeeee', builtAt: '1' },
+    ]) {
+      const m = readMeta(json({ ...meta(), files: { ...meta().files, replay: bad } }));
+      // A bad replay field never costs the rest of meta.
+      expect(m?.files.system).toBe(meta().files.system);
+      expect(m?.files.replay).toBeNull();
+    }
   });
 
   it('a non-finite or string number becomes null, never 0', () => {

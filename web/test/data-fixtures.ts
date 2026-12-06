@@ -10,6 +10,8 @@ import type {
   MetaFile,
   MoonsFile,
   PlanetEntry,
+  ReplayCoinEntry,
+  ReplayStateFile,
   SystemFile,
   TableChunk,
   TableRow,
@@ -172,6 +174,21 @@ export function meta(o: Partial<MetaFile> = {}, files: Partial<MetaFile['files']
       replay: null,
       ...files,
     },
+    ...o,
+  };
+}
+
+/** A replay coin: [company index, mint, reconstructed mark, steps]. */
+export const replayCoin = (index: number, mint: string, steps: number[] = [0, 1, 3, 5], mark: 0 | 1 = 0): ReplayCoinEntry => [index, mint, mark, steps];
+
+export function replayState(o: Partial<ReplayStateFile> = {}): ReplayStateFile {
+  return {
+    version: 1,
+    builtAt: T0 - 600,
+    from: T0 - 86400,
+    stepSec: 3600,
+    companies: ['apple', 'nvidia'],
+    coins: [replayCoin(0, addr('aapp')), replayCoin(1, addr('coin'), [-2, 6, 0, 5, 7, 1], 1)],
     ...o,
   };
 }

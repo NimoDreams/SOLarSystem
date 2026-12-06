@@ -10,6 +10,7 @@ describe('sampleFileFor', () => {
     expect(sampleFileFor('/data/v1/tables/1796430175/memecoins-0.json', ROOT)).toBe(
       path.join(ROOT, 'tables/1796430175/memecoins-0.json.gz'),
     );
+    expect(sampleFileFor('/data/v1/replay/state.json', ROOT)).toBe(path.join(ROOT, 'replay/state.json.gz'));
   });
 
   it('ignores a query string', () => {
