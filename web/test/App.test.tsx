@@ -11,6 +11,7 @@ import { project } from '../src/scene/sky/project.js';
 import { SkyView } from '../src/scene/SkyView.js';
 import type { Camera, RendererFactory, Selection, SkyModel, Viewport } from '../src/scene/types.js';
 import { NARROW } from '../src/state/media.js';
+import { NO_WEBGL_NOTICE } from '../src/state/scene.js';
 import { createReplayStore } from '../src/replay/store.js';
 import { at, dataFrom, fakeStore, renderWith } from './cards-helpers.js';
 import { fakeFrames } from './replay/frames.js';
@@ -853,7 +854,11 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
       const { store, warn } = await olderServer(release);
       screenIs({ narrow: true });
       at('?constellation=solana');
-      renderWith(store, <App />);
+      const loadSky = vi.fn(() => Promise.resolve<SkyComponent>(() => <div className="sky" />));
+      renderWith(store, <App webgl={() => false} loadSky={loadSky} />);
+      // No WebGL: the page says why it has no sky, and asks for no sky script.
+      expect(notice()).toBe(NO_WEBGL_NOTICE);
+      expect(loadSky).not.toHaveBeenCalled();
       expect(document.querySelector('.sky-strip')).toBeNull();
       expect(screen.getAllByRole('combobox', { name: 'Search' })).toHaveLength(1);
       expect(document.querySelector('.table-source')?.textContent).toMatch(/As of .+ UTC/);
@@ -886,6 +891,8 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
       expect(strip).not.toBeNull();
       expect(strip!.querySelector('.sky')).toBe(skyHost());
       expect(document.querySelectorAll('.sky')).toHaveLength(1);
+      expect(strip!.previousElementSibling?.classList.contains('masthead')).toBe(true);
+      expect(strip!.nextElementSibling?.classList.contains('workspace')).toBe(true);
       expect(loadSky).toHaveBeenCalledTimes(1);
       expect(calls.made).toBe(1);
       expect(notice()).toBeNull();

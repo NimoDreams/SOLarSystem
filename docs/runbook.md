@@ -2062,7 +2062,7 @@ Wait a minute after 19.2. Use a browser window at least 900 pixels wide and at l
 open "$SITE"
 ```
 
-The address is in the address bar; keep it out of screenshots you share. Expect the sky as in 17.4 and the scrubber as in 18.4, and in addition:
+The address is in the address bar; keep it out of screenshots you share. Expect the sky as in 17.4 and the scrubber as in 18.4, and in addition the checks below. On a narrow window, check 12 below replaces 17.4 check 7 and 18.4 check 9: under 900 pixels wide the page now has the sky as a strip.
 
 1. **The constellation at rest.** Above the planets, a little right of the middle, three slanted bars outlined in faint gold lines, the middle bar slanting the other way, with `Solana` in italics to their right. The lines slowly brighten and dim. A gold point of light sits at each corner (twelve in all). The top bar may sit just above the window's top edge: press on empty sky and drag downward a little to tilt it into view. On the compass strip at the bottom, a small gold eight-point mark sits just right of `HOTTEST NOW`; a second one, further to the left of `HOTTEST NOW`, is the CoinGecko constellation (check 5). If your Mac has "Reduce motion" turned on, the lines stay still; that is intended.
 2. **Hovered.** Move the mouse onto one of the gold lines: within about a third of a second the lines turn bright gold with a soft glow, and the name turns full gold. Move away and they fade back.
