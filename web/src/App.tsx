@@ -148,8 +148,9 @@ function SkyPage({ loadSky, onLost, replay }: { loadSky: () => Promise<SkyCompon
         </Drawer>
         {Sky !== null && <Sky onContextLost={onLost} />}
         <div className="sky-side">
-          {/* A coin's life is replayed from its card only here, where the scrubber is. */}
-          <SidePanel lifeReplay={replay} />
+          {/* A coin's life is replayed from its card only here, once the sky (and with it the scrubber, whose unmount
+              ends a replay) has mounted: a life pressed before then could outlive a sky that never arrives. */}
+          <SidePanel lifeReplay={replay && Sky !== null} />
         </div>
         <Colophon className="colophon sky-colophon" />
       </div>

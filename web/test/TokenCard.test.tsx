@@ -450,7 +450,9 @@ describe("replaying a coin's life from its card", () => {
    * The whole page with a coin's card open: the sky page (its sky a plain stand-in) unless narrow or without WebGL.
    * The card's row comes from the table chunks; the tables are loaded unless `tablesState` says otherwise.
    */
-  async function page(o: { r?: Partial<TableRow>; others?: TableRow[]; narrow?: boolean; webgl?: boolean; features?: Features; tablesState?: Data['tablesState'] } = {}) {
+  async function page(
+    o: { r?: Partial<TableRow>; others?: TableRow[]; narrow?: boolean; webgl?: boolean; features?: Features; tablesState?: Data['tablesState']; loadSky?: () => Promise<SkyComponent> } = {},
+  ) {
     screenIs({ narrow: o.narrow ?? false });
     const full = row({ mint: MINT, firstPoolCreatedAt: LAUNCHED, ...o.r });
     at(`?company=${full.companyId}&coin=${full.mint}`);
@@ -459,7 +461,7 @@ describe("replaying a coin's life from its card", () => {
     const needReplay = vi.spyOn(store, 'needReplay').mockImplementation(() => {});
     const replay = stillReplay();
     const sky: SkyComponent = () => <div className="sky" />;
-    renderWith(store, <App webgl={() => o.webgl ?? true} loadSky={() => Promise.resolve(sky)} features={o.features ?? FEATURES} />, T0, replay);
+    renderWith(store, <App webgl={() => o.webgl ?? true} loadSky={o.loadSky ?? (() => Promise.resolve(sky))} features={o.features ?? FEATURES} />, T0, replay);
     await act(async () => {
       await Promise.resolve();
     });
@@ -523,6 +525,34 @@ describe("replaying a coin's life from its card", () => {
     expect(needReplay).toHaveBeenCalledTimes(1);
     expect(replay.get()).toMatchObject({ life: { companyId: 'nvidia', mint: MINT }, t: LAUNCHED, playing: false, waiting: true });
     expect(lifeButton(STOP)).not.toBeNull();
+  });
+
+  it('before the sky (and so the scrubber) has mounted there is no button, and a sky that then fails to load leaves the clock live', async () => {
+    let fail: (e: Error) => void = () => {};
+    const pending = new Promise<SkyComponent>((_, reject) => (fail = reject));
+    const { needReplay, replay } = await page({ loadSky: () => pending });
+    expect(card()).not.toBeNull();
+    expect(lifeButton(REPLAY_LIFE)).toBeNull();
+    await act(async () => {
+      fail(new Error('offline'));
+      await pending.catch(() => {});
+    });
+    expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
+    expect(lifeButton(REPLAY_LIFE)).toBeNull();
+    expect(needReplay).not.toHaveBeenCalled();
+    expect(replay.get().t).toBeNull();
+  });
+
+  it('the button appears once the sky has mounted', async () => {
+    let resolve: (c: SkyComponent) => void = () => {};
+    const pending = new Promise<SkyComponent>((r) => (resolve = r));
+    await page({ loadSky: () => pending });
+    expect(lifeButton(REPLAY_LIFE)).toBeNull();
+    await act(async () => {
+      resolve(() => <div className="sky" />);
+      await pending;
+    });
+    expect(lifeButton(REPLAY_LIFE)).not.toBeNull();
   });
 
   it('a coin without a usable launch time has no button', async () => {
