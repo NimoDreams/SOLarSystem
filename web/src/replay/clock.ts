@@ -63,10 +63,13 @@ export function reduceClock(c: ReplayClock, a: ClockAction): ReplayClock {
       return { ...liveClock(a.at), speed: c.speed };
     case 'seek':
       return seek(c, a.t);
-    case 'step':
-      if (!fin(a.bySec)) return c;
-      if (c.t === null) return a.bySec < 0 ? seek(c, c.to + a.bySec) : c;
-      return seek(c, c.t + a.bySec);
+    case 'step': {
+      // Exactly `bySec`, with no snap zone (that belongs to the pointer's seek): an hour's step beside live moves
+      // an hour. Clamped at the ruler's start; reaching its end is live.
+      if (!fin(a.bySec) || (c.t === null && a.bySec >= 0)) return c;
+      const t = (c.t ?? c.to) + a.bySec;
+      return t >= c.to ? toLive(c) : { ...c, t: Math.max(c.from, t), heldSec: 0 };
+    }
     case 'play':
       if (c.t === null) return { ...c, t: c.from, playing: true, heldSec: 0 };
       return c.playing ? c : { ...c, playing: true };

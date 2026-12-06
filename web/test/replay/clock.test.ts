@@ -127,6 +127,24 @@ describe('reduceClock', () => {
     expect(reduceClock(back, { type: 'step', bySec: REPLAY.keyBigStepSec }).t).toBeNull();
   });
 
+  it('an hour step leaves live and comes back; beside live it moves exactly an hour each way', () => {
+    const back = reduceClock(liveClock(NOW), { type: 'step', bySec: -REPLAY.keyStepSec });
+    expect(back).toMatchObject({ t: NOW - 3600, playing: false });
+    expect(reduceClock(back, { type: 'step', bySec: REPLAY.keyStepSec })).toMatchObject({ t: null, playing: false });
+    // Inside the snap zone (the last 10.8 hours) steps are not snapped.
+    const near = reduceClock(back, { type: 'step', bySec: -REPLAY.keyStepSec });
+    expect(near.t).toBe(NOW - 2 * 3600);
+    expect(reduceClock(near, { type: 'step', bySec: REPLAY.keyStepSec }).t).toBe(NOW - 3600);
+    // A one-day step from live still gives to - 1 day.
+    expect(reduceClock(liveClock(NOW), { type: 'step', bySec: -REPLAY.keyBigStepSec }).t).toBe(NOW - DAY);
+  });
+
+  it('a step back past the ruler start stops at it; a step keeps playing', () => {
+    const c0 = run(liveClock(NOW), { type: 'seek', t: NOW - 30 * DAY + 600 }, { type: 'play' });
+    const c1 = reduceClock(c0, { type: 'step', bySec: -REPLAY.keyStepSec });
+    expect(c1).toMatchObject({ t: NOW - 30 * DAY, playing: true });
+  });
+
   it('speed and pause do only what they say', () => {
     const c0 = run(liveClock(NOW), { type: 'seek', t: NOW - 5 * DAY }, { type: 'play' });
     expect(reduceClock(c0, { type: 'speed', speed: 'slow' })).toEqual({ ...c0, speed: 'slow' });
