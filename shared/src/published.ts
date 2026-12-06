@@ -10,7 +10,7 @@ export const TABLE_CHUNK_ROWS = 2000;
 export const ARRIVALS_LIMIT = 200;
 /** The event kinds the arrivals feed shows. Fades and revivals are left out: they would fill its 200 rows. */
 export const ARRIVAL_KINDS = ['launch', 'star_to_planet', 'promoted', 'demoted'] as const;
-export const CACHE_SECONDS = { meta: 15, system: 30, arrivals: 15, planet: 30, moons: 30, table: 86400 } as const;
+export const CACHE_SECONDS = { meta: 15, system: 30, arrivals: 15, planet: 30, moons: 30, table: 86400, replay: 300 } as const;
 
 /**
  * A company id as a file name made only of characters that need no URL escaping, so the stored key and the
@@ -36,6 +36,7 @@ export const keys = {
   system: 'system.json',
   arrivals: 'arrivals.json',
   moons: 'moons.json',
+  replayState: 'replay/state.json',
   planet: (companyId: string): string => `planets/${planetName(companyId)}.json`,
   table: (version: number, chunk: number): string => `tables/${version}/memecoins-${chunk}.json`,
 };
@@ -69,6 +70,8 @@ export interface MetaFile {
     moons: string;
     planets: Record<string, string>;
     tables: { version: number; chunks: number } | null;
+    /** The hash and build time of the replay state file; null when none has been built. */
+    replay: { state: string; builtAt: number } | null;
   };
 }
 

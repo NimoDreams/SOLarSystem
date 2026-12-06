@@ -33,6 +33,7 @@ export const HOW_OFTEN: Readonly<Record<keyof typeof SCHEDULE, Wording>> = {
   tokenDetailsPerRun: null,
   publishSec: null,
   tablesSec: null,
+  replaySec: null,
 };
 
 /** How often a source is read, from its SCHEDULE keys. */

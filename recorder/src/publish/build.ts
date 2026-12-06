@@ -317,6 +317,7 @@ export function buildMeta(s: Snapshot, files: MetaFile['files']): MetaFile {
       moons: files.moons,
       planets,
       tables: files.tables === null ? null : { version: files.tables.version, chunks: files.tables.chunks },
+      replay: files.replay === null ? null : { state: files.replay.state, builtAt: files.replay.builtAt },
     },
   };
 }

@@ -156,6 +156,7 @@ export function readMeta(json: unknown): MetaFile | null {
       moons: hash(files['moons']) ?? '',
       planets,
       tables,
+      replay: null,
     },
   };
 }

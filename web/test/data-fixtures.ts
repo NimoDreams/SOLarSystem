@@ -169,6 +169,7 @@ export function meta(o: Partial<MetaFile> = {}, files: Partial<MetaFile['files']
       moons: 'cccccccccccccccc',
       planets: { nvidia: 'dddddddddddddddd' },
       tables: { version: T0 - 1200, chunks: 1 },
+      replay: null,
       ...files,
     },
     ...o,
