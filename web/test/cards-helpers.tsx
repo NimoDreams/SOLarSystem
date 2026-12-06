@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { vi, type Mock } from 'vitest';
 import { coinViews, companyViews } from '../src/data/merge.js';
 import { createStore, StoreProvider, type Data, type LoadedPlanet, type Store } from '../src/data/store.js';
+import { createReplayStore, ReplayProvider, type ReplayStore } from '../src/replay/store.js';
 import { NowProvider } from '../src/state/now.js';
 import { meta as metaFile, system, T0 } from './data-fixtures.js';
 
@@ -78,10 +79,16 @@ export function fakeStore(data: Partial<Data>, loadPlanet?: (id: string) => Prom
   };
 }
 
-export const renderWith = (store: Store, ui: ReactNode, now = T0) =>
+/** A replay store whose animation frames never come: it is live until a test moves it. */
+export const stillReplay = (): ReplayStore =>
+  createReplayStore({ nowSec: () => T0, raf: () => 0, caf: () => {}, reducedMotion: () => false });
+
+export const renderWith = (store: Store, ui: ReactNode, now = T0, replay: ReplayStore = stillReplay()) =>
   render(
     <StoreProvider store={store}>
-      <NowProvider value={now}>{ui}</NowProvider>
+      <ReplayProvider store={replay}>
+        <NowProvider value={now}>{ui}</NowProvider>
+      </ReplayProvider>
     </StoreProvider>,
   );
 

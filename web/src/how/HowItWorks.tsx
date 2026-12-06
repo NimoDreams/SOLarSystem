@@ -176,10 +176,10 @@ function Heat({ rules, inForce, go }: { rules: Rules; inForce: InForce; go: Go }
 }
 
 /** What each mark of the sky means, printed from LEGEND with the values the scene and the recorder run with. */
-function Sky({ rules }: { rules: Rules }) {
+function Sky({ rules, features }: { rules: Rules; features: Features }) {
   return (
     <Section id="sky" title="Reading the sky">
-      {LEGEND.map((e) => (
+      {LEGEND.filter((e) => e.shownIn === undefined || features[e.shownIn]).map((e) => (
         <div key={e.id} id={`sky-${e.id}`} className="how-entry">
           <h3 className="how-h3">{e.title}</h3>
           <p>{e.text(SCENE, rules)}</p>
@@ -418,7 +418,7 @@ function HowPage({ section, features }: { section: string; features: Features })
           <RuleSection key={id} rule={rules[id]} />
         ))}
         {loaded && <Heat rules={rules} inForce={rulesInForce} go={go} />}
-        {loaded && features.sky && <Sky rules={rules} />}
+        {loaded && features.sky && <Sky rules={rules} features={features} />}
         <Sources inForce={rulesInForce} />
         <Details meta={meta} />
         {loaded && <Limits rules={rules} inForce={rulesInForce} features={features} />}

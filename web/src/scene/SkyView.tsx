@@ -3,7 +3,9 @@ import { closeOpenDisclosure } from '../cards/disclosure.js';
 import { issuerName } from '../cards/IssuerChip.js';
 import { useData, useStore } from '../data/store.js';
 import { count, money } from '../format.js';
+import { Scrubber } from '../replay/Scrubber.js';
 import { useMediaQuery } from '../state/media.js';
+import { FEATURES } from '../state/scene.js';
 import { useView } from '../state/useView.js';
 import { Compass, type CompassPing, type CompassPlanet, type FollowCamera } from '../shell/Compass.js';
 import { issuerColour, orderIssuers, otherIssuerOrder } from '../table/issuers.js';
@@ -628,6 +630,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         turnTo={turnTo}
         follow={follow}
         pings={pings}
+        foot={FEATURES.replay ? <Scrubber /> : null}
         note={import.meta.env.DEV && stress !== null ? STRESS_LABEL : import.meta.env.DEV && replay !== null ? replayLabel(replay) : null}
       />
     </div>

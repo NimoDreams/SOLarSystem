@@ -1,11 +1,12 @@
 import { buildRules, RULE_VALUES, ROLLING_WINDOW, type RuleId } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
-import { LEGEND, SCENE, type SceneValues } from '../../src/scene/legend.js';
+import { LEGEND, REPLAY_LEGEND, SCENE, type ReplayValues, type SceneValues } from '../../src/scene/legend.js';
 
 /** SCENE with every number doubled. */
 const doubledScene = Object.fromEntries(
   Object.entries(SCENE).map(([k, v]) => [k, Array.isArray(v) ? v.map((x: number) => 2 * x) : 2 * (v as number)]),
 ) as unknown as SceneValues;
+const doubledReplay = Object.fromEntries(Object.entries(REPLAY_LEGEND).map(([k, v]) => [k, 2 * v])) as unknown as ReplayValues;
 const doubledRules = buildRules(Object.fromEntries(Object.entries(RULE_VALUES).map(([k, v]) => [k, 2 * v])) as Record<RuleId, number>);
 
 /** The runs of digits in a text, with their separators. The rolling window is a name from shared, not a number. */
@@ -26,7 +27,9 @@ describe('LEGEND', () => {
       'stars',
       'factories',
       'not-drawn',
+      'replay',
     ]);
+    expect(LEGEND.filter((e) => e.shownIn === 'replay').map((e) => e.id)).toEqual(['replay']);
     for (const e of LEGEND) {
       expect(e.title.length, e.id).toBeGreaterThan(2);
       expect(e.text().length, e.id).toBeGreaterThan(40);
@@ -36,10 +39,18 @@ describe('LEGEND', () => {
   it('prints no number that SCENE or RULES does not hold', () => {
     for (const e of LEGEND) {
       const real = numbers(e.text());
-      const doubled = numbers(e.text(doubledScene, doubledRules));
+      const doubled = numbers(e.text(doubledScene, doubledRules, doubledReplay));
       expect(doubled, e.id).toHaveLength(real.length);
       real.forEach((n, i) => expect(doubled[i], `${e.id}: ${n}`).not.toBe(n));
     }
+  });
+
+  it('explains replay from REPLAY, SCHEDULE and the state step: the ruler, both speeds, the hour, the money step, what is today\'s and launches only', () => {
+    const t = LEGEND.find((e) => e.id === 'replay')!.text();
+    for (const s of ['30 days', '12 seconds', '1 hour of data a second', '24 hours', '30 minutes', '19%', "today's", 'pool creation time', 'UTC']) {
+      expect(t, s).toContain(s);
+    }
+    expect(REPLAY_LEGEND.moneyShare).toBeCloseTo(0.19, 2);
   });
 
   it('the check finds a typed number', () => {

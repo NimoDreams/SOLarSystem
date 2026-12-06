@@ -1,0 +1,190 @@
+/* The replay scrubber (visual direction 7.6), in the compass box's foot: the play button and the speed, the ruler and
+   the line under it, LIVE or REPLAY over the date. Colours come from tokens.css only; gold is for the played bars and
+   LIVE. Nothing here eases or animates: the playhead follows the clock in whole frames and cuts under reduced motion. */
+
+.scrubber {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 176px;
+  column-gap: 16px;
+  align-items: start;
+}
+
+.scrub-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+}
+
+.scrub-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--ink-70);
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.scrub-play:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.scrub-play:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.scrub-play-icon {
+  fill: currentColor;
+}
+
+.scrub-speed {
+  min-width: 92px;
+  font-size: var(--size-feed-second);
+  font-style: italic;
+  color: var(--ink-70);
+  white-space: nowrap;
+}
+
+.scrub-speed[aria-pressed='true'] {
+  color: var(--ink);
+}
+
+.scrub-centre {
+  min-width: 0;
+}
+
+.scrub-ruler {
+  display: block;
+  overflow: visible;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.scrub-bar {
+  fill: var(--gold);
+}
+
+.scrub-bar.scrub-bar-dim {
+  fill: var(--ink);
+  fill-opacity: 0.2;
+}
+
+.scrub-base,
+.scrub-ticks {
+  fill: none;
+  stroke: var(--ink-35);
+  stroke-width: 0.7;
+}
+
+.scrub-hatch {
+  stroke: var(--ink-35);
+  stroke-width: 1;
+}
+
+.scrub-band-label,
+.scrub-end {
+  font-family: var(--font-text);
+  font-size: 8.5px;
+  font-style: italic;
+  letter-spacing: 0.5px;
+  fill: var(--ink-70);
+  pointer-events: none;
+}
+
+.scrub-band-label {
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: 3px;
+}
+
+.scrub-head {
+  outline: none;
+  cursor: grab;
+}
+
+.scrub-head-line {
+  stroke: var(--focus);
+  stroke-width: 1.2;
+}
+
+.scrub-knob {
+  fill: var(--focus);
+}
+
+.scrub-head:focus-visible .scrub-knob {
+  fill: var(--paper);
+  stroke: var(--focus);
+  stroke-width: 2;
+}
+
+.scrub-head[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The line under the ruler runs on under the date: it has the width of the box but the buttons. */
+.scrub-foot {
+  grid-column: 2 / -1;
+  min-height: 12px;
+}
+
+.scrub-line {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--size-feed-second);
+  font-style: italic;
+  line-height: 12px;
+  color: var(--ink-70);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.scrub-back {
+  margin: 0 6px;
+  font-style: normal;
+  color: var(--ink);
+}
+
+.scrub-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 24px;
+  line-height: 1.05;
+  text-align: right;
+}
+
+.scrub-live {
+  font-family: var(--font-display);
+  font-size: 14px;
+  letter-spacing: var(--tracking-display);
+  color: var(--gold);
+  text-shadow: 0 0 8px var(--gold-glow);
+}
+
+.scrub-replay {
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+  color: var(--ink-55);
+}
+
+.scrub-date {
+  font-size: var(--size-planet-label-small);
+  font-variant-numeric: var(--numbers);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.scrub-note {
+  font-size: var(--size-small-caps);
+  font-style: italic;
+  line-height: 1.1;
+  color: var(--ink-70);
+}

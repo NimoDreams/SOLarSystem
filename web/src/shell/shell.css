@@ -8,16 +8,17 @@
 .sky-page {
   --edge: 36px;
   --top: 28px;
-  /* The compass box: its foot on the attribution's strip, and its height (the strip and the room kept for the
-     replay scrubber of plan 5, which draws nothing yet). */
+  /* The compass box: its foot on the attribution's strip, and its height (the strip, and the replay scrubber under a
+     hairline: its ruler and the line under it). */
   /* The strip along the foot of the window the attribution sits in: the drawer keeps it clear of its tables, and the
      compass stands on it. */
   --footer-strip: 48px;
   --compass-foot: var(--footer-strip);
-  --compass-height: 104px;
+  --compass-height: 114px;
   position: fixed;
   inset: 0;
-  overflow: hidden;
+  /* Clipped, not hidden: nothing (a focused control, a script) can scroll the page under the sky. */
+  overflow: clip;
   background-color: var(--paper);
 }
 
@@ -194,8 +195,8 @@
   left: 50%;
   width: min(1200px, calc(100% - 2 * var(--edge) - 16px));
   height: var(--compass-height);
-  /* The foot of the box is kept for the replay scrubber (plan 5). */
-  padding: 12px 18px 0;
+  /* At the foot, room for the inset rule 5 px inside the border. */
+  padding: 8px 18px 6px;
   transform: translateX(-50%);
   border: 1px solid var(--ink-70);
   background-color: var(--panel);
@@ -208,6 +209,12 @@
   display: block;
   overflow: visible;
   cursor: pointer;
+}
+
+/* The box's foot: the replay scrubber, under a hairline. */
+.compass-foot {
+  padding-top: 3px;
+  border-top: 1px solid var(--ink-18);
 }
 
 .compass-hot,

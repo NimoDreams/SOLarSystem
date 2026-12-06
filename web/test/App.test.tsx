@@ -249,3 +249,48 @@ describe('the page at 900 px and wider', () => {
     expect(document.getElementById('sky')?.querySelector('h2')?.textContent).toBe('Reading the sky');
   });
 });
+
+describe('replay and the page mode', () => {
+  /** Points at, focuses and clicks everything on the page, as a visitor reaching for anything would. */
+  function reachForEverything(): void {
+    for (const el of document.body.querySelectorAll<HTMLElement>('*')) {
+      fireEvent.pointerEnter(el);
+      fireEvent.focus(el);
+    }
+  }
+
+  it('under 900 px and without WebGL renders no scrubber and never asks for the replay state file', async () => {
+    for (const o of [{ narrow: true, webgl: true }, { narrow: false, webgl: false }]) {
+      screenIs({ narrow: o.narrow });
+      const store = fakeStore(DATA);
+      const needReplay = vi.spyOn(store, 'needReplay');
+      const loadSky = vi.fn(() => Promise.resolve<SkyComponent>(() => <div className="sky" />));
+      renderWith(store, <App webgl={() => o.webgl} loadSky={loadSky} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      reachForEverything();
+      expect(document.querySelector('.scrubber'), JSON.stringify(o)).toBeNull();
+      expect(screen.queryByRole('slider')).toBeNull();
+      expect(needReplay, JSON.stringify(o)).not.toHaveBeenCalled();
+      expect(loadSky).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it('on the sky page the scrubber sits in the compass box and asks for the record only when reached for', async () => {
+    screenIs({ narrow: false });
+    const { factory } = fakeRenderer();
+    const store = fakeStore(DATA);
+    const needReplay = vi.spyOn(store, 'needReplay').mockImplementation(() => {});
+    renderWith(store, <App webgl={() => true} loadSky={() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />)} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const scrubber = document.querySelector('.compass .scrubber');
+    expect(scrubber).not.toBeNull();
+    expect(needReplay).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(scrubber!);
+    expect(needReplay).toHaveBeenCalledTimes(1);
+  });
+});

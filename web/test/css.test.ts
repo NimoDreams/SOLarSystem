@@ -125,4 +125,16 @@ describe('stylesheets', () => {
     const gold = [...shell.matchAll(/([^{}]+)\{[^}]*var\(--gold(?:-glow)?\)[^}]*\}/g)].map((m) => m[1]!.trim()).filter((sel) => sel.includes('compass'));
     expect(gold.sort()).toEqual(['.compass-glow-core', '.compass-glow-edge', '.compass-hot', '.compass-ping']);
   });
+
+  it('clips the sky page so nothing can scroll it, and dims the feed to 40% while replaying', () => {
+    expect(rules(css('shell/shell.css'), '.sky-page').some((b) => declares(b, 'overflow', 'clip'))).toBe(true);
+    expect(rules(css('cards/cards.css'), '.feed-replaying').some((b) => declares(b, 'opacity', '0.4'))).toBe(true);
+  });
+
+  it('the scrubber uses gold only for the played bars and LIVE, and moves nothing by a transition', () => {
+    const sheet = css('replay/scrubber.css');
+    const gold = [...sheet.matchAll(/([^{}]+)\{[^}]*var\(--gold(?:-glow)?\)[^}]*\}/g)].map((m) => m[1]!.trim());
+    expect(gold.sort()).toEqual(['.scrub-bar', '.scrub-live']);
+    expect(sheet).not.toMatch(/transition|animation/);
+  });
 });
