@@ -17,6 +17,7 @@ export const SCHEDULE = {
   asteroidDetailsSec: 86400,
   publishSec: 60,
   tablesSec: 1800,
+  replaySec: 1800,
 } as const;
 
 /**

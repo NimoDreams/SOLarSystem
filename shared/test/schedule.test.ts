@@ -49,3 +49,9 @@ describe('detailsCadence', () => {
     expect(c.asteroidDaysAtBest).toBeNull();
   });
 });
+
+describe('SCHEDULE', () => {
+  it('rebuilds the replay file every half hour', () => {
+    expect(SCHEDULE.replaySec).toBe(1800);
+  });
+});

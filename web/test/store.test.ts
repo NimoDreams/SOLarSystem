@@ -64,6 +64,7 @@ function origin() {
       moons: r.moons === undefined ? '' : put(keys.moons, r.moons),
       planets,
       tables: r.chunks === undefined ? null : { version, chunks: r.chunks[0]?.chunks ?? 0 },
+      replay: null,
     };
     const m: Record<string, unknown> = { ...meta({ generatedAt: r.generatedAt, ...r.meta }), files };
     if (r.moons === undefined) delete (m['files'] as Record<string, unknown>)['moons'];

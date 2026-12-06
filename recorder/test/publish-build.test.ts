@@ -258,11 +258,11 @@ describe('buildMeta', () => {
       companies: [co('b'), co('a', { hasSolana: false }), co('x', { hasSolana: false })],
       memecoins: [coin('M1', 'a', { tier: 'moon' }), coin('M2', 'a', { tier: 'faded' })],
     });
-    const meta = buildMeta(s, { system: 'h1', arrivals: 'h2', moons: 'h3', planets: { b: 'p2', a: 'p1' }, tables: { version: 7, chunks: 1 } });
+    const meta = buildMeta(s, { system: 'h1', arrivals: 'h2', moons: 'h3', planets: { b: 'p2', a: 'p1' }, tables: { version: 7, chunks: 1 }, replay: null });
     expect(meta).toMatchObject({
       version: 1, generatedAt: T, state: 'paused', recordingStartedAt: T - 5000, lastRecordedAt: T - 30,
       counts: { pools: 3, companies: 2, planets: 1, standIns: 0, stars: 1, memecoins: { moon: 1, asteroid: 0, dust: 0, faded: 1 } },
-      files: { system: 'h1', arrivals: 'h2', moons: 'h3', planets: { a: 'p1', b: 'p2' }, tables: { version: 7, chunks: 1 } },
+      files: { system: 'h1', arrivals: 'h2', moons: 'h3', planets: { a: 'p1', b: 'p2' }, tables: { version: 7, chunks: 1 }, replay: null },
     });
     expect(Object.keys(meta.files.planets)).toEqual(['a', 'b']);
     expect(meta.rules.moonLiquidityUsd).toBe(RULES.moonLiquidityUsd.value);
@@ -276,7 +276,7 @@ describe('buildMeta stand-ins', () => {
       companies: [co('a', { hasSolana: false }), co('unlisted:Q1', { unlisted: true }), co('star')],
       memecoins: [coin('M1', 'a'), coin('M2', 'unlisted:Q1')],
     });
-    const meta = buildMeta(s, { system: 'h', arrivals: 'h', moons: 'h', planets: {}, tables: null });
+    const meta = buildMeta(s, { system: 'h', arrivals: 'h', moons: 'h', planets: {}, tables: null, replay: null });
     expect(meta.counts).toMatchObject({ companies: 3, planets: 1, standIns: 1, stars: 1 });
   });
 });
@@ -476,7 +476,7 @@ describe('tokens that cannot be memecoins', () => {
     expect(buildMoons(s).moons).toEqual([]);
     expect([...buildPlanets(s).keys()]).toEqual(['tesla']);
     expect(buildSystem(s, noNorms).companies.map((c) => [c.id, c.kind])).toEqual([['nvidia', 'star'], ['tesla', 'planet']]);
-    const meta = buildMeta(s, { system: 'h', arrivals: 'h', moons: 'h', planets: {}, tables: null });
+    const meta = buildMeta(s, { system: 'h', arrivals: 'h', moons: 'h', planets: {}, tables: null, replay: null });
     expect(meta.counts).toMatchObject({ pools: 1, planets: 1, stars: 1, memecoins: { moon: 0, asteroid: 0, dust: 1, faded: 0 } });
     // Q2 is still Nvidia's token in system.json, but no table row, moon or arrival names it as a memecoin
     expect(buildTables(s, 1).flatMap((t) => t.rows.map((r) => r.mint))).toEqual(['M1']);
@@ -507,7 +507,7 @@ describe('tokens that cannot be memecoins', () => {
     expect(buildMoons(s).moons).toEqual([]);
     expect([...buildPlanets(s).keys()]).toEqual(['tesla']);
     expect(buildSystem(s, noNorms).companies.map((c) => [c.id, c.kind])).toEqual([['nvidia', 'star'], ['tesla', 'planet']]);
-    const meta = buildMeta(s, { system: 'h', arrivals: 'h', moons: 'h', planets: {}, tables: null });
+    const meta = buildMeta(s, { system: 'h', arrivals: 'h', moons: 'h', planets: {}, tables: null, replay: null });
     expect(meta.counts).toMatchObject({ pools: 1, planets: 1, stars: 1, memecoins: { moon: 0, asteroid: 0, dust: 1, faded: 0 } });
     expect(buildArrivals(s).events.map((a) => a.mint)).toEqual(['M1', 'M1']);
     db.close();

@@ -90,7 +90,7 @@ export function createPublisher(o: {
     }
 
     // Last, and always: it never names a file that is not already in place.
-    const meta = buildMeta(s, { system, arrivals, moons, planets, tables });
+    const meta = buildMeta(s, { system, arrivals, moons, planets, tables, replay: null });
     await putFile(keys.meta, encode(meta), CACHE_SECONDS.meta);
     written.push(keys.meta);
     return { written, skipped };
