@@ -120,10 +120,20 @@ describe('stylesheets', () => {
   it('draws the compass with classes and presentation attributes only, never a style', () => {
     const source = readFileSync(join(src, 'shell/Compass.tsx'), 'utf8');
     expect(source).not.toMatch(/\bstyle\s*=/);
-    // Gold only on HOTTEST NOW, the surge glow and a launch's ring.
+    // Gold only on HOTTEST NOW, the surge glow, a launch's ring and a constellation's mark.
     const shell = css('shell/shell.css');
     const gold = [...shell.matchAll(/([^{}]+)\{[^}]*var\(--gold(?:-glow)?\)[^}]*\}/g)].map((m) => m[1]!.trim()).filter((sel) => sel.includes('compass'));
-    expect(gold.sort()).toEqual(['.compass-glow-core', '.compass-glow-edge', '.compass-hot', '.compass-ping']);
+    expect(gold.sort()).toEqual(['.compass-glow-core', '.compass-glow-edge', '.compass-hot', '.compass-mark-star', '.compass-ping']);
+  });
+
+  it('cuts nothing in a constellation\'s table of stars: its cells wrap and are not clipped', () => {
+    const sheet = css('cards/cards.css');
+    const body = rules(sheet, '.constellation-stars th,\n.constellation-stars td,\n.constellation-stars td .text-button')[0]!;
+    for (const [p, v] of [['white-space', 'normal'], ['overflow', 'visible'], ['overflow-wrap', 'anywhere'], ['text-overflow', 'clip']]) {
+      expect(declares(body, p!, v!), p).toBe(true);
+    }
+    const widths = [...sheet.matchAll(/\.constellation-stars t[dh][^{]*\{\s*width:\s*(\d+)%/g)].map((m) => Number(m[1]));
+    expect(widths.reduce((a, b) => a + b, 0)).toBeLessThan(100);
   });
 
   it('clips the sky page so nothing can scroll it, and dims the feed to 40% while replaying', () => {

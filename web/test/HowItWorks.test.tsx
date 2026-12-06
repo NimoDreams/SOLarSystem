@@ -143,9 +143,9 @@ describe('the How it works page', () => {
     expect(shownNow(LIMITS, { ...none, sky: true }).map((l) => l.id)).not.toContain('replay-start');
   });
 
-  it('with the sky on: the belt and factory entries and a section "Reading the sky" printing the legend; no constellation or replay yet', () => {
+  it('with the sky on: the belt and factory entries and a section "Reading the sky" printing the legend; no constellation or replay while they are off', () => {
     at('?how=');
-    renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ ...FEATURES, sky: true, replay: false }} />);
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ ...FEATURES, sky: true, constellations: false, replay: false }} />);
     const headings = within(section('bodies')).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual(GLOSSARY.filter((g) => g.shownIn === 'tables' || g.shownIn === 'sky').map((g) => g.title));
     expect(headings).toContain('Asteroid belt');
@@ -155,9 +155,10 @@ describe('the How it works page', () => {
     const sky = section('sky');
     expect(within(sky).getByRole('heading', { level: 2 }).textContent).toBe('Reading the sky');
     const entries = within(sky).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-    const skyOnly = LEGEND.filter((e) => e.shownIn !== 'replay');
+    const skyOnly = LEGEND.filter((e) => e.shownIn === undefined);
     expect(entries).toEqual(skyOnly.map((e) => e.title));
     expect(entries).not.toContain('Replay');
+    expect(entries).not.toContain('Constellations');
     const rules = buildRules(meta().rules);
     for (const e of skyOnly) expect(text(sky), e.id).toContain(e.text(SCENE, rules));
     const ids = [...page().querySelectorAll('section[id]')].map((s) => s.id);
@@ -166,6 +167,28 @@ describe('the How it works page', () => {
     expect(toc.getByRole('link', { name: 'Reading the sky' }).getAttribute('href')).toBe('?how=sky');
     // The page bans the same words with the sky on.
     expect(text(page())).not.toMatch(/quota|budget|rate limit|calls? (a|per|each) day|\d[\d,]* calls|cost/i);
+  });
+
+  it('with constellations on: the "Constellations" legend entry, the glossary entry and its known limit', () => {
+    at('?how=');
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ ...FEATURES, sky: true, constellations: true, replay: false }} />);
+    const sky = section('sky');
+    const entries = within(sky).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(entries).toContain('Constellations');
+    expect(entries).not.toContain('Replay');
+    const legend = LEGEND.find((e) => e.id === 'constellations')!;
+    expect(text(sky)).toContain(legend.text());
+    expect(text(sky)).toContain(`${String(SCENE.constellationZoom)} times`);
+    const bodies = within(section('bodies')).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(bodies).toContain('Constellation');
+    const rules = buildRules(meta().rules);
+    const glossary = GLOSSARY.find((g) => g.id === 'constellation')!;
+    expect(text(section('bodies'))).toContain(glossary.text(rules));
+    expect(glossary.text(rules)).toMatch(/real tokenized stocks/);
+    expect(glossary.text(rules)).toMatch(/background field/);
+    const limit = LIMITS.find((l) => l.id === 'constellations')!;
+    expect(text(section('limits'))).toContain(limit.text(rules));
+    expect(FEATURES.constellations).toBe(true);
   });
 
   it('with replay on: the "Replay" legend entry and both replay limits', () => {

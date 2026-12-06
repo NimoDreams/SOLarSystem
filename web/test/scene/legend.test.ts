@@ -29,11 +29,13 @@ describe('LEGEND', () => {
       'gold-pieces',
       'moons',
       'stars',
+      'constellations',
       'factories',
       'not-drawn',
       'replay',
     ]);
     expect(LEGEND.filter((e) => e.shownIn === 'replay').map((e) => e.id)).toEqual(['replay']);
+    expect(LEGEND.filter((e) => e.shownIn === 'constellations').map((e) => e.id)).toEqual(['constellations']);
     for (const e of LEGEND) {
       expect(e.title.length, e.id).toBeGreaterThan(2);
       expect(e.text().length, e.id).toBeGreaterThan(40);
@@ -60,6 +62,15 @@ describe('LEGEND', () => {
     expect(t).toContain('States were recorded by the hour');
     expect(replay.text(SCENE, undefined, { ...REPLAY_LEGEND, stepSec: 7200 })).toContain('States were recorded every 2 hours');
     expect(replay.text(SCENE, undefined, { ...REPLAY_LEGEND, stepSec: 1800 })).toContain('States were recorded every 30 minutes');
+  });
+
+  it('explains the constellations: real stocks moved from their place, an arbitrary choice, tributes not data, the zoom from SCENE', () => {
+    const entry = LEGEND.find((e) => e.id === 'constellations')!;
+    expect(entry.title).toBe('Constellations');
+    const t = entry.text();
+    expect(t).toContain(`${String(SCENE.constellationZoom)} times`);
+    for (const s of ['real tokenized stock', 'its own place', 'means nothing', 'arbitrary', 'tributes, not data']) expect(t, s).toContain(s);
+    expect(entry.text({ ...SCENE, constellationZoom: 2.5 })).toContain('2.5 times');
   });
 
   it('the check finds a typed number', () => {

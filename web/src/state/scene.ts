@@ -1,5 +1,5 @@
 /** What of the sky this build shows: the sky itself, the constellations and replay, each switched on by its plan. */
-export const FEATURES = { sky: true, constellations: false, replay: true } as const;
+export const FEATURES = { sky: true, constellations: true, replay: true } as const;
 
 /** A set of the sky's features, on or off; `FEATURES` is this build's. */
 export type Features = { readonly [K in keyof typeof FEATURES]: boolean };

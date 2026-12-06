@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react';
 import { closeOpenDisclosure } from '../cards/disclosure.js';
+import { CONSTELLATIONS } from '../constellations/defs.js';
 import { issuerName } from '../cards/IssuerChip.js';
 import { useData, useStore } from '../data/store.js';
 import { count, money } from '../format.js';
@@ -9,13 +10,14 @@ import { useReplaySky } from '../replay/useReplaySky.js';
 import { useMediaQuery } from '../state/media.js';
 import { FEATURES } from '../state/scene.js';
 import { useView } from '../state/useView.js';
-import { Compass, type CompassPing, type CompassPlanet, type FollowCamera } from '../shell/Compass.js';
+import { Compass, type CompassConstellation, type CompassPing, type CompassPlanet, type FollowCamera } from '../shell/Compass.js';
 import { issuerColour, orderIssuers, otherIssuerOrder } from '../table/issuers.js';
 import { createController, type Controller, type ControllerKey } from './controller.js';
 import { createArrivalWatcher } from './events.js';
 import { SCENE } from './legend.js';
 import { pick } from './pick.js';
 import { BURST, BURST_EVERY_SEC, GLIDE_BEAT_SEC, hottestOf, REPLAY_EVERY_SEC, replayCompanies, replayLabel, replayMode, replayOrder, retime, TURN_EVERY_SEC } from './replay.js';
+import { memberIds } from './sky/constellations.js';
 import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
@@ -41,8 +43,17 @@ const pixelRatio = (): number => {
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${count(n)} ${n === 1 ? one : many}`;
 
-/** A company and coin as one string, to tell one URL selection from another. */
-const keyOf = (company: string | null, coin: string | null): string => JSON.stringify([company, coin]);
+/** A company, coin and constellation as one string, to tell one URL selection from another. */
+const keyOf = (company: string | null, coin: string | null, constellation: string | null): string => JSON.stringify([company, coin, constellation]);
+
+/** The constellations the sky draws: the approved ones, when the build shows them. */
+const SHOWN_CONSTELLATIONS = FEATURES.constellations ? CONSTELLATIONS : [];
+
+/** Whether the star `company` is seated in the constellation `id` of the model. */
+const isMember = (m: SkyModel, id: string | null, company: string): boolean => {
+  const c = id === null ? undefined : m.constellations.find((x) => x.id === id);
+  return c !== undefined && memberIds(c).includes(company);
+};
 
 type Life = { companyId: string; mint: string } | null;
 
@@ -77,8 +88,10 @@ export interface SkyViewProps {
 /**
  * The sky: a host element the renderer draws into, which the visitor turns by dragging or with the arrow keys and
  * picks from by clicking, and the compass strip under it. A selection is the URL's `company` and `coin`, as the
- * tables use them: the sky writes them when something is clicked and turns to whatever they name when they change
- * from elsewhere. The picture is described by its label; the tables hold everything in it as text.
+ * tables use them, and its `constellation`: the sky writes them when something is clicked and turns to whatever they
+ * name when they change from elsewhere. A constellation stays while no company is selected or the company is one of
+ * its stars; any other company clears it (call 6). The picture is described by its label; the tables hold everything
+ * in it as text.
  */
 export function SkyView(p: SkyViewProps): JSX.Element {
   const data = useData();
@@ -103,7 +116,10 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // when the arrays change. A replayed launch is then fresh at its own time, as a live one is.
   const at = useRef(sky.nowSec);
   at.current = sky.nowSec;
-  const model = useMemo(() => buildSky({ companies, moons: sky.moons, nowSec: at.current ?? Math.floor(Date.now() / 1000) }), [companies, sky.moons]);
+  const model = useMemo(
+    () => buildSky({ companies, moons: sky.moons, nowSec: at.current ?? Math.floor(Date.now() / 1000), constellations: SHOWN_CONSTELLATIONS }),
+    [companies, sky.moons],
+  );
   const others = useMemo(() => otherIssuerOrder(companies), [companies]);
   // The model on screen: the newest content at the places of the layout last applied (the re-rank beat).
   const [shown, setShown] = useState<SkyModel | null>(null);
@@ -123,6 +139,11 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       };
     });
   }, [onScreen, companies, others]);
+  // The compass's constellation marks, at each centre's azimuth.
+  const marks = useMemo(
+    (): CompassConstellation[] => onScreen.constellations.map((c) => ({ id: c.id, name: sceneLabel(c.name), az: c.centre.az })),
+    [onScreen],
+  );
   // The launches whose rings are showing on the compass.
   const [pings, setPings] = useState<CompassPing[]>([]);
   // Whom each frame tells where the camera is: the compass's brackets, moved without React.
@@ -167,9 +188,9 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const lifeNow = useRef(life);
   lifeNow.current = life;
   /** The selection key and coin the sky applies for a URL selection, with the life now on the ruler. */
-  const ringFor = (company: string | null, coin: string | null): { key: string; coin: string | null } => {
+  const ringFor = (company: string | null, coin: string | null, constellation: string | null): { key: string; coin: string | null } => {
     const c = ringedCoin(company, coin, lifeNow.current);
-    return { key: keyOf(company, c), coin: c };
+    return { key: keyOf(company, c, constellation), coin: c };
   };
   const { createRenderer } = p;
   const [tip, setTip] = useState<Tip | null>(null);
@@ -332,16 +353,22 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     const after = controller.state().selection;
     state.push();
     const v = latestView.current;
+    const patch: { company?: null; coin?: null; constellation?: null } = {};
     const had = before.planet ?? before.star;
-    if (had === null || v.company !== had) return;
-    const stale = ringFor(v.company, v.coin).key;
-    if ((after.planet ?? after.star) === null) {
-      applied.current = { key: keyOf(null, null), pending: false, model, stale };
-      set({ company: null, coin: null }, { push: false });
-    } else if (before.coin !== null && after.coin === null && v.coin === before.coin && controller.heldCoin() !== before.coin) {
-      applied.current = { key: ringFor(v.company, null).key, pending: false, model, stale };
-      set({ coin: null }, { push: false });
+    if (had !== null && v.company === had) {
+      if ((after.planet ?? after.star) === null) {
+        patch.company = null;
+        patch.coin = null;
+      } else if (before.coin !== null && after.coin === null && v.coin === before.coin && controller.heldCoin() !== before.coin) {
+        patch.coin = null;
+      }
     }
+    // A constellation let go (gone from the sky, or the selected star no longer one of its stars) leaves the URL too.
+    if (before.constellation !== null && after.constellation === null && v.constellation === before.constellation) patch.constellation = null;
+    if (Object.keys(patch).length === 0) return;
+    const next = ringFor('company' in patch ? null : v.company, 'coin' in patch ? null : v.coin, 'constellation' in patch ? null : v.constellation);
+    applied.current = { key: next.key, pending: false, model, stale: ringFor(v.company, v.coin, v.constellation).key };
+    set(patch, { push: false });
   }, [model, controller, set]);
 
   // A life starting or ending changes what is ringed on the selected planet; the sky does not turn for it. Only when
@@ -353,11 +380,11 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     if (prev === life) return;
     const v = latestView.current;
     const last = applied.current;
-    if (last.pending || last.key !== keyOf(v.company, ringedCoin(v.company, v.coin, prev))) return;
+    if (last.pending || last.key !== keyOf(v.company, ringedCoin(v.company, v.coin, prev), v.constellation)) return;
     const coin = ringedCoin(v.company, v.coin, life);
-    const key = keyOf(v.company, coin);
+    const key = keyOf(v.company, coin, v.constellation);
     if (key === last.key) return;
-    controller.select({ company: v.company, coin }, { turn: false });
+    controller.select({ company: v.company, coin, constellation: v.constellation }, { turn: false });
     applied.current = { ...last, key, stale: null };
     live.current.push();
   }, [life, controller]);
@@ -365,20 +392,28 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // A selection that arrives in the URL from elsewhere (a table or feed row, a shared link, Back) turns the sky to
   // it. One the sky wrote itself is already applied. A company the data does not have yet is tried again with the
   // next model; before any data, nothing is tried.
+  // A constellation with a company that is not one of its stars is cleared, replacing the entry: the company wins.
   useEffect(() => {
     if (model.planets.length === 0 && model.stars.length === 0) return;
-    const { key, coin } = ringFor(view.company, view.coin);
+    const { key, coin } = ringFor(view.company, view.coin, view.constellation);
     const last = applied.current;
     if (last.key === key) {
       // The URL now holds what the sky wrote: the selection it replaced is history like any other.
       last.stale = null;
       if (!(last.pending && last.model !== model)) return;
     } else if (key === last.stale) return;
-    controller.select({ company: view.company, coin }, { turn: true });
+    controller.select({ company: view.company, coin, constellation: view.constellation }, { turn: true });
     const s = controller.state().selection;
-    applied.current = { key, pending: view.company !== null && (s.planet ?? s.star) !== view.company, model, stale: null };
+    const found = view.company === null || (s.planet ?? s.star) === view.company;
+    if (found && view.company !== null && view.constellation !== null && s.constellation === null) {
+      applied.current = { key: ringFor(view.company, view.coin, null).key, pending: false, model, stale: key };
+      live.current.push();
+      set({ constellation: null }, { push: false });
+      return;
+    }
+    applied.current = { key, pending: !found, model, stale: null };
     live.current.push();
-  }, [view.company, view.coin, model, controller]);
+  }, [view.company, view.coin, view.constellation, model, controller, set]);
 
   // The selected planet's names, from the store's planet file. Until they arrive its pieces are not pickable.
   const selectedPlanet = view.company !== null && model.planets.some((x) => x.id === view.company) ? view.company : null;
@@ -555,7 +590,10 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         sub: c.priceUsd === null ? 'no market data' : money(c.priceUsd),
       };
     }
-    if (hit.kind === 'constellation') return null; // its tooltip comes with its panel (plan 6, task 2)
+    if (hit.kind === 'constellation') {
+      const c = (controller.drawn() ?? state.model).constellations.find((x) => x.id === hit.id);
+      return c === undefined ? null : { ...base, title: sceneLabel(c.name), sub: 'Constellation' };
+    }
     const planet = (controller.drawn() ?? state.model).planets.find((x) => x.id === (hit.kind === 'planet' ? hit.id : hit.companyId));
     if (planet === undefined) return null;
     if (hit.kind === 'planet') return { ...base, title: planetLabel(planet.ticker, planet.name), sub: plural(planet.bodies, 'body', 'bodies') };
@@ -563,21 +601,32 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     return { ...base, title: coinName(rows.current?.names.get(hit.mint) ?? null, hit.mint) };
   };
 
-  /** Selects what was clicked (nothing: step back), and writes it to the URL as one history entry. */
+  /**
+   * Selects what was clicked (nothing: step back), and writes it to the URL as one history entry. A star of the
+   * selected constellation keeps it; anything else clears it.
+   */
   const choose = (hit: Hit | null): void => {
-    let what: { company: string | null; coin: string | null } = { company: null, coin: null };
+    const lit = latestView.current.constellation;
+    let what: { company: string | null; coin: string | null; constellation: string | null } = { company: null, coin: null, constellation: null };
     let turn = false;
     if (hit?.kind === 'planet') {
-      what = { company: hit.id, coin: null };
+      what = { company: hit.id, coin: null, constellation: null };
       turn = true;
-    } else if (hit?.kind === 'moon' || hit?.kind === 'body') what = { company: hit.companyId, coin: hit.mint };
-    else if (hit?.kind === 'star') what = { company: hit.id, coin: null };
-    const sel = ringFor(what.company, what.coin);
-    controller.select({ company: what.company, coin: sel.coin }, { turn });
+    } else if (hit?.kind === 'moon' || hit?.kind === 'body') what = { company: hit.companyId, coin: hit.mint, constellation: null };
+    else if (hit?.kind === 'star') {
+      const keep = isMember(controller.shown() ?? live.current.model, lit, hit.id);
+      what = { company: hit.id, coin: null, constellation: keep ? lit : null };
+    } else if (hit?.kind === 'constellation') {
+      what = { company: null, coin: null, constellation: hit.id };
+      turn = true;
+    }
+    const sel = ringFor(what.company, what.coin, what.constellation);
+    controller.select({ company: what.company, coin: sel.coin, constellation: what.constellation }, { turn });
     applied.current = { key: sel.key, pending: false, model: live.current.model, stale: null };
     live.current.push();
     set(what);
   };
+  const selectConstellation = (id: string): void => choose({ kind: 'constellation', id });
 
   // One press is followed at a time; a second finger is ignored.
   const pressing = useRef<number | null>(null);
@@ -638,17 +687,19 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     // The page's own Esc (the panel's) leaves this one alone; an open popover still closes first.
     e.preventDefault();
     if (closeOpenDisclosure()) return;
-    // One level at a time: an open coin closes and its planet stays in view; then the company goes.
+    // One level at a time: an open coin closes and its planet stays in view; then the company goes, leaving its
+    // constellation selected and the camera where it is; then the constellation.
     const v = latestView.current;
-    if (v.coin === null) {
+    if (v.coin === null && (v.company === null || v.constellation === null)) {
       choose(null);
       return;
     }
-    const sel = ringFor(v.company, null);
-    controller.select({ company: v.company, coin: sel.coin }, { turn: false });
+    const company = v.coin === null ? null : v.company;
+    const sel = ringFor(company, null, v.constellation);
+    controller.select({ company, coin: sel.coin, constellation: v.constellation }, { turn: false });
     applied.current = { key: sel.key, pending: false, model: live.current.model, stale: null };
     live.current.push();
-    set({ coin: null });
+    set(v.coin === null ? { company: null } : { coin: null });
   };
 
   const replayed = sky.replaying && sky.nowSec !== null ? ` Replaying ${hourText(sky.nowSec)}.` : '';
@@ -697,6 +748,9 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         turnTo={turnTo}
         follow={follow}
         pings={pings}
+        constellations={marks}
+        selectConstellation={selectConstellation}
+        selectedConstellation={view.constellation}
         foot={FEATURES.replay ? <Scrubber /> : null}
         note={import.meta.env.DEV && stress !== null ? STRESS_LABEL : import.meta.env.DEV && replay !== null ? replayLabel(replay) : null}
       />

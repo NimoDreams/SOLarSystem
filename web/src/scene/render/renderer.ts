@@ -141,7 +141,7 @@ export const createRenderer: RendererFactory = (host, o) => {
   scene.add(...stars.objects);
   const belts = createBelts(sprite);
   const quadGeometry = new PlaneGeometry(1, 1);
-  const overlay = createOverlay();
+  const overlay = createOverlay({ reducedMotion: o.reducedMotion });
   const effects = createEffects({ reducedMotion: o.reducedMotion });
   // What every halo shares: the sprite, the gold, and the pulse, which stands still under reduced motion.
   const haloShared: Record<string, IUniform> = {

@@ -1,5 +1,5 @@
 // The over layer, drawn with the 2D canvas above the WebGL scene: moon orbits and moons (visual direction 5.3),
-// planet labels (5.2), factories (5.8), hover and selection rings, the focused planet's moon names and leader-line
+// constellation lines, names and vertex tickers (5.7), planet labels (5.2), factories (5.8), hover and selection rings, the focused planet's moon names and leader-line
 // notes (6.1), and the double frame (5.1). Every text from the published files passes through `sceneLabel` and is
 // drawn with `fillText`.
 import { count } from '../../format.js';
@@ -9,7 +9,7 @@ import { piecePoint, piecePosition } from '../sky/belt.js';
 import { coinName, planetLabel, sceneLabel, visibleLabels } from '../sky/labels.js';
 import { moonPosition } from '../sky/moons.js';
 import { planetScale, project } from '../sky/project.js';
-import type { Camera, Selection, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
+import type { Camera, Selection, SkyConstellation, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
 import { globeExtent } from './globe.js';
 
 const TAU = 2 * Math.PI;
@@ -50,6 +50,12 @@ const NOTE_LINE_WIDTH = 0.7;
 const OLDEST_STYLE = ink(0.78);
 /** The paper-coloured edge round focused-view text, so it reads over orbit lines. */
 const TEXT_HALO = 3;
+/** A constellation's lines: width in css px at the reference size, and the gold glow of a lit one, in css px. */
+const LINE_WIDTH = 1;
+const LINE_GLOW = 6;
+/** Its name: size in reference px, and the gap between the shape's right edge and the name. */
+const NAME_SIZE = 15;
+const NAME_GAP = 12;
 /** Where the issuer notes leave their rings: up and to the right. */
 const ISSUER_NOTE_ANGLE = (-60 * Math.PI) / 180;
 
@@ -103,6 +109,7 @@ interface LabelBox {
 
 const display = (px: number): string => `${px}px ${TYPE['--font-display']}`;
 const italic = (px: number): string => `italic ${px}px ${TYPE['--font-text']}`;
+const italicDisplay = (px: number): string => `italic ${px}px ${TYPE['--font-display']}`;
 
 /** How far below its centre a planet's belt reaches, in planet radii: the lowest point of the tilted ellipse. */
 const beltDrop = (p: SkyPlanet): number => p.belt.outer * Math.hypot(Math.sin(p.belt.tilt), p.belt.squash * Math.cos(p.belt.tilt));
@@ -118,8 +125,13 @@ export interface Overlay {
   fontsChanged(): void;
 }
 
-export function createOverlay(): Overlay {
+/** `reducedMotion`: constellation lines do not breathe, and a hovered one lights at once instead of easing. */
+export function createOverlay(o: { reducedMotion: boolean } = { reducedMotion: false }): Overlay {
   let texts = new WeakMap<SkyPlanet, LabelText>();
+  /** How lit each constellation is, 0 at rest to 1 hovered or selected, and the scene time it was last worked out at. */
+  const lit = new Map<string, { k: number; at: number }>();
+  /** Where each constellation's vertices are on screen this frame (null: behind the viewer), by id. */
+  const corners = new Map<string, Array<{ x: number; y: number } | null>>();
   const boxes: LabelBox[] = [];
   let shown = new Set<string>();
   const always = new Set<string>();
@@ -267,6 +279,101 @@ export function createOverlay(): Overlay {
       const at = piecePosition(p.belt, p.pieces, i, s.timeSec);
       const unit = p.place.radius * px;
       ring(ctx, x + at.x * unit, y + at.y * unit, (p.pieces.size[i]! / 2) * px + 4 * hair, colour, width * hair);
+    }
+  }
+
+  /** How lit a constellation is now: toward 1 while it is hovered or selected, over `lineEaseSec` (at once when still). */
+  function litness(c: SkyConstellation, s: OverlayScene): number {
+    const on = s.selection.constellation === c.id || (s.selection.hover?.kind === 'constellation' && s.selection.hover.id === c.id);
+    const goal = on ? 1 : 0;
+    const was = lit.get(c.id);
+    let k = goal;
+    if (!o.reducedMotion && was !== undefined) {
+      const step = Math.max(0, s.timeSec - was.at) / SCENE.lineEaseSec;
+      k = goal > was.k ? Math.min(goal, was.k + step) : Math.max(goal, was.k - step);
+    }
+    lit.set(c.id, { k, at: s.timeSec });
+    return k;
+  }
+
+  /**
+   * Each constellation's lines in gold, a line only where both its ends are in front of the viewer. At rest they
+   * breathe faintly (not under reduced motion); hovered or selected they rise to `lineHover` with a gold glow.
+   */
+  function drawConstellationLines(ctx: CanvasRenderingContext2D, s: OverlayScene): void {
+    const breath = o.reducedMotion ? 1 : 0.5 + 0.5 * Math.sin((2 * Math.PI * s.timeSec) / SCENE.lineBreatheSec);
+    const rest = SCENE.lineRestMin + (SCENE.lineRestMax - SCENE.lineRestMin) * breath;
+    corners.clear();
+    for (const c of s.model.constellations) {
+      const k = litness(c, s);
+      const at = c.vertices.map((v) => {
+        const p = project(v.dir, s.cam, s.vp);
+        return p === null ? null : { x: p.x, y: p.y };
+      });
+      corners.set(c.id, at);
+      ctx.save();
+      ctx.strokeStyle = PALETTE['--gold'];
+      ctx.lineWidth = LINE_WIDTH * s.vp.scale;
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = rest + (SCENE.lineHover - rest) * k;
+      if (k > 0) {
+        ctx.shadowColor = PALETTE['--gold'];
+        ctx.shadowBlur = LINE_GLOW * k;
+      }
+      for (const [i, j] of c.lines) {
+        const a = at[i];
+        const b = at[j];
+        if (a == null || b == null) continue;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Each constellation's name in the italic display face, right of the shape and level with its centre; a selected
+   * one's seated vertices each labelled with the ticker in upper case. The name sits past the shape's rightmost point
+   * and, when selected, past the end of every ticker label (the selected star's own label is at the same place). A
+   * ticker of the selected star is left to its own label.
+   */
+  function drawConstellationNames(ctx: CanvasRenderingContext2D, s: OverlayScene): void {
+    const k = s.vp.scale;
+    const tickerFont = italic(TYPE['--size-sub-label'] * k * 1.1);
+    const tickerGap = (STAR_RING + 6) * k;
+    for (const c of s.model.constellations) {
+      const at = corners.get(c.id);
+      if (at === undefined) continue;
+      const selected = s.selection.constellation === c.id;
+      let right = Number.NEGATIVE_INFINITY;
+      const tickers: Array<{ text: string; x: number; y: number }> = [];
+      ctx.font = tickerFont;
+      c.vertices.forEach((v, i) => {
+        const p = at[i];
+        if (p == null) return;
+        right = Math.max(right, p.x);
+        if (!selected || v.star === null) return;
+        const text = sceneLabel(v.ticker).toUpperCase();
+        right = Math.max(right, p.x + tickerGap + ctx.measureText(text).width);
+        if (v.star !== s.selection.star) tickers.push({ text, x: p.x + tickerGap, y: p.y });
+      });
+      if (selected) {
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = PALETTE['--ink'];
+        for (const t of tickers) ctx.fillText(t.text, t.x, t.y);
+      }
+      const centre = project(c.centre, s.cam, s.vp);
+      if (centre === null || right === Number.NEGATIVE_INFINITY) continue;
+      ctx.font = italicDisplay(NAME_SIZE * k);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.globalAlpha = SCENE.nameRest + (1 - SCENE.nameRest) * (lit.get(c.id)?.k ?? 0);
+      ctx.fillStyle = PALETTE['--gold'];
+      ctx.fillText(sceneLabel(c.name), right + NAME_GAP * k, centre.y);
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -436,9 +543,11 @@ export function createOverlay(): Overlay {
         }
       }
 
+      drawConstellationLines(ctx, s);
       drawFactories(ctx, s);
       drawStarMarks(ctx, s);
       if (s.fonts) {
+        drawConstellationNames(ctx, s);
         if (s.changed) layoutLabels(ctx, s);
         drawLabels(ctx, s);
         const focused = s.selection.planet === null ? -1 : model.planets.findIndex((p) => p.id === s.selection.planet);

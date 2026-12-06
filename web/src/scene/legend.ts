@@ -170,12 +170,12 @@ const countWord = (n: number): string => COUNT_WORDS[n] ?? String(n);
 /**
  * What each mark of the sky means, printed on "How it works". Every number in a text comes from SCENE, the rules or
  * REPLAY_LEGEND; a text takes them as arguments (the real ones by default) so a test can build it from others. An
- * entry shown in 'replay' is printed only once replay is on.
+ * entry shown in 'constellations' or 'replay' is printed only once that is on.
  */
 export const LEGEND: ReadonlyArray<{
   id: string;
   title: string;
-  shownIn?: 'replay';
+  shownIn?: 'constellations' | 'replay';
   text: (scene?: SceneValues, rules?: Rules, replay?: ReplayValues) => string;
 }> = [
   {
@@ -266,6 +266,19 @@ export const LEGEND: ReadonlyArray<{
       'A star with market data has a warm white core and a glow in the colour of its first issuer. ' +
       `Both grow with its market cap across all chains, on a logarithmic scale, from the smallest at ${bigUsd(s.starCapMinUsd)} or less to the largest at ${bigUsd(s.starCapMaxUsd)} or more. ` +
       'A star that CoinGecko has no market data for is a small grey point with no glow.',
+  },
+  {
+    id: 'constellations',
+    title: 'Constellations',
+    shownIn: 'constellations',
+    text: (s = SCENE) =>
+      'A constellation is a hand-made shape of faint gold lines with its name beside it. ' +
+      'Each point of it is a real tokenized stock, a star moved there from its own place in the field and drawn with a white core and a gold glow, with or without market data. ' +
+      'Which stock sits at which point means nothing: the choice is arbitrary, and it is not a ranking or a recommendation. ' +
+      'When a stock at a point is no longer a star, another stock takes its place; with none left, the lines still meet there and no star is drawn. ' +
+      'The constellations are hand-made tributes, not data. ' +
+      `Hovering one brightens it. Selecting one turns the sky to it and zooms in ${s.constellationZoom} times, names the stock at each point and lists them in the panel. ` +
+      'With reduced motion turned on its lines stay still.',
   },
   {
     id: 'factories',

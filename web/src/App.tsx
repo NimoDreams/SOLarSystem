@@ -73,8 +73,10 @@ function Colophon({ className }: { className: string }) {
  */
 function TablesOnly({ notice }: { notice: string | null }) {
   const { view } = useView();
+  // A company's panel or a constellation's is open.
+  const panel = view.company !== null || view.constellation !== null;
   // Under 900 px an open panel covers the feed and the tables: they are inert behind it.
-  const covered = useMediaQuery(NARROW, false) && view.company !== null;
+  const covered = useMediaQuery(NARROW, false) && panel;
   // The How it works page covers the whole app, which is inert behind it.
   const howOpen = view.how !== null;
   // A popover whose button is about to turn inert closes, as it does when How it works opens.
@@ -91,12 +93,12 @@ function TablesOnly({ notice }: { notice: string | null }) {
             {notice}
           </p>
         )}
-        <div className={view.company === null ? 'workspace' : 'workspace workspace-panel'}>
+        <div className={panel ? 'workspace workspace-panel' : 'workspace'}>
           <ArrivalsFeed inert={covered} />
           <main id={TABLES_ID} className="tables" aria-label="Tables" tabIndex={-1} inert={covered}>
             <TablesPage />
           </main>
-          <SidePanel />
+          <SidePanel settlesConstellation />
         </div>
         <Colophon className="colophon" />
       </div>

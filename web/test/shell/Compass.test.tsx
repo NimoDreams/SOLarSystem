@@ -16,8 +16,11 @@ const PLANETS: CompassPlanet[] = [
 ];
 
 /** A strip whose camera the test moves: `move` calls what the strip asked to be told, as the sky's frames do. */
-function setup(o: { selected?: string | null; pings?: CompassPing[] } = {}) {
+const CONSTELLATIONS = [{ id: 'solana', name: 'Solana', az: 10 }];
+
+function setup(o: { selected?: string | null; pings?: CompassPing[]; constellation?: string | null } = {}) {
   const turnTo = vi.fn<(az: number) => void>();
+  const selectConstellation = vi.fn<(id: string) => void>();
   let told: ((c: Camera, vp: Viewport | null, azNow?: AzNow | null) => void) | null = null;
   const follow: FollowCamera = (fn) => {
     told = fn;
@@ -25,10 +28,21 @@ function setup(o: { selected?: string | null; pings?: CompassPing[] } = {}) {
       told = null;
     };
   };
-  const view = render(<Compass planets={PLANETS} selected={o.selected ?? null} turnTo={turnTo} follow={follow} pings={o.pings ?? []} />);
+  const view = render(
+    <Compass
+      planets={PLANETS}
+      selected={o.selected ?? null}
+      turnTo={turnTo}
+      follow={follow}
+      pings={o.pings ?? []}
+      constellations={CONSTELLATIONS}
+      selectConstellation={selectConstellation}
+      selectedConstellation={o.constellation ?? null}
+    />,
+  );
   const strip = screen.getByRole('group', { name: /^Compass/ });
   const move = (c: Camera, vp: Viewport | null, azNow: AzNow | null = null): void => act(() => told?.(c, vp, azNow));
-  return { turnTo, strip, move, view, isFollowing: () => told !== null };
+  return { turnTo, selectConstellation, strip, move, view, isFollowing: () => told !== null };
 }
 
 /** The strip as 1,200 css px wide, from x = 100. */
@@ -153,5 +167,28 @@ describe('the compass strip', () => {
     expect(group('TSLA').querySelector('.compass-selected')).not.toBeNull();
     move({ az: 0, tilt: 0, zoom: 1 }, vp, null);
     expect(group('TSLA').getAttribute('transform')).toBeNull();
+  });
+
+  it('marks each constellation in gold above the dots at its centre, as a button that selects it', () => {
+    const { strip, turnTo, selectConstellation } = setup();
+    const marks = within(strip).getAllByRole('button', { name: /^Constellation / });
+    expect(marks.map((m) => m.getAttribute('aria-label'))).toEqual(['Constellation Solana']);
+    const mark = marks[0]!;
+    expect(mark.getAttribute('aria-pressed')).toBe('false');
+    expect(mark.querySelector('path')!.getAttribute('class')).toBe('compass-mark-star');
+    // Placed by SVG attributes, centred at azimuth 10 on the 1,200 px strip, above the dots' row; no style attribute.
+    const box = mark.closest('foreignObject')!;
+    expect(Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2).toBeCloseTo((190 / 360) * 1200);
+    expect(Number(box.getAttribute('y')) + Number(box.getAttribute('height'))).toBeLessThan(33);
+    expect(strip.querySelector('[style]')).toBeNull();
+    fireEvent.click(mark);
+    expect(selectConstellation).toHaveBeenCalledWith('solana');
+    // The press is the mark's: the strip does not also turn the sky to where it was pressed.
+    expect(turnTo).not.toHaveBeenCalled();
+  });
+
+  it('says which constellation is selected', () => {
+    const { strip } = setup({ constellation: 'solana' });
+    expect(within(strip).getByRole('button', { name: 'Constellation Solana' }).getAttribute('aria-pressed')).toBe('true');
   });
 });

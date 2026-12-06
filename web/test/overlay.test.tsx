@@ -40,6 +40,15 @@ describe('the panel over the tables on a narrow screen', () => {
     expect(screen.getByText('Data by CoinGecko API').closest('[inert]')).toBeNull();
   });
 
+  it('treats a constellation\'s panel as a panel: the tables make room, and on a narrow screen are inert behind it', () => {
+    mockMedia(true);
+    at('?constellation=solana');
+    app();
+    expect(document.querySelector('.workspace-panel')).not.toBeNull();
+    expect(tables().hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('.side-panel')!.closest('[inert]')).toBeNull();
+  });
+
   it('closes an open popover when the panel starts to cover the app', () => {
     mockMedia(true);
     renderWith(fakeStore(dataFrom({ companies: [company()], arrivals: [arrival()] })), <App webgl={NO_WEBGL} />);

@@ -1,6 +1,6 @@
 // Small hand-made sky models for the picking and controller tests.
 import { beltShape } from '../../src/scene/sky/belt.js';
-import type { BeltPieces, Dir, SkyModel, SkyMoon, SkyPlanet, SkyStar } from '../../src/scene/types.js';
+import type { BeltPieces, Dir, SkyConstellation, SkyModel, SkyMoon, SkyPlanet, SkyStar } from '../../src/scene/types.js';
 
 /** Belt pieces at the given places across the belt (t) and phases, each 2 px, asteroids. */
 export function pieces(list: Array<{ mint: string; t: number; phase: number }>): BeltPieces {
@@ -43,7 +43,25 @@ export function star(id: string, dir: Dir): SkyStar {
   return { id, ticker: id.toUpperCase(), dir, colour: '#ffffff', lit: true, core: 1, glow: 4, vertex: false };
 }
 
-export function model(planets: SkyPlanet[], stars: SkyStar[] = []): SkyModel {
+export function model(planets: SkyPlanet[], stars: SkyStar[] = [], constellations: SkyConstellation[] = []): SkyModel {
   // Smallest first, as buildSky orders them.
-  return { planets: [...planets].sort((a, b) => a.place.radius - b.place.radius), stars, constellations: [], factories: [] };
+  return { planets: [...planets].sort((a, b) => a.place.radius - b.place.radius), stars, constellations, factories: [] };
+}
+
+/** A seated constellation: vertices at the centre plus each offset, the stars given seated in order (null: empty). */
+export function constellation(
+  id: string,
+  centre: Dir,
+  offsets: Dir[],
+  lines: Array<[number, number]>,
+  stars: Array<string | null>,
+): SkyConstellation {
+  return {
+    id,
+    name: id.charAt(0).toUpperCase() + id.slice(1),
+    tribute: `${id} tribute`,
+    centre,
+    vertices: offsets.map((o, k) => ({ dir: { az: centre.az + o.az, el: centre.el + o.el }, star: stars[k] ?? null, ticker: stars[k]?.toUpperCase() ?? null })),
+    lines,
+  };
 }

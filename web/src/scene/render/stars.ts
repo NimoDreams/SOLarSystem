@@ -63,6 +63,13 @@ export const OVER = {
   blendDstAlpha: OneMinusSrcAlphaFactor,
 } as const;
 
+/**
+ * Whether a star is drawn as a lit one: a warm white core that twinkles, and its glow. A star with market data is;
+ * so is every star at a constellation vertex, with or without it (visual direction 5.7: a white core and a warm gold
+ * glow). Any other star without market data is a small grey point with no glow.
+ */
+export const shines = (s: Pick<SkyStar, 'lit' | 'vertex'>): boolean => s.lit || s.vertex;
+
 /** The one soft round sprite of every glow, drawn on a canvas: only its opacity is read. */
 export function softSprite(): CanvasTexture {
   const side = 64;
@@ -200,10 +207,10 @@ export function createStars(sprite: Texture, o: { twinkle: boolean }): Stars {
         dir[2 * i + 1] = s.dir.el * RAD;
         colour.set(rgb01(s.colour), 3 * i);
         size[2 * i] = s.core;
-        size[2 * i + 1] = s.lit ? s.glow : 0;
+        size[2 * i + 1] = shines(s) ? s.glow : 0;
         // The golden ratio spreads the twinkle's pace and phase evenly over the stars, in their order.
         seed[i] = (i * 0.618034) % 1;
-        lit[i] = s.lit ? 1 : 0;
+        lit[i] = shines(s) ? 1 : 0;
       });
       const next = new BufferGeometry();
       next.setAttribute('aDir', new BufferAttribute(dir, 2));

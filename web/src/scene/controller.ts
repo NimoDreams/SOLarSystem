@@ -6,8 +6,9 @@ import { SCENE } from './legend.js';
 import { clampCamera, focusTarget, LANDING, stepCamera, turnDelta } from './sky/camera.js';
 import { blendInto, blendPlace, easeInOut, placesOf, samePlaces, scalePlanet } from './sky/glide.js';
 import type { PlanetPlace } from './sky/layout.js';
+import { memberIds } from './sky/constellations.js';
 import { seatModel } from './sky/model.js';
-import type { Camera, Hit, Selection, SkyModel, SkyPlanet, Viewport } from './types.js';
+import type { Camera, Hit, Selection, SkyConstellation, SkyModel, SkyPlanet, Viewport } from './types.js';
 
 export interface ControllerState {
   camera: Camera;
@@ -81,6 +82,18 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
 
   const planetOf = (id: string): SkyPlanet | undefined => model?.planets.find((p) => p.id === id);
   const starOf = (id: string) => model?.stars.find((s) => s.id === id);
+  const constellationOf = (id: string | null): SkyConstellation | undefined =>
+    id === null ? undefined : model?.constellations.find((c) => c.id === id);
+  /** The constellation `id` when the model has it and the star `star` is one of its seated stars. */
+  const memberOf = (id: string | null, star: string): SkyConstellation | undefined => {
+    const c = constellationOf(id);
+    return c !== undefined && memberIds(c).includes(star) ? c : undefined;
+  };
+
+  /** Turns to a constellation: its centre in the middle of the screen (the tilt within its limit), zoomed in. */
+  function aimAt(c: SkyConstellation): void {
+    aim({ az: c.centre.az, tilt: c.centre.el, zoom: SCENE.constellationZoom });
+  }
 
   function aim(c: Camera): void {
     target = clampCamera(c);
@@ -147,8 +160,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   function stillThere(h: Hit): boolean {
     if (h.kind === 'planet') return planetOf(h.id) !== undefined;
     if (h.kind === 'star') return starOf(h.id) !== undefined;
-    // Nothing yet produces a constellation hit (plan 6, task 2).
-    if (h.kind === 'constellation') return false;
+    if (h.kind === 'constellation') return constellationOf(h.id) !== undefined;
     const p = planetOf(h.companyId);
     return p !== undefined && (h.kind === 'moon' ? p.moons.some((m) => m.mint === h.mint) : p.pieces.mints.includes(h.mint));
   }
@@ -173,13 +185,27 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         selection = s.planet === planet.id && s.coin === coin && s.star === null && s.hover === hover ? s : { planet: planet.id, coin, star: null, constellation: null, hover };
         if (focusOn === planet.id) focus(planet);
       } else if (star !== undefined) {
-        // The company is still there, now as a star: it stays selected, and its coin goes.
+        // The company is still there, now as a star: it stays selected, and its coin goes. Its constellation stays
+        // while the star is still seated in it; otherwise the company wins (call 6).
         held = null;
-        selection = { planet: null, coin: null, star: star.id, constellation: null, hover };
+        const lit = memberOf(s.constellation, star.id)?.id ?? null;
+        selection =
+          s.planet === null && s.coin === null && s.star === star.id && s.constellation === lit && s.hover === hover
+            ? s
+            : { planet: null, coin: null, star: star.id, constellation: lit, hover };
+      } else if (constellationOf(s.constellation) !== undefined) {
+        // A member star gone from the data: its constellation stays selected, and the camera stays where it is.
+        held = null;
+        selection = { ...NOTHING, constellation: s.constellation, hover };
       } else {
         selection = { ...selection, hover };
         stepBack();
       }
+    } else if (s.constellation !== null) {
+      if (constellationOf(s.constellation) === undefined) {
+        selection = { ...selection, hover };
+        stepBack();
+      } else if (s.hover !== hover) selection = { ...s, hover };
     } else if (s.hover !== hover) {
       selection = { ...NOTHING, hover };
     }
@@ -193,9 +219,23 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     aim({ az: camera.az, tilt: camera.tilt, zoom: LANDING.zoom });
   }
 
-  function select(what: { company: string | null; coin: string | null }, so: { turn: boolean }): void {
+  /**
+   * Selects a company (a planet or a star) and its coin, or a constellation, or one of a constellation's stars with
+   * the constellation kept lit (call 6). A constellation with a company that is not one of its stars is not kept: the
+   * company wins. With `turn`, the camera turns to what is selected; a star of the constellation already selected
+   * leaves the camera where it is.
+   */
+  function select(what: { company: string | null; coin: string | null; constellation?: string | null }, so: { turn: boolean }): void {
+    const wanted = what.constellation ?? null;
     if (what.company === null) {
-      stepBack();
+      const c = constellationOf(wanted);
+      if (c === undefined) {
+        stepBack();
+        return;
+      }
+      held = null;
+      selection = { ...NOTHING, constellation: c.id, hover: selection.hover };
+      if (so.turn) aimAt(c);
       return;
     }
     const planet = planetOf(what.company);
@@ -210,8 +250,12 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     const star = starOf(what.company);
     held = null;
     if (star !== undefined) {
-      selection = { planet: null, coin: null, star: star.id, constellation: null, hover: selection.hover };
-      if (so.turn) aim({ az: star.dir.az, tilt: star.dir.el, zoom: LANDING.zoom });
+      const c = memberOf(wanted, star.id);
+      const wasLit = c !== undefined && selection.constellation === c.id;
+      selection = { planet: null, coin: null, star: star.id, constellation: c?.id ?? null, hover: selection.hover };
+      if (!so.turn || wasLit) return;
+      if (c !== undefined) aimAt(c);
+      else aim({ az: star.dir.az, tilt: star.dir.el, zoom: LANDING.zoom });
       return;
     }
     stepBack();
@@ -338,10 +382,13 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
 
     key(k: ControllerKey): void {
       if (k === 'Escape') {
-        // One level at a time: an open coin closes first, keeping its planet and the camera; then the company goes.
+        // One level at a time: an open coin closes first, keeping its planet and the camera; then the company goes,
+        // keeping a constellation it is a star of and the camera; then the constellation.
         if (selection.coin !== null || held !== null) {
           selection = { ...selection, coin: null };
           held = null;
+        } else if (selection.constellation !== null && (selection.planet ?? selection.star) !== null) {
+          selection = { ...NOTHING, constellation: selection.constellation, hover: selection.hover };
         } else stepBack();
         return;
       }

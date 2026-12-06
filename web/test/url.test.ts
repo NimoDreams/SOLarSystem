@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import FILE from '../src/content/constellations.json';
+import { readConstellations } from '../src/constellations/defs.js';
 import { DEFAULT_VIEW, parseView, toSearch } from '../src/state/url.js';
+
+// The shipped file with one more shape that is in the file but not approved, as CoinGecko's is until the owner says so.
+vi.mock('../src/content/constellations.json', async (importOriginal) => {
+  const real = (await importOriginal<{ default: { constellations: Array<Record<string, unknown>> } }>()).default;
+  return { default: { constellations: [...real.constellations, { ...real.constellations[0], id: 'coingecko', name: 'CoinGecko', approved: false }] } };
+});
 
 const MINT = 'Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8';
 
@@ -156,3 +164,34 @@ describe('toSearch', () => {
     expect(parseView(toSearch(v))).toEqual(v);
   });
 });
+
+describe('a constellation in the URL (Review Focus 3)', () => {
+  it('reads and writes a constellation', () => {
+    expect(parseView('?constellation=solana').constellation).toBe('solana');
+    expect(toSearch({ ...DEFAULT_VIEW, constellation: 'solana' })).toBe('?constellation=solana');
+    expect(toSearch({ ...DEFAULT_VIEW, company: 'securitize', constellation: 'solana', how: '' })).toBe('?company=securitize&constellation=solana&how=');
+  });
+
+  it.each(['?constellation=nope', '?constellation=Solana', '?constellation=', '?constellation=solana%00'])('drops %s', (s) => {
+    expect(parseView(s).constellation).toBeNull();
+  });
+
+  it('drops an id that is in the file but not approved', () => {
+    // It is in the file and well formed: only its approval keeps it out.
+    expect(readConstellations(FILE).find((d) => d.id === 'coingecko')).toMatchObject({ approved: false });
+    expect(parseView('?constellation=coingecko').constellation).toBeNull();
+    expect(toSearch(parseView('?company=securitize&constellation=coingecko'))).toBe('?company=securitize');
+  });
+
+  it('reads a link with a coin and a constellation as written; which wins is decided where the data is', () => {
+    const v = parseView(`?company=nvidia&coin=${MINT}&constellation=solana`);
+    expect(v).toMatchObject({ company: 'nvidia', coin: MINT, constellation: 'solana' });
+    expect(toSearch(v)).toBe(`?company=nvidia&coin=${MINT}&constellation=solana`);
+  });
+
+  it('opens a link from before constellations unchanged', () => {
+    expect(toSearch(parseView('?view=tables&tab=moons&company=nvidia'))).toBe('?view=tables&tab=moons&company=nvidia');
+    expect(parseView('?view=tables&tab=moons&company=nvidia').constellation).toBeNull();
+  });
+});
+

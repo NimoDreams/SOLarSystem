@@ -1,4 +1,5 @@
 import { cleanText, isSolanaAddress, type Tier } from '@solarsystem/shared';
+import { isConstellationId } from '../constellations/defs.js';
 
 export type Tab = 'planets' | 'moons' | 'asteroids' | 'stars';
 
@@ -19,6 +20,8 @@ export interface View {
   minLiquidityUsd: number | null;
   company: string | null;
   coin: string | null;
+  /** An approved constellation's id. Whether the company is one of its stars is checked where the data is. */
+  constellation: string | null;
   /** '' is the How it works page; 'rule-fadeAfterDays' is a section of it; null is no page. */
   how: string | null;
 }
@@ -36,6 +39,7 @@ export const DEFAULT_VIEW: View = {
   minLiquidityUsd: null,
   company: null,
   coin: null,
+  constellation: null,
   how: null,
 };
 
@@ -109,6 +113,9 @@ export function parseView(search: string): View {
   const coin = p.get('coin');
   if (view.company !== null && isSolanaAddress(coin)) view.coin = coin;
 
+  const constellation = p.get('constellation');
+  if (isConstellationId(constellation)) view.constellation = constellation;
+
   const how = p.get('how');
   if (how !== null && HOW.test(how)) view.how = how;
 
@@ -119,7 +126,7 @@ const enc = encodeURIComponent;
 
 /**
  * Writes a view as a query string: '' for the default view, else '?' and the parameters in a
- * fixed order: view, tab, sort, q, planet, tier, origin, age, liq, company, coin, how. A default value
+ * fixed order: view, tab, sort, q, planet, tier, origin, age, liq, company, coin, constellation, how. A default value
  * is left out (view=sky and tab=planets too); how '' is written as `how=` and how null is left out.
  */
 export function toSearch(v: View): string {
@@ -140,6 +147,7 @@ export function toSearch(v: View): string {
   if (v.minLiquidityUsd !== null) parts.push(`liq=${v.minLiquidityUsd}`);
   if (v.company !== null) parts.push(`company=${enc(v.company)}`);
   if (v.coin !== null) parts.push(`coin=${enc(v.coin)}`);
+  if (v.constellation !== null) parts.push(`constellation=${enc(v.constellation)}`);
   if (v.how !== null) parts.push(`how=${enc(v.how)}`);
   return parts.length > 0 ? `?${parts.join('&')}` : '';
 }

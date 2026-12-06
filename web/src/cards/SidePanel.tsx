@@ -1,9 +1,14 @@
-// The right-hand column: the selected company's panel and, under it, the selected memecoin's card. Esc closes
-// an open popover first, then the How it works page, then the card, then the panel. Focus moves to a heading
+// The right-hand column: the selected company's panel and, under it, the selected memecoin's card; with no company,
+// the selected constellation's panel. Esc closes an open popover first, then the How it works page, then the card,
+// then the company's panel, then the constellation's. Focus moves to a heading
 // when it opens and goes back to where it was when it closes.
 import { useEffect, useId, useRef, type RefObject } from 'react';
+import { CONSTELLATIONS } from '../constellations/defs.js';
+import type { CompanyView } from '../data/merge.js';
+import { memberIds, seatConstellations } from '../scene/sky/constellations.js';
 import { useData } from '../data/store.js';
 import { useView } from '../state/useView.js';
+import { ConstellationPanel } from './ConstellationPanel.js';
 import { closeOpenDisclosure } from './disclosure.js';
 import { PlanetPanel } from './PlanetPanel.js';
 import { StarCard } from './StarCard.js';
@@ -48,8 +53,23 @@ function useFocusOnOpen(root: RefObject<HTMLElement | null>, selector: string, k
   }, [root, selector, key]);
 }
 
-/** `lifeReplay`: the page has the replay scrubber (the sky page, with replay on); a token card can then replay a coin's life. */
-export function SidePanel({ lifeReplay = false }: { lifeReplay?: boolean }) {
+/**
+ * Whether the URL's constellation must go because its company is not one of its stars (call 6: the company wins). Only
+ * a company the data has decides: one not loaded yet, or not found, leaves the constellation alone.
+ */
+export function constellationLetGo(companies: ReadonlyArray<CompanyView>, company: string | null, constellation: string | null): boolean {
+  if (company === null || constellation === null || !companies.some((c) => c.id === company)) return false;
+  const stars = companies.filter((c) => c.kind === 'star').map((c) => ({ id: c.id, symbol: c.symbol }));
+  const seated = seatConstellations(CONSTELLATIONS, stars).find((c) => c.id === constellation);
+  return seated === undefined || !memberIds(seated).includes(company);
+}
+
+/**
+ * `lifeReplay`: the page has the replay scrubber (the sky page, with replay on); a token card can then replay a coin's
+ * life. `settlesConstellation`: this panel clears a constellation whose company is not one of its stars, replacing the
+ * entry; on the tables-only page only, since on the sky page the sky decides it (one place per page).
+ */
+export function SidePanel({ lifeReplay = false, settlesConstellation = false }: { lifeReplay?: boolean; settlesConstellation?: boolean }) {
   const { view, set } = useView();
   const { meta, companies } = useData();
   const root = useRef<HTMLElement>(null);
@@ -74,19 +94,39 @@ export function SidePanel({ lifeReplay = false }: { lifeReplay?: boolean }) {
       const v = latest.current;
       if (v.coin !== null) set({ coin: null });
       else if (v.company !== null) set({ company: null });
+      else if (v.constellation !== null) set({ constellation: null });
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [set]);
 
+  // A table row, a moon row or a link can name a company with a constellation that it is not a star of.
+  const letGo = settlesConstellation && meta !== null && constellationLetGo(companies, view.company, view.constellation);
+  useEffect(() => {
+    if (letGo) set({ constellation: null }, { push: false });
+  }, [letGo, set]);
+
   const loaded = meta !== null;
   const company = view.company === null ? undefined : companies.find((c) => c.id === view.company);
-  const panelKey = view.company === null || !loaded ? null : view.company;
+  const panelKey = !loaded ? null : view.company ?? (view.constellation === null ? null : `constellation:${view.constellation}`);
   const cardKey = panelKey === null || view.coin === null || company === undefined ? null : `${view.company}|${view.coin}`;
   useFocusOnOpen(root, '.panel-card:first-child .card-title', panelKey);
   useFocusOnOpen(root, '.token-card .card-title', cardKey);
 
-  if (view.company === null) return null;
+  if (view.company === null) {
+    if (view.constellation === null) return null;
+    return (
+      <aside className="side-panel" ref={root} aria-label="Selection">
+        {loaded ? (
+          <ConstellationPanel id={view.constellation} />
+        ) : (
+          <section className="panel-card">
+            <p className="panel-note">Loading the latest data.</p>
+          </section>
+        )}
+      </aside>
+    );
+  }
   const close = (): void => set({ company: null, coin: null });
   return (
     <aside className="side-panel" ref={root} aria-label="Selection">

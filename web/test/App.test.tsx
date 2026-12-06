@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, type SkyComponent } from '../src/App.js';
+import { CONSTELLATIONS } from '../src/constellations/defs.js';
 import { SkyView } from '../src/scene/SkyView.js';
 import type { RendererFactory, Selection } from '../src/scene/types.js';
 import { NARROW } from '../src/state/media.js';
@@ -332,3 +333,58 @@ describe('replay and the page mode', () => {
     expect(document.querySelector('.feed')!.classList.contains('feed-replaying')).toBe(false);
   });
 });
+
+describe('a constellation with a company that is not one of its stars (call 6, Review Focus 3)', () => {
+  const NO_WEBGL = (): boolean => false;
+  const SOLANA = CONSTELLATIONS.find((d) => d.id === 'solana')!;
+  const { planet: _p, ...MEMBER } = company({ id: SOLANA.stars[0]!, symbol: 'ivv', name: 'Member', kind: 'star' });
+  const WITH_MEMBER = dataFrom({ companies: [company(), MEMBER], moons: moons([]), arrivals: [arrival()] });
+  const tablesPage = () => renderWith(fakeStore(WITH_MEMBER), <App webgl={NO_WEBGL} />);
+  const nvidiaRow = (): HTMLElement => [...document.querySelectorAll<HTMLElement>('tr[data-key]')].find((r) => r.textContent?.includes('NVIDIA'))!;
+
+  it('on the tables page, a row for another company clears the constellation in place of the entry; Esc and Close then close', () => {
+    screenIs({ narrow: false });
+    at('?constellation=solana');
+    tablesPage();
+    expect(screen.getByRole('heading', { level: 2, name: 'Solana' })).toBeTruthy();
+    const pushed = vi.spyOn(window.history, 'pushState');
+    fireEvent.click(nvidiaRow());
+    expect(window.location.search).toBe('?company=nvidia');
+    // The row's own entry only: the clearing replaced it.
+    expect(pushed).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(window.location.search).toBe('');
+    expect(screen.queryByRole('complementary', { name: 'Selection' })).toBeNull();
+  });
+
+  it('on the tables page, a link with a non-member company opens that company alone, and a member keeps both', () => {
+    screenIs({ narrow: false });
+    at('?company=nvidia&constellation=solana');
+    const pushed = vi.spyOn(window.history, 'pushState');
+    tablesPage();
+    expect(window.location.search).toBe('?company=nvidia');
+    expect(pushed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(window.location.search).toBe('');
+    cleanup();
+    at(`?company=${SOLANA.stars[0]}&constellation=solana`);
+    tablesPage();
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(SOLANA.stars[0]!)}&constellation=solana`);
+  });
+
+  it('under 900 px too', () => {
+    screenIs({ narrow: true });
+    at('?company=nvidia&coin=' + addr('moon') + '&constellation=solana');
+    tablesPage();
+    expect(window.location.search).toBe(`?company=nvidia&coin=${addr('moon')}`);
+  });
+
+  it('on the sky page the sky alone clears it: one replaced entry', async () => {
+    at('?company=nvidia&constellation=solana');
+    const replaced = vi.spyOn(window.history, 'replaceState');
+    await skyPage();
+    expect(window.location.search).toBe('?company=nvidia');
+    expect(replaced.mock.calls.filter((c) => c[2] === '/?company=nvidia')).toHaveLength(1);
+  });
+});
+

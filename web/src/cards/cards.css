@@ -212,6 +212,13 @@
   text-transform: uppercase;
 }
 
+/* A constellation's name, as the sky writes it: in the italic display face, in gold, not upper-cased. */
+.constellation-title {
+  font-style: italic;
+  text-transform: none;
+  color: var(--gold);
+}
+
 /* A memecoin's name can be long and is not a label: it is not upper-cased or spaced out. */
 .coin-title {
   letter-spacing: 0;
@@ -386,6 +393,32 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* A constellation's stars: nothing is cut. Cells wrap, and the columns fit an issuer such as "Backpack Securities"
+   and a price of "not available" in the 300 px panel. */
+.constellation-stars th:first-child,
+.constellation-stars td:first-child {
+  width: 24%;
+}
+
+.constellation-stars th:nth-child(2),
+.constellation-stars td:nth-child(2) {
+  width: 44%;
+}
+
+.constellation-stars th,
+.constellation-stars td,
+.constellation-stars td .text-button {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+.constellation-stars th + th,
+.constellation-stars td + td {
+  padding-left: 8px;
 }
 
 .see-all {
