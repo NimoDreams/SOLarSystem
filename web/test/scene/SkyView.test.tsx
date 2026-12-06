@@ -635,6 +635,181 @@ describe('SkyView: turning, picking and the URL', () => {
     expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: found!.mint });
   });
 
+  describe('constellations (call 6, Review Focus 3 and 4)', () => {
+    /** A point on one of the constellation's lines, in view of `cam`, that a click there picks it at. */
+    function onLine(m: SkyModel, cam: Camera): { x: number; y: number } {
+      const c = m.constellations.find((x) => x.id === 'solana')!;
+      for (const [i, j] of c.lines) {
+        const a = project(c.vertices[i]!.dir, cam, VP);
+        const b = project(c.vertices[j]!.dir, cam, VP);
+        if (a === null || b === null) continue;
+        for (const t of [0.5, 0.3, 0.7]) {
+          const x = a.x + (b.x - a.x) * t;
+          const y = a.y + (b.y - a.y) * t;
+          if (x < 40 || x > 1560 || y < 40 || y > 860) continue;
+          if (pick(m, cam, VP, x, y, null, 0)?.kind === 'constellation') return { x, y };
+        }
+      }
+      throw new Error('no line of the constellation in view');
+    }
+    /** A member star in view of `cam` that a click at its centre picks. */
+    function memberStar(m: SkyModel, cam: Camera): { id: string; x: number; y: number } {
+      const c = m.constellations.find((x) => x.id === 'solana')!;
+      for (const v of c.vertices) {
+        if (v.star === null) continue;
+        const at = project(v.dir, cam, VP);
+        if (at === null || at.x < 40 || at.x > 1560 || at.y < 40 || at.y > 860) continue;
+        const hit = pick(m, cam, VP, at.x, at.y, null, 0);
+        if (hit?.kind === 'star' && hit.id === v.star) return { id: v.star, x: at.x, y: at.y };
+      }
+      throw new Error('no member star in view');
+    }
+    function selectSolana() {
+      const s = setup();
+      const at = onLine(s.model, camera(s.calls));
+      click(s.sky, at.x, at.y);
+      settle();
+      return s;
+    }
+
+    it('gives the renderer the approved constellations, seated on the sample\'s stars', () => {
+      const { model } = setup();
+      expect(model.constellations.map((c) => c.id)).toEqual(['solana']);
+      expect(model.stars.filter((x) => x.vertex)).toHaveLength(12);
+    });
+
+    it('selects a constellation from a click on its line and writes it to the URL', () => {
+      const { calls, sky, model } = setup();
+      const at = onLine(model, camera(calls));
+      const pushes = vi.spyOn(window.history, 'pushState');
+      click(sky, at.x, at.y);
+      expect(pushes).toHaveBeenCalledTimes(1);
+      expect(window.location.search).toBe('?constellation=solana');
+      settle();
+      const solana = model.constellations[0]!;
+      expect(camera(calls).az).toBeCloseTo(solana.centre.az, 3);
+      expect(camera(calls).tilt).toBeCloseTo(solana.centre.el, 3);
+      expect(camera(calls).zoom).toBeCloseTo(SCENE.constellationZoom, 3);
+      expect(calls.selections.at(-1)).toMatchObject({ planet: null, star: null, constellation: 'solana' });
+    });
+
+    it('names a hovered constellation in the tooltip', () => {
+      const { calls, sky, model } = setup();
+      const at = onLine(model, camera(calls));
+      fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+      const tip = document.querySelector('.sky-tip')!;
+      expect([...tip.children].map((e) => e.textContent)).toEqual(['Solana', 'Constellation']);
+      runFrame();
+      expect(calls.selections.at(-1)!.hover).toEqual({ kind: 'constellation', id: 'solana' });
+    });
+
+    it('keeps the constellation when a member star is clicked, and clears it for a planet', () => {
+      const { calls, sky, model } = selectSolana();
+      const there = camera(calls);
+      const member = memberStar(model, there);
+      click(sky, member.x, member.y);
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(member.id)}&constellation=solana`);
+      settle(30);
+      expect(camera(calls)).toEqual(there);
+      expect(calls.selections.at(-1)).toMatchObject({ star: member.id, constellation: 'solana' });
+      // A planet in view at the constellation's zoom.
+      const planet = model.planets.find((p) => {
+        const at = planetOnScreen(p.place.dir, there, VP);
+        return at !== null && at.x > 40 && at.x < 1560 && at.y > 40 && at.y < 860 && pick(model, there, VP, at.x, at.y, null, 0)?.kind === 'planet';
+      })!;
+      const at = planetOnScreen(planet.place.dir, there, VP)!;
+      click(sky, at.x, at.y);
+      expect(window.location.search).toBe(`?company=${encodeURIComponent((pick(model, there, VP, at.x, at.y, null, 0) as { id: string }).id)}`);
+      runFrame();
+      expect(calls.selections.at(-1)).toMatchObject({ constellation: null });
+    });
+
+    it('clears the constellation for a click on a star that is not one of its own', () => {
+      const { calls, sky, model } = selectSolana();
+      const there = camera(calls);
+      const members = new Set(model.constellations[0]!.vertices.map((v) => v.star));
+      const other = model.stars.find((st) => {
+        if (members.has(st.id)) return false;
+        const at = project(st.dir, there, VP);
+        return at !== null && at.x > 40 && at.x < 1560 && at.y > 40 && at.y < 860 && pick(model, there, VP, at.x, at.y, null, 0)?.kind === 'star';
+      })!;
+      const at = project(other.dir, there, VP)!;
+      const hit = pick(model, there, VP, at.x, at.y, null, 0) as { id: string };
+      click(sky, at.x, at.y);
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(hit.id)}`);
+    });
+
+    it('opens a link to a member star with its constellation: both kept, the sky turned to the constellation', () => {
+      const { calls, model } = setup();
+      const member = model.constellations[0]!.vertices[0]!.star!;
+      act(() => {
+        window.history.pushState(null, '', `/?company=${member}&constellation=solana`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      settle();
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(member)}&constellation=solana`);
+      expect(calls.selections.at(-1)).toMatchObject({ star: member, constellation: 'solana' });
+      expect(camera(calls).zoom).toBeCloseTo(SCENE.constellationZoom, 3);
+    });
+
+    it('clears a constellation that came in a link with a company that is not one of its stars', () => {
+      const { calls, model } = setup();
+      const planet = hottest(model);
+      act(() => {
+        window.history.pushState(null, '', `/?company=${planet.id}&constellation=solana`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      // The company wins, and the constellation leaves the URL in place of the entry, not as a new one.
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(planet.id)}`);
+      settle();
+      expect(calls.selections.at(-1)).toMatchObject({ planet: planet.id, constellation: null });
+      expect(camera(calls).zoom).toBeCloseTo(focusTarget(planet.place.dir, planet.place.radius, VP).zoom, 3);
+    });
+
+    it('a link with a non-member company replaces its entry: Back leaves the page it came from', () => {
+      const { model } = setup();
+      const planet = hottest(model);
+      window.history.replaceState(null, '', `/?company=${planet.id}&constellation=solana`);
+      const pushes = vi.spyOn(window.history, 'pushState');
+      act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+      settle(3);
+      expect(pushes).not.toHaveBeenCalled();
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(planet.id)}`);
+    });
+
+    it('steps back with Esc: star card, then constellation, then nothing', () => {
+      const { calls, sky, model } = selectSolana();
+      const there = camera(calls);
+      const member = memberStar(model, there);
+      click(sky, member.x, member.y);
+      settle(5);
+      const pushes = vi.spyOn(window.history, 'pushState');
+      fireEvent.keyDown(sky, { key: 'Escape' });
+      expect(pushes).toHaveBeenCalledTimes(1);
+      expect(window.location.search).toBe('?constellation=solana');
+      settle(30);
+      expect(camera(calls)).toEqual(there);
+      expect(calls.selections.at(-1)).toMatchObject({ star: null, constellation: 'solana' });
+      fireEvent.keyDown(sky, { key: 'Escape' });
+      expect(pushes).toHaveBeenCalledTimes(2);
+      expect(window.location.search).toBe('');
+      settle();
+      expect(camera(calls).zoom).toBeCloseTo(1, 3);
+      expect(calls.selections.at(-1)).toMatchObject({ star: null, constellation: null });
+    });
+
+    it('selects a constellation from its compass mark', () => {
+      const { calls } = setup();
+      const mark = screen.getByRole('button', { name: 'Constellation Solana' });
+      expect(mark.getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(mark);
+      expect(window.location.search).toBe('?constellation=solana');
+      expect(mark.getAttribute('aria-pressed')).toBe('true');
+      settle();
+      expect(camera(calls).zoom).toBeCloseTo(SCENE.constellationZoom, 3);
+    });
+  });
+
   describe('when the data changes under a selection', () => {
     it('clears a coin that left the planet, replacing the entry, and keeps the planet', () => {
       const { calls, store, model } = setup();

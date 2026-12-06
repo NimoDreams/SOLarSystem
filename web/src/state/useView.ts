@@ -63,7 +63,7 @@ const TAB_BOUND = {
 } satisfies Partial<View>;
 
 // A change to one of these is a new place in the page, so it pushes a history entry.
-const PUSHING: readonly (keyof View)[] = ['mode', 'tab', 'company', 'coin', 'how'];
+const PUSHING: readonly (keyof View)[] = ['mode', 'tab', 'company', 'coin', 'constellation', 'how'];
 
 function set(patch: Partial<View>, o: { push?: boolean } = {}): void {
   const current = getSnapshot();

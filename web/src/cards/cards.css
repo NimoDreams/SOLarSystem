@@ -212,6 +212,13 @@
   text-transform: uppercase;
 }
 
+/* A constellation's name, as the sky writes it: in the italic display face, in gold, not upper-cased. */
+.constellation-title {
+  font-style: italic;
+  text-transform: none;
+  color: var(--gold);
+}
+
 /* A memecoin's name can be long and is not a label: it is not upper-cased or spaced out. */
 .coin-title {
   letter-spacing: 0;

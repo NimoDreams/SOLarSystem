@@ -156,3 +156,21 @@ describe('toSearch', () => {
     expect(parseView(toSearch(v))).toEqual(v);
   });
 });
+
+describe('a constellation in the URL (Review Focus 3)', () => {
+  it('reads and writes a constellation', () => {
+    expect(parseView('?constellation=solana').constellation).toBe('solana');
+    expect(toSearch({ ...DEFAULT_VIEW, constellation: 'solana' })).toBe('?constellation=solana');
+    expect(toSearch({ ...DEFAULT_VIEW, company: 'securitize', constellation: 'solana', how: '' })).toBe('?company=securitize&constellation=solana&how=');
+  });
+
+  it.each(['?constellation=nope', '?constellation=Solana', '?constellation=', '?constellation=solana%00'])('drops %s', (s) => {
+    expect(parseView(s).constellation).toBeNull();
+  });
+
+  it('opens a link from before constellations unchanged', () => {
+    expect(toSearch(parseView('?view=tables&tab=moons&company=nvidia'))).toBe('?view=tables&tab=moons&company=nvidia');
+    expect(parseView('?view=tables&tab=moons&company=nvidia').constellation).toBeNull();
+  });
+});
+

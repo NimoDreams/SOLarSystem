@@ -113,7 +113,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     shownIn: 'constellations',
     ruleIds: [],
     text: () =>
-      'A constellation is a hand-made shape of stars, with a name, a short story and the companies that form it. Stars outside any constellation form the background field.',
+      'A constellation is a hand-made shape whose points are real tokenized stocks, with a name and a tribute line. Stars outside any constellation form the background field.',
   },
 ];
 

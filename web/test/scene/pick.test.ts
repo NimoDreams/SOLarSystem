@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { pick } from '../../src/scene/pick.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
-import { planetOnScreen, unproject, viewportOf } from '../../src/scene/sky/project.js';
+import { planetOnScreen, project, unproject, viewportOf } from '../../src/scene/sky/project.js';
 import type { Camera, SkyPlanet } from '../../src/scene/types.js';
-import { model, moon, pieces, planet, star } from './sky-fixtures.js';
+import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
 const vp = viewportOf(1600, 900)!;
 const cam: Camera = { az: 0, tilt: 0, zoom: 1 };
@@ -116,5 +116,50 @@ describe('pick', () => {
   it('answers nothing for a point that is not a number', () => {
     expect(pick(sky, cam, vp, Number.NaN, 400, 'big', 0)).toBeNull();
     expect(pick(sky, cam, vp, 800, 450, 'big', Number.NaN)).toEqual({ kind: 'planet', id: 'big' });
+  });
+
+  describe('constellations (Review Focus 4)', () => {
+    // One horizontal line 6 degrees long, 10 degrees up, clear of every planet and star of `sky`.
+    const shape = constellation('solana', { az: 30, el: 10 }, [{ az: -3, el: 0 }, { az: 3, el: 0 }], [[0, 1]], [null, null]);
+    const ends = shape.vertices.map((v) => project(v.dir, cam, vp)!);
+    const mid = { x: (ends[0]!.x + ends[1]!.x) / 2, y: (ends[0]!.y + ends[1]!.y) / 2 };
+
+    it('picks a constellation within pickLinePx of one of its lines, and not beyond', () => {
+      const m = model([], [], [shape]);
+      expect(pick(m, cam, vp, mid.x, mid.y + 4, null, 0)).toEqual({ kind: 'constellation', id: 'solana' });
+      expect(pick(m, cam, vp, mid.x, mid.y - 4, null, 0)).toEqual({ kind: 'constellation', id: 'solana' });
+      expect(pick(m, cam, vp, mid.x, mid.y + 9, null, 0)).toBeNull();
+      // Past the end of the segment the line is not there, however near its own continuation.
+      expect(pick(m, cam, vp, ends[1]!.x + 9, ends[1]!.y, null, 0)).toBeNull();
+    });
+
+    it('scales the reach with the viewport', () => {
+      const half = viewportOf(800, 450)!;
+      const m = model([], [], [shape]);
+      const e = shape.vertices.map((v) => project(v.dir, cam, half)!);
+      const c = { x: (e[0]!.x + e[1]!.x) / 2, y: (e[0]!.y + e[1]!.y) / 2 };
+      expect(pick(m, cam, half, c.x, c.y + 2.5, null, 0)).toEqual({ kind: 'constellation', id: 'solana' });
+      expect(pick(m, cam, half, c.x, c.y + 4, null, 0)).toBeNull();
+    });
+
+    it('prefers a planet, then a star, over a line through the same point', () => {
+      const at = unproject(mid.x, mid.y, cam, vp);
+      const p = planet('over', at, 10);
+      const s = star('under', at);
+      expect(pick(model([p], [s], [shape]), cam, vp, mid.x, mid.y, null, 0)).toEqual({ kind: 'planet', id: 'over' });
+      expect(pick(model([], [s], [shape]), cam, vp, mid.x, mid.y, null, 0)).toEqual({ kind: 'star', id: 'under' });
+      expect(pick(model([], [], [shape]), cam, vp, mid.x, mid.y, null, 0)).toEqual({ kind: 'constellation', id: 'solana' });
+    });
+
+    it('does not pick a line with an end behind the viewer', () => {
+      // Turned 180 degrees from the centre: one end is 30 degrees to the side, the other behind.
+      const turned: Camera = { az: 210, tilt: 0, zoom: 1 };
+      const wide = constellation('solana', { az: 30, el: 0 }, [{ az: 150, el: 0 }, { az: 0, el: 0 }], [[0, 1]], [null, null]);
+      const seen = project(wide.vertices[0]!.dir, turned, vp)!;
+      expect(project(wide.vertices[1]!.dir, turned, vp)).toBeNull();
+      const m = model([], [], [wide]);
+      expect(pick(m, turned, vp, seen.x, seen.y, null, 0)).toBeNull();
+      expect(pick(m, turned, vp, seen.x - 3, seen.y, null, 0)).toBeNull();
+    });
   });
 });

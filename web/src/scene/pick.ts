@@ -45,7 +45,8 @@ function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: numbe
 /**
  * What is under the screen point (x, y), in this order: a moon of the selected planet, an asteroid or dust piece of
  * the selected planet (the nearest within `pickPiecePx`), a planet (inside its outermost ring; the one drawn on top
- * when they overlap), a star (the nearest within `pickStarPx`). Belts of other planets are not pickable. `timeSec` is
+ * when they overlap), a star (the nearest within `pickStarPx`), a constellation (the nearest line within
+ * `pickLinePx`). Belts of other planets are not pickable. `timeSec` is
  * the time the renderer's last frame was drawn at.
  */
 export function pick(m: SkyModel, cam: Camera, vp: Viewport, x: number, y: number, selectedPlanet: string | null, timeSec: number): Hit | null {
@@ -75,5 +76,32 @@ export function pick(m: SkyModel, cam: Camera, vp: Viewport, x: number, y: numbe
       star = s.id;
     }
   }
-  return star === null ? null : { kind: 'star', id: star };
+  if (star !== null) return { kind: 'star', id: star };
+
+  // The nearest line of a constellation within `pickLinePx`; a line with an end behind the viewer is not drawn and
+  // not picked. The name label is not a target.
+  let shape: string | null = null;
+  best = SCENE.pickLinePx * vp.scale;
+  for (const c of m.constellations) {
+    for (const [i, j] of c.lines) {
+      const a = project(c.vertices[i]!.dir, cam, vp);
+      const b = project(c.vertices[j]!.dir, cam, vp);
+      if (a === null || b === null) continue;
+      const d = toSegment(x, y, a.x, a.y, b.x, b.y);
+      if (d <= best) {
+        best = d;
+        shape = c.id;
+      }
+    }
+  }
+  return shape === null ? null : { kind: 'constellation', id: shape };
+}
+
+/** The distance from (x, y) to the segment from (ax, ay) to (bx, by). */
+function toSegment(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2));
+  return Math.hypot(ax + t * dx - x, ay + t * dy - y);
 }

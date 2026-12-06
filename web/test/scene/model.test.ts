@@ -5,6 +5,7 @@ import { readMeta, readMoons, readSystem } from '../../src/data/validate.js';
 import { CONSTELLATIONS, type ConstellationDef } from '../../src/constellations/defs.js';
 import { SCENE } from '../../src/scene/legend.js';
 import { PALETTE } from '../../src/scene/palette.js';
+import { shines } from '../../src/scene/render/stars.js';
 import { planetColours } from '../../src/scene/sky/colour.js';
 import { factoryDirs, starDir } from '../../src/scene/sky/layout.js';
 import { beltShape } from '../../src/scene/sky/belt.js';
@@ -199,6 +200,10 @@ describe('buildSky with constellations', () => {
     expect(c!.priceUsd === null && c!.marketCapUsd === null).toBe(true);
     const m = buildSky({ companies: [c!], moons: [], nowSec: NOW, constellations: [def] });
     expect(m.stars[0]).toMatchObject({ vertex: true, lit: false, core: SCENE.vertexCore, glow: SCENE.vertexGlow });
+    // The renderer draws it as a lit star (a white core and its glow), not as a grey point without one.
+    expect(shines(m.stars[0]!)).toBe(true);
+    expect(shines({ lit: false, vertex: false })).toBe(false);
+    expect(shines({ lit: true, vertex: false })).toBe(true);
   });
 
   it('has no constellations when none are given, and every star keeps its own place', () => {

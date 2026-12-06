@@ -4,7 +4,7 @@ import { SCENE } from '../../src/scene/legend.js';
 import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
 import { unproject, viewportOf } from '../../src/scene/sky/project.js';
 import type { Camera, SkyModel, Viewport } from '../../src/scene/types.js';
-import { model, moon, pieces, planet, star } from './sky-fixtures.js';
+import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
 const vp = viewportOf(1600, 900)!;
 const hot = planet('hot', { az: 40, el: 2 }, 30, {
@@ -376,6 +376,114 @@ describe('createController', () => {
     c.select({ company: 'odd', coin: null }, { turn: true });
     for (const dt of [0, Number.NaN, -1, 0.016, 5]) c.tick(dt);
     for (const s of [c.state().camera, c.state().target]) expect(finiteCamera(s)).toBe(true);
+  });
+});
+
+describe('a selected constellation (visual direction 5.7, call 6)', () => {
+  // Two of its vertices hold stars a and b; a planet and a star elsewhere are not its.
+  const solana = constellation('solana', { az: 10, el: 23 }, [{ az: -4, el: 3 }, { az: 4, el: -3 }, { az: 0, el: 0 }], [[0, 1], [1, 2]], ['a', 'b', null]);
+  const atVertex = (id: string, k: number) => ({ ...star(id, solana.vertices[k]!.dir), vertex: true });
+  const modelWith = (...cs: (typeof solana)[]): SkyModel => model([hot, cool], [atVertex('a', 0), atVertex('b', 1), star('starA', { az: 100, el: 25 })], cs);
+  function withSolana() {
+    const c = createController({ reducedMotion: false });
+    c.setSize(vp);
+    c.offerModel(modelWith(solana), 0);
+    return c;
+  }
+
+  it('turns to a selected constellation and zooms to constellationZoom', () => {
+    const c = withSolana();
+    c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });
+    expect(c.state().target).toMatchObject({ az: solana.centre.az, zoom: SCENE.constellationZoom });
+    expect(c.state().target.tilt).toBe(solana.centre.el);
+    expect(c.state().selection.constellation).toBe('solana');
+    expect(c.state().selection).toMatchObject({ planet: null, coin: null, star: null });
+  });
+
+  it('clamps the tilt to the limit for a constellation centred higher than it', () => {
+    const high = constellation('solana', { az: 10, el: 50 }, [{ az: 0, el: 0 }, { az: 1, el: 1 }], [[0, 1]], [null, null]);
+    const c = createController({ reducedMotion: false });
+    c.setSize(vp);
+    c.offerModel(modelWith(high), 0);
+    c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });
+    expect(c.state().target.tilt).toBe(SCENE.tiltLimitDeg);
+  });
+
+  it('keeps the constellation lit and the camera still when one of its stars is selected', () => {
+    const c = withSolana();
+    c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });
+    const there = c.state().target;
+    c.select({ company: 'a', coin: null, constellation: 'solana' }, { turn: true });
+    expect(c.state().selection).toMatchObject({ star: 'a', constellation: 'solana' });
+    expect(c.state().target).toEqual(there);
+    expect(c.state().target.zoom).toBe(SCENE.constellationZoom);
+  });
+
+  it('turns to the constellation for a link that names one of its stars with it', () => {
+    const c = withSolana();
+    c.select({ company: 'b', coin: null, constellation: 'solana' }, { turn: true });
+    expect(c.state().selection).toMatchObject({ star: 'b', constellation: 'solana' });
+    expect(c.state().target).toMatchObject({ az: solana.centre.az, zoom: SCENE.constellationZoom });
+  });
+
+  it('clears it when a planet is selected, or a star that is not one of its own', () => {
+    const c = withSolana();
+    c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });
+    c.select({ company: 'hot', coin: null }, { turn: true });
+    expect(c.state().selection).toMatchObject({ planet: 'hot', constellation: null });
+    c.select({ company: 'starA', coin: null, constellation: 'solana' }, { turn: true });
+    expect(c.state().selection).toMatchObject({ star: 'starA', constellation: null });
+    c.select({ company: 'hot', coin: null, constellation: 'solana' }, { turn: true });
+    expect(c.state().selection).toMatchObject({ planet: 'hot', constellation: null });
+  });
+
+  it('steps back for a constellation the sky does not have', () => {
+    const c = withSolana();
+    c.select({ company: null, coin: null, constellation: 'nope' }, { turn: true });
+    expect(c.state().selection).toMatchObject({ planet: null, star: null, constellation: null });
+    expect(c.state().target.zoom).toBe(1);
+  });
+
+  it('Esc steps back from a member star to the constellation, then to nothing', () => {
+    const c = withSolana();
+    c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });
+    c.select({ company: 'a', coin: null, constellation: 'solana' }, { turn: false });
+    c.key('Escape');
+    expect(c.state().selection).toMatchObject({ star: null, constellation: 'solana' });
+    expect(c.state().target.zoom).toBe(SCENE.constellationZoom);
+    c.key('Escape');
+    expect(c.state().selection).toMatchObject({ star: null, constellation: null });
+    expect(c.state().target.zoom).toBe(1);
+  });
+
+  it('a hover on a constellation lasts while the model has it', () => {
+    const c = withSolana();
+    c.hover({ kind: 'constellation', id: 'solana' });
+    c.offerModel(modelWith(solana), 0);
+    expect(c.state().selection.hover).toEqual({ kind: 'constellation', id: 'solana' });
+    c.offerModel(modelWith(), 0);
+    expect(c.state().selection.hover).toBeNull();
+  });
+
+  it('keeps a selected constellation over a new model, and drops it when the model has it no more', () => {
+    const c = withSolana();
+    c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });
+    c.offerModel(modelWith(solana), 0);
+    expect(c.state().selection.constellation).toBe('solana');
+    c.offerModel(modelWith(), 0);
+    expect(c.state().selection.constellation).toBeNull();
+  });
+
+  it('when a member star leaves the data the constellation stays selected; when it is no longer a member the star stays and the constellation goes', () => {
+    const c = withSolana();
+    c.select({ company: 'a', coin: null, constellation: 'solana' }, { turn: true });
+    c.offerModel(model([hot, cool], [atVertex('b', 1)], [solana]), 0);
+    expect(c.state().selection).toMatchObject({ star: null, constellation: 'solana' });
+    c.select({ company: 'b', coin: null, constellation: 'solana' }, { turn: false });
+    // b is still a star but a reserve took its vertex: the company wins (call 6).
+    const reseated = { ...solana, vertices: solana.vertices.map((v, k) => (k === 1 ? { ...v, star: 'r', ticker: 'R' } : v)) };
+    c.offerModel(model([hot, cool], [star('b', { az: 60, el: 5 }), atVertex('r', 1)], [reseated]), 0);
+    expect(c.state().selection).toMatchObject({ star: 'b', constellation: null });
   });
 });
 

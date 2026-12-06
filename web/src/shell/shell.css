@@ -289,6 +289,39 @@
   }
 }
 
+/* A constellation's mark (visual direction 7.5): a small gold eight-point star above the dots, a button. */
+.compass-mark {
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.compass-mark svg {
+  display: block;
+  overflow: visible;
+}
+
+.compass-mark-star {
+  fill: var(--gold);
+  stroke: none;
+}
+
+.compass-mark[aria-pressed='true'] .compass-mark-star {
+  stroke: var(--focus);
+  stroke-width: 1;
+  paint-order: stroke;
+}
+
+.compass-mark:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 1px;
+}
+
 .compass-issuer-xstocks { fill: var(--issuer-xstocks); }
 .compass-issuer-ondo { fill: var(--issuer-ondo); }
 .compass-issuer-backpack { fill: var(--issuer-backpack); }

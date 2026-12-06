@@ -10,8 +10,8 @@ function fakeDocument(answer: () => unknown): Document {
 }
 
 describe('scene', () => {
-  it('the sky and replay are on in this build; constellations come with a later plan', () => {
-    expect(FEATURES).toEqual({ sky: true, constellations: false, replay: true });
+  it('the sky, its constellations and replay are on in this build', () => {
+    expect(FEATURES).toEqual({ sky: true, constellations: true, replay: true });
   });
 
   const ON = { ...FEATURES, sky: true };

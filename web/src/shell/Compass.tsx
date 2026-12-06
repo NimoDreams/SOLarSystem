@@ -1,6 +1,6 @@
 // The compass strip (visual direction 7.5): the whole circle of the sky flattened into a ruled strip, azimuth 0 (the
 // hottest planet) in the middle and the point behind the viewer at both ends. One dot per planet, the view as a pair of
-// brackets, and a click turns the sky there. The brackets follow the camera every frame without React: the sky calls
+// brackets, a gold mark per constellation that selects it, and a click turns the sky there. The brackets follow the camera every frame without React: the sky calls
 // the function the strip gives it, which moves a few attributes; while planets glide to new ranks it moves their dots
 // the same way. A launch sends a gold ring out from its planet's dot.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type MouseEvent, type ReactNode } from 'react';
@@ -30,6 +30,13 @@ export type AzNow = (id: string) => number | null;
  */
 export type FollowCamera = (fn: (camera: Camera, vp: Viewport | null, azNow?: AzNow | null) => void) => () => void;
 
+/** A constellation as the strip marks it: at its centre's azimuth. */
+export interface CompassConstellation {
+  id: string;
+  name: string;
+  az: number;
+}
+
 /** A launch's ring on the compass: `key` tells one from another, `id` is its planet. */
 export interface CompassPing {
   key: number;
@@ -50,6 +57,9 @@ const SELECTED_GAP = 2.5;
 /** A launch's ring starts this far outside its planet's dot. */
 const PING_GAP = 1.5;
 const QUIET_INSET = 2;
+/** A constellation's mark: its box's side, and its centre's height (above the dots' row and under the view's top). */
+const MARK_SIDE = 12;
+const MARK_Y = 22;
 /** The width drawn for before the strip is measured (and where nothing measures it, as in tests). */
 const UNMEASURED = 1200;
 const RAD = Math.PI / 180;
@@ -68,6 +78,19 @@ export function halfViewDeg(camera: Camera, vp: Viewport): number {
   const focal = SCENE.focalRef * vp.scale * camera.zoom;
   return focal > 0 ? Math.atan(vp.w / 2 / focal) / RAD : 180;
 }
+
+/** An eight-point star round (0, 0) as a path: points `outer` out on the axes and diagonals, `inner` between them. */
+function eightPoint(outer: number, inner: number): string {
+  const parts: string[] = [];
+  for (let k = 0; k < 16; k++) {
+    const r = k % 2 === 0 ? outer : inner;
+    const a = (k * Math.PI) / 8 - Math.PI / 2;
+    parts.push(`${k === 0 ? 'M' : 'L'}${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`);
+  }
+  return `${parts.join('')}Z`;
+}
+
+const MARK_PATH = eightPoint(5.5, 1.9);
 
 /** The ticks along the baseline as one path: every 5 degrees, longer at 15 and longer still at 45. */
 function ticksPath(w: number): string {
@@ -94,6 +117,11 @@ export function Compass(p: {
   foot?: ReactNode;
   /** The launches whose rings are showing; each ring grows from its planet's dot and fades (it stays still under reduced motion). */
   pings?: ReadonlyArray<CompassPing>;
+  /** The constellations, each a gold mark above the dots; pressing one calls `selectConstellation` with its id. */
+  constellations: ReadonlyArray<CompassConstellation>;
+  selectConstellation: (id: string) => void;
+  /** The constellation selected, whose mark is pressed. */
+  selectedConstellation?: string | null;
 }): JSX.Element {
   const { planets, selected, turnTo, follow } = p;
   const pings = p.pings ?? [];
@@ -263,6 +291,30 @@ export function Compass(p: {
             );
           })}
         </g>
+        {/* A constellation is a button, placed as the dots are, by SVG attributes. Its press is not the strip's. */}
+        {p.constellations.length > 0 && (
+          <g className="compass-marks">
+            {p.constellations.map((c) => (
+              <foreignObject key={c.id} x={xOf(wrap(c.az), width) - MARK_SIDE / 2} y={MARK_Y - MARK_SIDE / 2} width={MARK_SIDE} height={MARK_SIDE}>
+                <button
+                  type="button"
+                  className="compass-mark"
+                  aria-label={`Constellation ${c.name}`}
+                  aria-pressed={p.selectedConstellation === c.id}
+                  title={c.name}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    p.selectConstellation(c.id);
+                  }}
+                >
+                  <svg width={MARK_SIDE} height={MARK_SIDE} viewBox={`${-MARK_SIDE / 2} ${-MARK_SIDE / 2} ${MARK_SIDE} ${MARK_SIDE}`} aria-hidden="true" focusable="false">
+                    <path className="compass-mark-star" d={MARK_PATH} />
+                  </svg>
+                </button>
+              </foreignObject>
+            ))}
+          </g>
+        )}
         <path ref={(el) => void (view.current.left = el)} className="compass-bracket" visibility="hidden" />
         <path ref={(el) => void (view.current.right = el)} className="compass-bracket" visibility="hidden" />
       </svg>

@@ -1,9 +1,11 @@
-// The right-hand column: the selected company's panel and, under it, the selected memecoin's card. Esc closes
-// an open popover first, then the How it works page, then the card, then the panel. Focus moves to a heading
+// The right-hand column: the selected company's panel and, under it, the selected memecoin's card; with no company,
+// the selected constellation's panel. Esc closes an open popover first, then the How it works page, then the card,
+// then the company's panel, then the constellation's. Focus moves to a heading
 // when it opens and goes back to where it was when it closes.
 import { useEffect, useId, useRef, type RefObject } from 'react';
 import { useData } from '../data/store.js';
 import { useView } from '../state/useView.js';
+import { ConstellationPanel } from './ConstellationPanel.js';
 import { closeOpenDisclosure } from './disclosure.js';
 import { PlanetPanel } from './PlanetPanel.js';
 import { StarCard } from './StarCard.js';
@@ -74,6 +76,7 @@ export function SidePanel({ lifeReplay = false }: { lifeReplay?: boolean }) {
       const v = latest.current;
       if (v.coin !== null) set({ coin: null });
       else if (v.company !== null) set({ company: null });
+      else if (v.constellation !== null) set({ constellation: null });
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -81,12 +84,25 @@ export function SidePanel({ lifeReplay = false }: { lifeReplay?: boolean }) {
 
   const loaded = meta !== null;
   const company = view.company === null ? undefined : companies.find((c) => c.id === view.company);
-  const panelKey = view.company === null || !loaded ? null : view.company;
+  const panelKey = !loaded ? null : view.company ?? (view.constellation === null ? null : `constellation:${view.constellation}`);
   const cardKey = panelKey === null || view.coin === null || company === undefined ? null : `${view.company}|${view.coin}`;
   useFocusOnOpen(root, '.panel-card:first-child .card-title', panelKey);
   useFocusOnOpen(root, '.token-card .card-title', cardKey);
 
-  if (view.company === null) return null;
+  if (view.company === null) {
+    if (view.constellation === null) return null;
+    return (
+      <aside className="side-panel" ref={root} aria-label="Selection">
+        {loaded ? (
+          <ConstellationPanel id={view.constellation} />
+        ) : (
+          <section className="panel-card">
+            <p className="panel-note">Loading the latest data.</p>
+          </section>
+        )}
+      </aside>
+    );
+  }
   const close = (): void => set({ company: null, coin: null });
   return (
     <aside className="side-panel" ref={root} aria-label="Selection">
