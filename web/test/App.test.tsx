@@ -731,9 +731,25 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
   // field at all), and recorder-v5 also lacks the two rules that came with recorder-v6. The files are read by the real
   // store, as the browser reads them, so what the page gets is what that server would give it.
   const BASE = '/data/v1/';
+  // Both shipped constellations, each with one member star in the data.
   const SOLANA = CONSTELLATIONS.find((d) => d.id === 'solana')!;
+  const COINGECKO = CONSTELLATIONS.find((d) => d.id === 'coingecko')!;
   const { planet: _p, ...MEMBER } = company({ id: SOLANA.stars[0]!, symbol: 'ivv', name: 'Member', kind: 'star' });
+  const { planet: _g, ...GECKO_MEMBER } = company({ id: COINGECKO.stars[0]!, symbol: 'soxs', name: 'Gecko member', kind: 'star' });
   const COIN = row({ mint: addr('memo'), name: 'Memorable', symbol: 'MEMO' });
+
+  /** The panel's heading and its member star's ticker, for a constellation selected by any means. */
+  function expectConstellationPanel(name: string, ticker: string): void {
+    const panel = screen.getByRole('complementary', { name: 'Selection' });
+    expect(within(panel).getByRole('heading', { level: 2, name })).toBeTruthy();
+    expect(within(panel).getByText(ticker)).toBeTruthy();
+  }
+
+  /** Follows a link to a constellation as the browser's Back and Forward would. */
+  function openLink(search: string): void {
+    at(search);
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+  }
 
   async function olderServer(release: 'recorder-v5' | 'recorder-v6') {
     const files = new Map<string, Uint8Array>();
@@ -744,7 +760,7 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
     };
     const version = T0 - 1200;
     const named = {
-      system: await put(keys.system, system([company(), MEMBER])),
+      system: await put(keys.system, system([company(), MEMBER, GECKO_MEMBER])),
       arrivals: await put(keys.arrivals, arrivals([arrival()])),
       moons: await put(keys.moons, moons([])),
       planets: {},
@@ -786,7 +802,7 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
   }
 
   for (const release of ['recorder-v5', 'recorder-v6'] as const) {
-    it(`on ${release}, the sky page: search, the Solana constellation, the source lines, and a replay of launches only`, async () => {
+    it(`on ${release}, the sky page: search, both constellations, the source lines, and a replay of launches only`, async () => {
       const errors = vi.spyOn(console, 'error');
       const { store, warn } = await olderServer(release);
       screenIs({ narrow: false });
@@ -803,12 +819,13 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
       expect(screen.queryAllByRole('option').map((o) => o.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Memorable')]));
       fireEvent.change(searchBox(), { target: { value: '' } });
 
-      // The constellation: its compass button selects it and its panel lists its stars.
+      // Each constellation: its compass button selects it and its panel lists its stars.
       fireEvent.click(screen.getByRole('button', { name: 'Constellation Solana' }));
       expect(window.location.search).toBe('?constellation=solana');
-      const panel = screen.getByRole('complementary', { name: 'Selection' });
-      expect(within(panel).getByRole('heading', { level: 2, name: 'Solana' })).toBeTruthy();
-      expect(within(panel).getByText('IVV')).toBeTruthy();
+      expectConstellationPanel('Solana', 'IVV');
+      fireEvent.click(screen.getByRole('button', { name: 'Constellation CoinGecko' }));
+      expect(window.location.search).toBe('?constellation=coingecko');
+      expectConstellationPanel('CoinGecko', 'SOXS');
 
       // A source line above the table in the drawer.
       fireEvent.click(screen.getByRole('button', { name: 'Tables' }));
@@ -831,18 +848,66 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
       store.stop();
     });
 
-    it(`on ${release}, the tables-only page: search, the source lines, and a constellation from its link`, async () => {
+    it(`on ${release}, the tables-only page (no WebGL): search, the source lines, and each constellation from its link`, async () => {
       const errors = vi.spyOn(console, 'error');
       const { store, warn } = await olderServer(release);
       screenIs({ narrow: true });
       at('?constellation=solana');
       renderWith(store, <App />);
+      expect(document.querySelector('.sky-strip')).toBeNull();
       expect(screen.getAllByRole('combobox', { name: 'Search' })).toHaveLength(1);
       expect(document.querySelector('.table-source')?.textContent).toMatch(/As of .+ UTC/);
-      expect(within(screen.getByRole('complementary', { name: 'Selection' })).getByRole('heading', { level: 2, name: 'Solana' })).toBeTruthy();
+      expectConstellationPanel('Solana', 'IVV');
+      openLink('?constellation=coingecko');
+      expectConstellationPanel('CoinGecko', 'SOXS');
       expect(await searchFor(store, 'memorable')).toEqual(expect.arrayContaining([expect.stringContaining('Memorable')]));
       // No scrubber on this page, and nothing for replay is asked for.
       expect(document.querySelector('.scrubber')).toBeNull();
+      expect(store.get().replay.status).toBe('idle');
+      expect(warn).not.toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
+      errors.mockRestore();
+      store.stop();
+    });
+
+    it(`on ${release}, under 900 px with WebGL: the strip mounts above the tables, and search, the source lines and each constellation work`, async () => {
+      const errors = vi.spyOn(console, 'error');
+      const { store, warn } = await olderServer(release);
+      screenIs({ narrow: true });
+      const { calls, factory } = fakeRenderer();
+      const loadSky = vi.fn(() => Promise.resolve<SkyComponent>((p) => <SkyView {...p} createRenderer={factory} />));
+      renderWith(store, <App webgl={() => true} loadSky={loadSky} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      // The strip: one sky, drawing, between the masthead and the tables, with no notice, compass or scrubber.
+      const strip = document.querySelector<HTMLElement>('.sky-strip');
+      expect(strip).not.toBeNull();
+      expect(strip!.querySelector('.sky')).toBe(skyHost());
+      expect(document.querySelectorAll('.sky')).toHaveLength(1);
+      expect(loadSky).toHaveBeenCalledTimes(1);
+      expect(calls.made).toBe(1);
+      expect(notice()).toBeNull();
+      expect(screen.getByRole('main', { name: 'Tables' })).toBeTruthy();
+      expect(document.querySelector('.compass')).toBeNull();
+      expect(document.querySelector('.scrubber')).toBeNull();
+      expect(screen.getByText('Data by CoinGecko API')).toBeTruthy();
+
+      // Search and the source lines, as on the tables page.
+      expect(screen.getAllByRole('combobox', { name: 'Search' })).toHaveLength(1);
+      expect(document.querySelector('.table-source')?.textContent).toMatch(/As of .+ UTC/);
+      expect(await searchFor(store, 'memorable')).toEqual(expect.arrayContaining([expect.stringContaining('Memorable')]));
+      fireEvent.change(searchBox(), { target: { value: '' } });
+
+      // Each constellation from its link: its panel opens and the strip is given the selection.
+      for (const [id, name, ticker] of [['solana', 'Solana', 'IVV'], ['coingecko', 'CoinGecko', 'SOXS']] as const) {
+        openLink(`?constellation=${id}`);
+        expectConstellationPanel(name, ticker);
+        expect(calls.selections.at(-1)?.constellation).toBe(id);
+      }
+
+      // Nothing for replay is asked for.
       expect(store.get().replay.status).toBe('idle');
       expect(warn).not.toHaveBeenCalled();
       expect(errors).not.toHaveBeenCalled();

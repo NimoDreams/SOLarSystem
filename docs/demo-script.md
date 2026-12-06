@@ -18,7 +18,7 @@ All times are UTC, as the site shows them.
 
 **Point:** everything in one place.
 
-1. Open the site and touch nothing for a few seconds. On screen: the planets in three loose rows with their belts and moons, the stars, the factories below, the Solana constellation above, the compass strip with the scrubber, "New arrivals", and "Data by CoinGecko API" at the bottom right.
+1. Open the site and touch nothing for a few seconds. On screen: the planets in three loose rows with their belts and moons, the stars, the factories below, the Solana constellation above (the CoinGecko one is out of view to the left), the compass strip with the scrubber, "New arrivals", and "Data by CoinGecko API" at the bottom right.
 2. Press on empty sky and drag sideways a little to show that the sky goes all the way round.
 
 **Data:** the live published files.
@@ -79,10 +79,10 @@ If Poopcoin has since left the data, any recorded promotion will do: "New arriva
 2. Click "Tables" at the top centre. Point at the line above the table: it names the source of each column's figures and the time of the file.
 3. Click the "Moons" tab, then the "24h volume" heading: the moons sort by volume, highest first (the heading shows ▼).
 4. Type `poop` in the filter box above the table: Poopcoin's row remains. Click it. The drawer closes, the sky turns to Nvidia and the coin's card opens. Press Esc twice to step back. The view still faces Nvidia, so the constellation may be out of view.
-5. Trace the constellation: first click the small gold eight-point mark on the compass strip, just right of `HOTTEST NOW`. The sky turns to the constellation and selects it. Press Esc once to let it go while keeping the view, then move the mouse onto one of its faint gold lines: the lines and the name `Solana` light up in gold. Click a line to select it again. The sky turns and zooms to it, each corner is labelled with its stock's ticker, and the panel lists its twelve stocks with issuer and price. Every corner is a real tokenized stock; which one sits where means nothing, and the panel says so. Press Esc.
+5. Trace the Solana constellation: first click the small gold eight-point mark on the compass strip just right of `HOTTEST NOW` (the one further left is CoinGecko's). The sky turns to the constellation and selects it. Press Esc once to let it go while keeping the view, then move the mouse onto one of its faint gold lines: the lines and the name `Solana` light up in gold. Click a line to select it again. The sky turns and zooms to it, each corner is labelled with its stock's ticker, and the panel lists its twelve stocks with issuer and price. Every corner is a real tokenized stock; which one sits where means nothing, and the panel says so. Press Esc.
 6. Press `/` and type `tsla`. Check that the first row ends `TSLA · Planet`, then press Return: the sky turns to Tesla and its panel opens.
 
-**Data:** live. The constellation's stocks are the twelve largest stars by all-chains market cap on 6 Dec 2026.
+**Data:** live. Solana's stocks are the twelve largest stars by all-chains market cap on 6 Dec 2026. The CoinGecko constellation (its gold mark is left of `HOTTEST NOW`, its link `?constellation=coingecko`) takes the next eleven, if there is time to show it.
 
 ### 2:40 to 3:00: architecture and repository
 
@@ -97,4 +97,4 @@ If Poopcoin has since left the data, any recorded promotion will do: "New arriva
 
 - **No launch flies during the take:** the step still works from "New arrivals" (step 0:20).
 - **Replay shows launches only over the whole ruler** (the ruler hatched end to end): the server is not publishing the replay file; the Berkshire step still works, the promotion step does not. See runbook section 18.
-- **On a window under 900 pixels wide** there is no sky, only the tables: widen the window.
+- **On a window under 900 pixels wide** the sky is only a strip above the tables, with no compass strip, no scrubber and no "New arrivals" over it: widen the window to at least 900 pixels (1600 × 900 for the take).

@@ -216,12 +216,37 @@ The name label sits to the right of the shape, vertically level with the centre.
 
 *As built on 6 Dec 2026 (plan 6, `site-v5`):*
 
-- **Solana only.** It is the one approved shape, and the only constellation drawn. Candidates for CoinGecko and Superteam (three each) were shown to the owner on 6 Dec 2026; neither is approved, so neither is shipped in `site-v5` unless approved, and no candidate's coordinates are in the repository.
+- **Solana and CoinGecko.** Solana is the approved shape above. Candidates for CoinGecko and Superteam (three each) were shown to the owner on 6 Dec 2026: the owner approved the CoinGecko candidate with eleven points, whose coordinates follow this list, and rejected the three for Superteam. Two further Superteam sheets (five more candidates) had no approval by the time of writing, so Superteam is not shipped in `site-v5`, and no unapproved candidate's coordinates are in the repository.
 - **The centre is at elevation +23°, not +20°.** The three planet rows sit at +3°, +13° and −7° and reach about +16° before belts and moons, so at +20° the lower bar would sit among the upper row. The offsets in the table above are unchanged; every absolute elevation is 3° higher, so the shape spans 17.7° to 26.6° (azimuth 4° to 16° as before). At 1600 × 900 the top bar is just above the landing view and comes in with a small tilt.
-- **The stocks at the vertices** are chosen by a rule: the twelve largest stars with market data by all-chains market cap on 6 Dec 2026, in order, at vertices 0 to 11, with the next six as reserves. Which stock sits where means nothing. A vertex star is drawn at its vertex, not at its own place in the field, with the white core (1.2 px) and gold glow whether or not it has market data. A vertex whose stock is no longer a star takes the next unused reserve; with none left it has no star, and the lines still meet there.
+- **The stocks at the vertices** are chosen by a rule: the twelve largest stars with market data by all-chains market cap on 6 Dec 2026, in order, at Solana's vertices 0 to 11, with the next six as reserves; the next eleven at CoinGecko's vertices 0 to 10, with the six after them as its reserves. Every constellation's own vertex stocks are seated before any reserve is handed out. Which stock sits where means nothing. A vertex star is drawn at its vertex, not at its own place in the field, with the white core (1.2 px) and gold glow whether or not it has market data. A vertex whose stock is no longer a star takes the next unused reserve; with none left it has no star, and the lines still meet there.
 - **The name** sits to the right of the shape, level with the centre, and past every vertex ticker, so it never runs into one when the constellation is selected.
 - **Motion as specified:** at rest the lines breathe between 16% and 25% over 6 seconds and the name is at 45%; hover lifts the lines to 75% over 0.3 s; selected zooms 1.7×. With reduced motion the lines do not breathe, hover does not ease, and the camera cuts.
-- **On the compass strip** the gold eight-point mark (7.5) is a button: pressing it selects the constellation, so the keyboard reaches it.
+- **On the compass strip** each constellation's gold eight-point mark (7.5) is a button: pressing it selects the constellation, so the keyboard reaches it.
+- **In the strip under 900 px** (section 10) a constellation is drawn when it is in view and can be tapped there; selected, it shows its lines and name without vertex tickers, and the panel lists its stocks.
+
+#### CoinGecko constellation coordinates (approved 6 Dec 2026)
+
+11 stars, 9 lines. The shape is 10° wide and 8° tall: it spans azimuth −76.8° to −66.8° and elevation 18.8° to 26.8°.
+
+Centre: azimuth −72°, elevation +23°. Offsets work as for Solana above.
+
+| Vertex | Offset (az, el) | Absolute (az, el) |
+|---|---|---|
+| 0 | (−4.5, −4.0) | (−76.5°, 19.0°) |
+| 1 | (−4.8, −1.0) | (−76.8°, 22.0°) |
+| 2 | (−3.5, +1.8) | (−75.5°, 24.8°) |
+| 3 | (−1.0, +3.6) | (−73.0°, 26.6°) |
+| 4 | (+2.0, +3.8) | (−70.0°, 26.8°) |
+| 5 | (+5.2, +2.6) | (−66.8°, 25.6°) |
+| 6 | (+3.5, +0.6) | (−68.5°, 23.6°) |
+| 7 | (+0.8, −0.6) | (−71.2°, 22.4°) |
+| 8 | (−0.4, −2.8) | (−72.4°, 20.2°) |
+| 9 | (−1.6, −4.2) | (−73.6°, 18.8°) |
+| 10 | (+0.4, +2.2) | (−71.6°, 25.2°) |
+
+Lines: one open chain, 0–1, 1–2, 2–3, 3–4, 4–5, 5–6, 6–7, 7–8, 8–9. Vertex 10 has no line; it is drawn as a vertex star like the others.
+
+The name label sits to the right of the shape, level with the centre and past every vertex ticker, as for Solana.
 
 ### 5.8 Factories
 
@@ -394,7 +419,8 @@ The whole look was prototyped in plain 2D canvas with about 5,000 belt pieces an
 *Where these stand on 6 Dec 2026, after plan 6 (`site-v5`):*
 
 - **Settled: the Solana constellation.** Its shape and coordinates are in 5.7, with the centre at azimuth +10° and elevation +23° (not +20°); its twelve vertex stocks and six reserves are chosen by a rule (5.7). The placement and the stocks were shown to the owner on 6 Dec 2026; either can be changed by a data edit.
-- **Still open: the CoinGecko and Superteam constellations.** Three candidates each were shown to the owner on 6 Dec 2026. Neither is approved, so neither is shipped in `site-v5` unless approved. An approved one gets its coordinates in 5.7 and its stocks by the same rule.
-- **Still open: narrow and touch screens.** The sky as a strip above the tables is not built; the owner was asked on 6 Dec 2026 whether to build or cut it. Under 900 px wide the page is still the tables only, now with search and a line above each table saying where its figures come from.
+- **Settled: the CoinGecko constellation.** The owner approved its shape on 6 Dec 2026; its coordinates are in 5.7, centred at azimuth −72° and elevation +23°, and its eleven vertex stocks and six reserves follow Solana's eighteen in the same order.
+- **Still open: the Superteam constellation.** The owner rejected the three candidates shown on 6 Dec 2026, and two further sheets (five more candidates) had no approval by the time of writing, so it is not shipped in `site-v5`. An approved one gets its coordinates in 5.7 and its stocks by the same rule.
+- **Settled: narrow and touch screens.** As suggested above: under 900 px wide, with WebGL, the page opens on the tables with the sky as a strip above them, between 200 and 340 px tall, in the atlas double rule. It lands level at a zoom of 2.6 (`SCENE.stripZoom`) and turns by dragging sideways; a tap selects a planet or star and opens its panel. It has no feed over it, no compass and no scrubber, and the visitor cannot tilt it, but a selection (a tap, a table row, search, a link, Page Down) turns it to the selection's azimuth and elevation, and stepping back levels it; a vertical swipe scrolls the page. Text in the strip is never smaller than 10 px; a planet's label is its name alone, a selected planet has no callouts, and a selected constellation shows its lines and name without vertex tickers. Without WebGL the page is the tables, with a notice saying why. Not yet verified: a vertical swipe on a real touch screen.
 - **Settled: the arrivals feed over the sky at 1280 × 720.** It can be folded by a button in its title row, and starts folded when the window is under 800 px tall, so it no longer covers the leftmost planets at landing.
 - **Still open, unchanged:** sizes following the screen size, and the re-rank glide. Also left for the owner's word: at 1280 × 720 the `pump.fun` label is hidden above the compass box, and the line under the ruler is tight.
