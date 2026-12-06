@@ -40,7 +40,7 @@ What it costs, about $21 to $24 a month in `us-east-1`:
 What it deliberately does not include yet (a later plan adds them):
 
 - No custom domain. The site lives on the `cloudfront.net` address the stack prints.
-- No constellations or search yet. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18). Before `site-v1` it showed a one-page placeholder with a live status line.
+- Only one constellation, Solana, and no sky on a phone: under 900 pixels wide the page is the tables. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v5` on, the sky has the Solana constellation, the page has a search box, each table says where its figures come from, and the planets can be stepped through by keyboard (section 19). Before `site-v1` it showed a one-page placeholder with a live status line.
 - Before `recorder-v7` there was no replay file: from `recorder-v7` on the publisher also writes the recorded states for replay, every 30 minutes (section 18).
 
 ## 1. Before you start
@@ -1515,6 +1515,7 @@ The site and the server are released separately, and a site release can be rolle
 | `site-v2` | `recorder-v5`, `recorder-v6` and `recorder-v7` |
 | `site-v3` | `recorder-v5`, `recorder-v6` and `recorder-v7` (on `recorder-v7` it ignores the replay file: 18.5) |
 | `site-v4` | `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so (18.5). |
+| `site-v5` | `recorder-v5`, `recorder-v6` and `recorder-v7`, as `site-v4`: on `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. The constellation, search and the tables' source lines work on all three (19.1). |
 
 So before going back to a site release, check in the table that it reads the server release that is running (`readlink /opt/solarsystem/current` on the server shows it). If it does not, roll the server back first. From `recorder-v6` on, going back to `site-v1` therefore means rolling the server back to `recorder-v5` first (16.6).
 
@@ -2015,3 +2016,76 @@ sudo solarsystem-update --rollback <old-release-name>
 This is the section 8 rollback, to `recorder-v6`, against the same database; nothing recorded is lost, and recording pauses for up to 5 minutes as in any update. The `recorder-v6` publisher stops naming the replay file in `meta.json` (the last file stays in the bucket, unused). `site-v4` then replays **launches only** over the whole ruler: the ruler is hatched end to end, and the line under it, while replaying, ends `Over this ruler only launches were recorded: bodies appear at today's state.` That is the site working as designed on the old server, not a fault; the site does not need to go back for a server rollback.
 
 Tell the agents what went wrong. To go forward again later, run `sudo solarsystem-update recorder-v7` (or the newer tag the agents give you), once; the replay file is named again within a minute.
+
+## 19. Constellations and search (release site-v5)
+
+`site-v5` adds the Solana constellation to the sky, a search box, a line above each table saying where its figures come from and how old they are, and a way to step through the planets by keyboard; the "New arrivals" box over the sky can now be folded away. This release is the page only. 19.1 says what changes, 19.2 builds and uploads it, 19.3 is what to check in the browser, and 19.4 how to go back. About 15 minutes in all.
+
+### 19.1 What changes and what does not
+
+- **The page only.** No server update, no `solarsystem-update` command, no `cdk deploy`, nothing to run on the server. The server stays on the release it runs. `site-v5` reads `recorder-v5`, `recorder-v6` and `recorder-v7` (the table in 15.7): on `recorder-v7` it is `site-v4` plus what follows; on `recorder-v5` or `recorder-v6` its replay shows launches only over the whole ruler, as `site-v4` did there (18.5), and everything below works the same.
+- **A constellation.** Above the planets, a little right of the middle at landing, three slanted bars outlined in faint gold lines, with the name `Solana` to their right. Each corner is a real tokenized stock. A small gold mark on the compass strip, just right of `HOTTEST NOW`, stands for it and can be pressed. A link can open it: it ends `?constellation=solana`.
+- **Search.** A search box at the top right of the sky (on the tables page, under the name). It finds a company by name or ticker at once, and a memecoin by name, symbol or address once the memecoin list has loaded; the first click into the box starts that load. The `/` key jumps to it.
+- **Where each figure comes from.** Above each table, one line names the source of its figures (for example `CoinGecko on-chain pools`, `CoinGecko RWA markets (all chains)` or `Recorded by SOLarSystem`) and the time of the file, with its age. Pointing at a number in a table shows the same sentence. A planet's moon list and "New arrivals" end with such a line too.
+- **The planets by keyboard.** With the sky focused, Page Down and Page Up step through the planets, hottest first.
+- **"New arrivals" folds.** Over the sky its title row has a `Hide` button; folded, it reads `Show`. On a window under 800 pixels tall it starts folded.
+- **Under 900 pixels wide** (a phone, or a narrow window): the tables page, as before, now with the search box and the source lines. There is no sky on this page.
+- **Not in this release:** constellations for CoinGecko and Superteam (no shape is approved), and the sky as a strip on a phone.
+
+### 19.2 Build and upload the site
+
+Do 17.2, and then 17.3 up to but not including its last two steps ("Check the page itself is the new one" and the paragraph after it, which sends you back to the main branch): this section ends with those two, below. Use `site-v5` in place of `site-v3` everywhere (in `git ls-remote` and `git checkout`). Nothing on the server is needed for this step.
+
+What differs from `site-v3`, described there:
+
+- `ls web/dist web/dist/assets`: the same four names under `web/dist`, and again **17** files under `web/dist/assets`, with the same pattern: three `.js` (`index-`, `SkyView-`, `renderer-`), two `.css` (`index-`, `SkyView-`) and the same twelve fonts. About 1.2 MB in all. The `index-` and `SkyView-` names differ from `site-v4`'s.
+- **Upload 1 (the assets):** among the `(dryrun) upload:` lines must be the new `index-` and `SkyView-` `.js` files and the two `.css` files. The `renderer-` file and the fonts may be listed or not. No `delete` line.
+- **Upload 2 (the pages):** usually all three pages (`index.html`, `404.html`, `404.css`) and **no `delete` line**. If `index.html` is not among them, use the check under "If the dry run lists fewer uploads than you expect" in 15.5 before going on. If there is any `delete` line, do not run the upload: stop and ask the agents.
+- **"Check the sky's two script files are served"** is unchanged: expect `HTTP/2 200` for both names.
+
+**Finish with "Check the page itself is the new one" from 17.3.** It is the step that tells you the new page is really being served. Wait a minute after upload 2, then, with `web/dist` still holding the `site-v5` build:
+
+```
+grep -o 'assets/[^"]*\.js' web/dist/index.html
+curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'
+```
+
+Each prints one line like `assets/index-AbC123xY.js`. **The same path twice:** the new page is live; go on. **Two different paths:** CloudFront is still handing out its stored copy of the old page. Do the two commands under "Two different paths" in 17.3 (send `index.html` again by name, then the invalidation), wait a minute and compare again; they must now print the same path. Doing the uploads again does not help.
+
+Then go back to the main branch (`git checkout main`) and run checks 1 to 4 of 15.6, which are unchanged.
+
+### 19.3 Checks in the browser
+
+Wait a minute after 19.2. Use a browser window at least 900 pixels wide and at least 800 pixels tall (a laptop screen with the browser filling it is usually fine):
+
+```
+open "$SITE"
+```
+
+The address is in the address bar; keep it out of screenshots you share. Expect the sky as in 17.4 and the scrubber as in 18.4, and in addition:
+
+1. **The constellation at rest.** Above the planets, a little right of the middle, three slanted bars outlined in faint gold lines, the middle bar slanting the other way, with `Solana` in italics to their right. The lines slowly brighten and dim. A gold point of light sits at each corner (twelve in all). The top bar may sit just above the window's top edge: press on empty sky and drag downward a little to tilt it into view. On the compass strip at the bottom, a small gold eight-point mark sits just right of `HOTTEST NOW`. If your Mac has "Reduce motion" turned on, the lines stay still; that is intended.
+2. **Hovered.** Move the mouse onto one of the gold lines: within about a third of a second the lines turn bright gold with a soft glow, and the name turns full gold. Move away and they fade back.
+3. **Selected.** Click a gold line (or the gold mark on the compass strip). The sky turns to the constellation and zooms in, the lines stay lit, each corner is labelled with its stock's ticker, and a panel opens on the right: the title `Solana`, the line `Constellation · a tribute to Solana`, a note that its stars are real tokenized stocks and which one sits where means nothing, and a table of twelve stocks with ticker, issuer and price. The address bar now ends `?constellation=solana`. Click a row of that table: that stock's card opens and the shape stays lit (the address ends `&constellation=solana`). Press Esc once: the card closes. Press Esc again: the constellation is let go and the view steps back.
+4. **From its link.** Add `?constellation=solana` to the end of the address in the address bar (so it ends `.cloudfront.net/?constellation=solana`) and press Return. The page opens with the constellation selected, as in check 3. Then change the end to `?company=nvidia&constellation=solana` and press Return: Nvidia opens alone, its panel showing, and the address changes to end `?company=nvidia`. That is intended: a company that is not one of the constellation's stocks wins.
+5. **Search by ticker.** Click the search box at the top right (or press `/` with nothing else typed into). Type `tsla`. A list opens under the box with Tesla first. Press the Down arrow, then Return: the sky turns to Tesla, its panel opens, and the box empties. The first time you click into the box, memecoins may take a few seconds to load: the box says `Memecoins are loading.` meanwhile.
+6. **Search by name.** Click the box again and type `nvidia`: Nvidia is offered first. Type a memecoin's name instead, such as `poopcoin`: memecoins are listed, at most eight, with their planet. Choose one: the sky turns to its planet and the memecoin's card opens. Type `zzzzqq`: the box says `Nothing matches.` Press Esc to empty the box.
+7. **Search by pasted address.** On an open memecoin card, click `Copy address`. Click the search box, paste (Command and V) and wait a moment: exactly that memecoin is offered. Choose it.
+8. **A table's source line and a cell's title.** Click "Tables". Between the filter box and the table of each tab there is now one line naming where the figures come from and ending like `As of 6 Dec 04:05 UTC, 15 h ago.` (the date and age are the file's). Rest the mouse on a number in the table, such as a price: a small tooltip shows the same kind of sentence, starting `Source:`. Look at all four tabs. On the Asteroids tab the line may add one more sentence saying which figures are newer and when. Click "Sky" to lower the drawer.
+9. **The Page keys.** Click on empty sky once, so the sky has the keyboard. Press Page Down (on a Mac laptop keyboard: Fn and the Down arrow): the hottest planet is selected, its panel opens and the sky turns to it. Press it again: the next hottest. Page Up goes back. After the last planet it starts again from the hottest. The address follows each step. Press Esc to step back out.
+10. **The feed's fold.** At the top left, "New arrivals" has a `Hide` button in its title row. Click it: the list folds away and the button reads `Show`; click again to open it. When open, the list ends with a line starting `Source: Recorded by SOLarSystem.` Now make the window shorter than 800 pixels (drag its bottom edge up) and reload: "New arrivals" starts folded, with `Show`.
+11. **On a phone, the tables.** Open the address on a phone, or make the browser window narrower than 900 pixels. The page is the tables page of 17.4, check 7, with no sky, now with the search box under the name, filling the width, and the source line above each table. Search works as in checks 5 to 7. "Data by CoinGecko API" is visible. Widen the window again and the sky comes back.
+12. **"How it works".** "Reading the sky" now has an entry "Constellations" and an entry "The sky by keyboard". "Known limits" says memecoins are searchable once their list has loaded.
+
+If not:
+
+- **No constellation, and no search box on a wide window:** the old page is still being served. Compare script names as at the end of 19.2; if they differ, do the two commands under "Two different paths" in 17.3.
+- **The search box says `Memecoins could not be loaded; showing companies only.`:** companies can still be found. Reload the page. If it stays, open the browser's console as in 15.6 ("If not") and tell the agents the first red line, with the site address replaced by `<site>`.
+- **The Page keys do nothing:** click on empty sky first, so the sky has the keyboard (not the search box or a panel), then try again.
+- Anything else that is wrong: as under "If not" in 17.4.
+
+### 19.4 Going back
+
+If `site-v5` misbehaves, upload `site-v4` again: check out `site-v4`, build as in 17.2 and upload as in 17.3, with `site-v4` in place of `site-v3` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then `git checkout main`.
+
+The server needs nothing: no server step came with `site-v5`, and any server release in the table in 15.7 serves both `site-v4` and `site-v5` alike. A link shared in the meantime that ends `?constellation=solana` simply opens the sky of `site-v4` without a constellation. To go forward again later, do 19.2 once more.

@@ -1,6 +1,6 @@
 # SOLarSystem: design
 
-Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Plan 1 (the recorder and its AWS home), plan 2 (the publisher and the public address), plan 3 (stock tokens, token details, and the web app's tables, panels, cards and "How it works" page), plan 3b (the moon rule with a volume bar, what cannot be a memecoin, and the wider collection), plan 4 (the sky scene) and plan 5 (replay) are built; the rest, starting with constellations, is not. Where they differ from the approved text, the text below describes what was built, and the six lists that follow say what changed and why.
+Status: approved by the owner on 3 Dec 2026, reconciled with the visual direction. Plan 1 (the recorder and its AWS home), plan 2 (the publisher and the public address), plan 3 (stock tokens, token details, and the web app's tables, panels, cards and "How it works" page), plan 3b (the moon rule with a volume bar, what cannot be a memecoin, and the wider collection), plan 4 (the sky scene), plan 5 (replay) and plan 6 (the Solana constellation, search, source and age on the tables, and the planets by keyboard) are built. Not built: the CoinGecko and Superteam constellations (no shape approved) and the sky as a strip on small screens. Where they differ from the approved text, the text below describes what was built, and the seven lists that follow say what changed and why.
 Repository: NimoDreams/SOLarSystem (public). Entry for the CoinGecko "Long Tail" hackathon, deadline 15 Dec 2026 23:59 UTC.
 
 Items marked **(call)** were decided by the design author, not by the owner. They can be changed without reopening the rest.
@@ -256,6 +256,57 @@ Minor points found in review and left as they are: a promotion or demotion whose
 
 Merged without an independent line-by-line review: only the regenerated sample data under `web/sample/` (commit f8c5f6d). It is a machine capture of the publisher's output; it passed the sensitive-data check, the content-hash checks and the validators' test over the whole sample, and the test repairs that went with it were reviewed. Every other change of the plan had an independent review before it merged.
 
+## Changes since approval (plan 6, 6 Dec 2026)
+
+These record how plan 6 built the Solana constellation, search, source and age on the tables, lists and feed, the planets by keyboard and a feed that folds, released as `site-v5`: the web app only, with no recorder release, no publisher change and no stack change. The owner approved the plan on 6 Dec 2026 with twelve calls; the first list says what became of each. Then come the owner's part during the build, the rulings made while building, what building taught, what was left out, and what was merged without an independent review. The plan made no CoinGecko API call. The numbers the new parts work by are in `SCENE` in `web/src/scene/legend.ts` (`constellationZoom`, the line and vertex values, `feedFoldBelowPx`) and `SEARCH` in `web/src/search/search.ts`; the constellation itself is `web/src/content/constellations.json`.
+
+The plan's calls, as built:
+
+- **1. One release, `site-v5`, site only: stands.** Nothing new is published. `site-v5` reads `recorder-v5`, `recorder-v6` and `recorder-v7` as `site-v4` does: on the two older servers its replay shows launches only over the whole ruler and says so, and the constellation, search and source lines work on all three. A test mounts the whole page on the `recorder-v5` and `recorder-v6` meta files, read by the real data layer.
+- **2. Constellations sit centred at elevation +23°, not the visual direction's +20°: stands.** The three planet rows reach about +16° before belts and moons, so at +20° the Solana shape's lower bar would sit among the upper row. At +23° the shape spans 17.7° to 26.6°; at 1600 × 900 its top bar is just above the landing view and comes in with a small tilt. The owner was shown the placement on 6 Dec 2026; another elevation is one field (`centre.el`) of the data file.
+- **3. Which stock sits at which vertex means nothing, and a rule picks them: stands.** The twelve largest lit stars by all-chains market cap on 6 Dec 2026 (ties by id) sit at Solana's twelve vertices in that order, and the next six are its reserves; most are ETFs. "How it works" says the choice is arbitrary and is not a ranking or a recommendation. Swapping a stock is a data edit.
+- **4. A vertex star is drawn at its vertex, not at its own place in the field: stands.** If a vertex's stock becomes a planet or leaves the data, the next unused reserve takes that vertex; with no reserve left the vertex has no star and the lines still meet there. A stock is never at two vertices, and no decorative star is ever drawn. This replaces the approved text's "keeps the point and draws it as a marker" (section 5, and a ruling below).
+- **5. Solana ships as approved; CoinGecko and Superteam ship only if the owner approves a shape for each: Solana shipped; the other two are not approved.** A script, `web/scripts/constellation-sheet.mjs`, draws candidate shapes as one image sheet; three candidates each for CoinGecko and Superteam were drawn from plain descriptions of the public marks (no artwork, path data or tracing) and shown to the owner on 6 Dec 2026. Neither is approved, so neither is in `constellations.json`, and neither is shipped in `site-v5` unless approved. No candidate's coordinates are in the repository. The data file marks each shape `approved`; an unapproved one is never drawn, listed or linked.
+- **6. A selected constellation is in the URL as `constellation=<id>`: stands.** It stays while no company is selected or the selected company is one of its stars; any other selection clears it, and Esc steps back coin, then company, then constellation. An unknown or unapproved id is dropped on read, and a link from before this release opens as before. As built, "a company that is not one of its stars wins" is settled by the sky on the sky page and by the side panel on the tables-only page, each replacing the history entry rather than adding one (found in review).
+- **7. Search covers companies at once and memecoins once the tables are in: stands.** The tables are fetched when the search box is first focused. A company is found by name or ticker, a memecoin by name, symbol or address; at most `SEARCH.maxResults` (8) results; the query is cleaned and cut to `SEARCH.maxQuery` (64) characters, and searching starts at `SEARCH.minChars` (2). The query is not in the URL, and the text filter above each table stays. The `/` key, typed anywhere outside a text field and not behind "How it works", moves to the box. If the tables cannot be loaded, companies stay searchable and the box says memecoins could not be loaded.
+- **8. In the tables, source and age are stated per column, not per cell: stands, amended by a ruling.** One line above each table names each figure's source and the time of the file, and every numeric cell carries the same sentence as its hover title; the panel's moon list and the feed each end with one such line. The ruling (below): a figure taken from this minute's `system.json` carries that file's time, and the line says so.
+- **9. The sky is reached by keyboard planet by planet, not object by object: stands.** With the sky focused, Page Down and Page Up select the next and previous planet, hottest first, and wrap; each step is announced ("<name>, heat rank 2 of 106"). Constellations are buttons on the compass strip, moons are buttons in the planet's panel, and stars and every memecoin are reached through search and the tables. The sky's role is `application`, described as a sky map, and its label says how many planets and stars it shows and how the keys work.
+- **10. Under 900 px the page is the tables with the sky as a strip above (Task 7): not built.** The owner was asked on 6 Dec 2026 whether to build or cut it. As built, under 900 px wide the page is the tables only, now with search and source lines, and fetches no scene code.
+- **11. Over the sky the arrivals feed can be folded away: stands.** A button in its title row folds and opens it; it starts folded when the window is under `SCENE.feedFoldBelowPx` (800) px tall, so at 1280 × 720 it no longer covers the leftmost planets at landing.
+- **12. Not in this plan: stands.** The reconstruction job (the owner's 9 Dec decision), dust fading and a smaller per-minute file (both need a recorder release), planet sizes following the screen, the re-rank glide, a star becoming a planet as an animation, the replay time in the URL, and the `pump.fun` label hidden above the compass box and the tight line under the ruler at 1280 × 720 (left for the owner's word).
+
+The owner's part during the build (6 Dec 2026): after Task 2, two screenshots of the Solana constellation (at landing and selected) were sent for the placement and the vertex stocks; after Task 3, the sheet of six candidate shapes, with a yes or no asked for each organisation; before Task 7, whether to build or cut the strip. The plan went on without waiting for any of the three.
+
+Rulings made while building that changed or completed the plan, each with its reason:
+
+- **Tests live in `web/test/`, not beside the source** as the plan's file lists said: the repository keeps every web test there. Cost: none.
+- **Plan call 4 governs over the design's "keeps the point and draws it as a marker"**: the owner approved the plan after the design. Section 5 now says what is built. Cost: none.
+- **The sheet script's test is `web/test/constellation-sheet.test.ts`**, run by the web project's test files, not a `.test.mjs` beside the script, which no test run would ever pick up. Cost: none.
+- **The glossary's constellation sentence says what is built**: a name, a tribute line and its member stocks, with no "short story", which the data file does not have. An untrue sentence on "How it works" would break section 6a. Cost: one sentence of site text.
+- **A figure taken from `system.json` carries that file's time** (amends call 8). Call 8 assumed every cell of a column has the same file time; for memecoins in the sky now, the Asteroids tab (and the Moons tab without `moons.json`) overwrite liquidity, 24h volume and tier with this minute's `system.json` figures. Those cells' titles carry that file's time, and the line above such a table adds one sentence naming it. Design 6a's "every number shows its source and its age" binds, and an age hours older than the figure would be untrue. Cost: the time is per row for those three columns, and the line is one sentence longer.
+- **A planet with no heat rank is announced "<name>, no heat rank"** when a Page key reaches it (the stand-in for an unlisted quote token is last in the order). The brief gave no wording; this is true and plain. Cost: none.
+
+What building taught:
+
+- **A constellation's name must clear its tickers.** At the first browser look the name "Solana" ran into the ticker of the vertex level with it; the name is now placed to the right of every ticker. The panel's issuer and price cells were cut short at first; they now wrap.
+- **An unlit vertex star shines.** A star without market data is a grey point in the field, but at a vertex it is drawn with the white core and gold glow of the visual direction, with or without market data, so the shape never has a dark point where a stock is.
+- **The constellation marks on the compass strip are buttons**, so the keyboard reaches them as call 9 needs.
+- **The candidate sheet.** Six candidates, 10 to 12 vertices each, at least 1.41° between any two vertices, every one accepted by the same reader as the shipped file.
+- **Search is quick.** On the sample, building the index took 5 to 8 ms and a search 0.3 to 3 ms.
+- **Frame rate.** The built site under `vite preview` with the sample, headless, with the Solana constellation drawn: 60 frames a second at landing and 58.7 with it selected (worst frame 83 ms, during the camera move) at 1600 × 900; 60 at landing and selected at 1280 × 720; 60 with reduced motion.
+- **The scripts.** Still three: the entry about 359 kB (114 kB gzipped), with search, the constellation data and its panel in it; the sky's chunk about 52 kB (20 kB gzipped); the renderer about 564 kB (143 kB gzipped).
+- **Load time over the public address.** To be measured on the live site before the tag: three runs, cold cache, headless at 1600 × 900, from navigation to the first sky frame.
+
+What was left out, and why:
+
+- **The CoinGecko and Superteam constellations**: neither shape is approved (call 5). Adding one after a yes is an entry in `constellations.json` with `approved` set, and no other change.
+- **The sky as a strip under 900 px** (Task 7, call 10): not built; the owner was asked whether to build or cut it.
+- Everything call 12 names.
+
+Minor points found in review and left as they are: a coin whose company is missing from the data shows that company's id in its search result's second line; the empty search status line is hidden from the page, which some screen readers miss; choosing a search result writes the sky view even on the tables page, and Enter with nothing highlighted chooses the first result; the Tier cell's hover title sits under the badge's own popover; a Page key that lands on the planet already selected is not announced again; the keys entry of "How it works" mentions constellations whatever the build's switch says; on the Moons tab, a moon in this minute's `system.json` that the `moons.json` of the same minute does not list yet is called "not yet in the full list"; a vertex with no line, and repeated or reversed lines, are accepted by the data file's reader.
+
+Merged without an independent line-by-line review: nothing. Every change of the plan had an independent review before it merged.
+
 ## 1. Intent
 
 On Solana, people launch memecoins quoted in tokenized stocks (a coin called WARREN paired against BRK.Bx, for example). SOLarSystem shows that whole corner in one place, as a space scene backed by sortable tables.
@@ -383,6 +434,10 @@ These definitions are the product. Thresholds live in one config file.
 - Hovering or selecting a constellation traces its lines through the stars with a brief glow and shows its name and story.
 - Adding a constellation is an edit to that file only.
 - As built (plan 4): not built. Constellations come in a later plan; their "How it works" entries are hidden until then.
+- As built (plan 6, `site-v5`): one constellation, Solana, the approved shape of the visual direction (5.7), centred at azimuth +10° and elevation +23° (not +20°: the planet rows reach about +16°). Each entry of `constellations.json` has an id, a name, a tribute line, an `approved` mark, a centre, vertex offsets, lines, the stocks at its vertices and its reserves. There is no story: a constellation has a name and a tribute line, which the panel shows with its member stocks.
+- As built (plan 6): the stocks at the vertices are chosen by a rule, not by hand: the twelve largest stars with market data by all-chains market cap on 6 Dec 2026 sit at Solana's twelve vertices, and the next six are its reserves. Which stock sits at which vertex means nothing, and "How it works" says so. A vertex star is drawn at its vertex, not at its own place in the field. If a member becomes a planet or leaves the data, the next unused reserve takes that vertex; with no reserve left the vertex has no star and the lines still meet there. No marker and no decorative star is ever drawn. This replaces "keeps the point and draws it as a marker" above.
+- As built (plan 6): hovering a constellation brightens its lines and name; selecting one (click, or its button on the compass strip) turns the camera to it and zooms `SCENE.constellationZoom` (1.7) times, keeps the lines lit, names the stock at each vertex, and opens a panel with its name, tribute line and member stars. It is in the URL as `constellation=<id>` (section 6, "Links").
+- As built (plan 6): the CoinGecko and Superteam shapes are not shipped in `site-v5` unless approved. Candidates for both were shown to the owner on 6 Dec 2026 and neither is approved; no candidate's coordinates are in the repository. An unapproved constellation is never drawn, listed or linked.
 
 ## 6. What is on screen
 
@@ -390,6 +445,7 @@ Layout and styling come from `docs/visual-direction.md`. Behaviour:
 
 **System view (landing).** The sky facing the hottest planet: planets with their moons and belts in a band the user can turn through, stars and constellations above and around, factories below, the arrivals feed, the compass strip, the replay scrubber, search, a Sky/Tables switch, a freshness indicator and the CoinGecko attribution. Nothing has to be clicked to understand it.
 - As built (plan 4): on a window at least 900 px wide with WebGL, the sky is the page: planets in three loose rows with their belts and moons, stars, the factories below, and over the sky the wordmark and freshness label, the arrivals feed, the Sky/Tables switch, the compass strip, "How it works" and the attribution. No constellations, replay scrubber or search yet (plan 5 added the replay scrubber, in the compass strip's box: below, under "Replay"). Drag turns the sky (sideways) and tilts it (vertically, within ±30°); the arrow keys do the same; clicking the compass strip turns the sky to that direction. The page around the sky is drawn first; the sky joins it when its script has arrived.
+- As built (plan 6, `site-v5`): the Solana constellation sits above the planet rows, a little right of the hottest planet, and its gold mark on the compass strip is a button; search sits top right. With the sky focused, Page Down and Page Up select the next and previous planet, hottest first, and each step is announced; the sky's role is `application`. The arrivals feed over the sky can be folded by a button in its title row and starts folded in a window under `SCENE.feedFoldBelowPx` (800) px tall.
 
 **Planet view.** Selecting a planet moves the camera to it and opens a panel: the stock's Solana price, liquidity and 24h volume; cross-chain market cap labelled as such; issuers and Solana tokens with mints; count of paired memecoins by tier; their combined 24h volume; launches in the last 24 hours; its moons by name; a "see all in table" link. More detail appears as the user zooms in. There is no free flight.
 - As built (plan 4): the camera turns so the planet sits 13% of the screen width left of centre and zooms 3.4 times; every other planet lies under a paper-coloured veil at 72%; moons are named and the belt's pieces can be hovered and clicked, opening the token card. Esc steps back one level (an open card first, then the planet); clicking empty sky steps back to the landing zoom, keeping the direction.
@@ -400,6 +456,7 @@ Layout and styling come from `docs/visual-direction.md`. Behaviour:
 
 **New arrivals feed.** The latest launches across all planets, newest first, with time, name, planet and factory. Clicking one moves the camera to its planet and opens the token card. Also lists "star became a planet" and "became a moon" events.
 - As built (plan 4): choosing a row while the tables' drawer is open also closes the drawer, as a table row does.
+- As built (plan 6): the feed ends with a line naming its source and the time of its file, each row's time carries the full UTC time as its title, and a launch's or a new planet's reason links to its "How it works" section.
 
 **Tables.** A drawer with four tabs, as in the visual direction (section 7.7). Every column sorts.
 - Planets: name, ticker, type, issuers, heat rank, Solana price, Solana 24h volume, market cap (all chains), paired memecoins, moons, launches in 24h.
@@ -408,10 +465,13 @@ Layout and styling come from `docs/visual-direction.md`. Behaviour:
 - Stars: name, ticker, type, issuers, Solana price, market cap (all chains).
 - Clicking a row goes to that body in the sky. Tab, sort and filters are part of the URL.
 - As built (plan 4): "Tables" raises the drawer over the lower two-thirds of the sky; a row closes it, turns the sky to that body and selects it. The drawer is in the URL as `view=tables` (the sky is the default and is not written); a link from before the sky opens the sky with its tab remembered.
+- As built (plan 6): one line above each table names the source of each column's figures and the time of the file, and each numeric cell carries the same sentence as its hover title (6a).
 
 **Search.** Company name, ticker, memecoin name or mint. Selecting a result goes to the body.
+- As built (plan 6, `site-v5`): one search box, top right over the sky and under the name on the tables page. Companies are searchable at once, by name or ticker; memecoins by name, symbol or address once the table chunks have loaded, which the first focus of the box starts. At most `SEARCH.maxResults` (8) results, best first; the query is text only, cleaned and cut to `SEARCH.maxQuery` (64) characters, and is not in the URL. The `/` key moves to the box from anywhere outside a text field. Choosing a result closes the drawer, selects the body and turns the sky to it, and leaves a running replay running. A memecoin pooled against two companies is offered once for each. If the tables cannot be loaded, companies stay searchable and the box says memecoins could not be loaded. The text filter above each table stays.
 
 **Links.** Each company and memecoin has its own URL **(call)**.
+- As built (plan 6): companies and memecoins already had theirs (`company`, `coin`); a selected constellation adds `constellation=<id>`. It stays while no company is selected or the selected company is one of its stars; another company wins and clears it. An unknown or unapproved id is dropped on read.
 
 **Freshness.** Shows the age of the data. If the newest data file is more than five minutes old, say so plainly **(call)**.
 
@@ -426,6 +486,7 @@ Layout and styling come from `docs/visual-direction.md`. Behaviour:
 
 **Small screens.** Below about 900 px wide the app opens on the tables, with the sky as a draggable strip above, as the visual direction suggests **(call)**.
 - As built (plan 4): under 900 px wide the page is the tables page of plan 3, unchanged, with no sky and no strip; the sky's scripts are not fetched. The same page, with a notice saying why, is shown when the browser has no WebGL, and after the sky failed (its script did not load, or the browser took its WebGL context away) until a reload. Small-screen mode is left for plan 6.
+- As built (plan 6, `site-v5`): the sky as a strip is not built. Under 900 px wide the page is still the tables only, now with search and the source lines, and it fetches no scene code. The owner was asked on 6 Dec 2026 whether to build or cut the strip (plan 6, call 10).
 
 **Where the visual direction is silent (calls).** It was written before some of this document, so these are placed in its style:
 - Search sits top right.
@@ -435,6 +496,7 @@ Layout and styling come from `docs/visual-direction.md`. Behaviour:
 - Tier badges and event rows open their reason in place (6a).
 - Planet body colours are authored by the builder as a data file and reviewed by the owner.
 - **Constellation shapes need the owner's explicit approval, one by one.** The Solana shape from the visual session's mockup is approved and is to be reused as it was. The CoinGecko and Superteam mockup shapes were rejected as placeholders. The builder proposes new shapes for those two (several candidates each, shown as images) and ships none without the owner's yes. An unapproved constellation is not shown on the public site.
+  As built (plan 6): Solana ships as approved. Three candidates each for CoinGecko and Superteam were shown to the owner on 6 Dec 2026; neither is approved, so neither is shipped in `site-v5` unless approved.
 - Factory coverage is deliberately the popular launchpads only; gaps are accepted. Adding a factory is a config entry.
 
 ## 6a. Transparency
@@ -453,7 +515,7 @@ Owner requirement: the decisions and constraints behind the app are shown to use
 - What the app does not do: no trading, no wallet, no advice, no affiliation.
 - Live figures that affect what the user sees: recorder start date, time of the last update, and counts by tier.
 - As built (plan 3): the page opens over the app from "How it works" on every view, and at a section from any explanation (`/?how=rule-<id>`). It has a section per rule (statement, reason and the value the recorder runs with, from `meta.json`), what each body is, how heat is worked out, the sources with their endpoints and how often each is read (from `SCHEDULE` in `shared`), token details, known limits, what the app does not do, and the live figures. Only what plan 3 shows is described: belts, factories, constellations and what sizes, positions and colours mean come with the scene in plan 4.
-- As built (plan 4): the page gains "Reading the sky", twelve entries printed from `LEGEND` in `web/src/scene/legend.ts`: planet size, where a planet sits, the gold halo, rings, body colour, where a memecoin sits in the belt, brightness and size in the belt, gold points, moons, stars, factories and launches, and what is not drawn. Every number in them comes from `SCENE` or from the rules, never typed into the text; the body-colour entry says the colour is chosen by hand and means nothing about the data. Entries for constellations and replay stay hidden until those are built. As built (plan 5): "Reading the sky" gains a "Replay" entry (the ruler, the two speeds and the keys, what is today's while replaying, the hour step and the money levels, how often the replay data is rebuilt, the launches-only stretch, UTC dates, and that a link opens the live sky), with every number from `REPLAY`, `REPLAY_STEP_SEC` and `SCHEDULE`; "Known limits" shows its two replay entries (replay before the recorder's start shows launches only; rebuilt history is labelled reconstructed).
+- As built (plan 4): the page gains "Reading the sky", twelve entries printed from `LEGEND` in `web/src/scene/legend.ts`: planet size, where a planet sits, the gold halo, rings, body colour, where a memecoin sits in the belt, brightness and size in the belt, gold points, moons, stars, factories and launches, and what is not drawn. Every number in them comes from `SCENE` or from the rules, never typed into the text; the body-colour entry says the colour is chosen by hand and means nothing about the data. Entries for constellations and replay stay hidden until those are built. As built (plan 5): "Reading the sky" gains a "Replay" entry (the ruler, the two speeds and the keys, what is today's while replaying, the hour step and the money levels, how often the replay data is rebuilt, the launches-only stretch, UTC dates, and that a link opens the live sky), with every number from `REPLAY`, `REPLAY_STEP_SEC` and `SCHEDULE`; "Known limits" shows its two replay entries (replay before the recorder's start shows launches only; rebuilt history is labelled reconstructed). As built (plan 6): "Reading the sky" gains "Constellations" (what one is, that each point is a real stock and which stock sits where means nothing, what happens when a stock stops being a star, and that they are hand-made tributes, not data) and "The sky by keyboard" (the arrow keys, the Page keys, Esc's order, the `/` key, and how constellations, moons, stars and memecoins are reached), the constellation entry of "What each body is" says what is built, and "Known limits" says memecoins are searchable once their list has loaded.
 
 Scope of transparency: anything that shapes what a user sees or how they should read it. Internal operating metrics (API call counts, quota, the budget cap, infrastructure details) are not shown in the app. CoinGecko is credited as the data source.
 
@@ -463,6 +525,7 @@ Scope of transparency: anything that shapes what a user sees or how they should 
 - A demotion that is pending says so: "Liquidity has been under $25,000 since 3 Dec 09:00 UTC; will be demoted if a fresh reading at least 24 hours after that is still under." As built (plan 3b) the bar is $15,000, and a moon that has not traded for a day says "No trading since <date>; it loses the title after 7 days without trading."
 - Every number shows its source and its age on hover or tap.
 - As built (plan 4): still not on table cells, on the panel's moon list or on feed rows; left for plan 6. The scene's own marks explain themselves on "How it works" (above).
+- As built (plan 6): on every table, one line above it names each column's source and the time of its file with its age ("As of 6 Dec 04:05 UTC, 15 h ago."), and every numeric cell carries the same sentence as its hover title. A figure taken from this minute's `system.json` (a memecoin in the sky now, on the Asteroids tab, and on the Moons tab when `moons.json` is absent) carries that file's time instead, and the line above the table adds a sentence naming that newer time. The panel's moon list and the arrivals feed each end with one such line. Figures on panels and cards already opened their source and time (plan 3).
 - A value CoinGecko did not supply is shown as "not available", never as zero or a guess.
 - Reconstructed history, the sample snapshot, "launches only" replay periods and all-chains figures are each labelled where they appear.
 - Each explanation links to its section of the "How it works" page.
@@ -593,6 +656,8 @@ As built (plan 4, release `site-v3`; `web/src/scene/`, `web/src/shell/`): the sk
 - **Reduced motion:** camera moves and panels cut, belt drift, twinkle and pulses stop, planets move to new ranks at once, and a launch shows its ring without the flight.
 - **Measured:** 60 frames a second at 1600 × 900 with 20,000 belt pieces (a stress switch of the development build, absent from the release), on a development laptop, in a desktop browser window and in headless Chrome. The first frame came about 2 seconds after loading under `vite preview` with the sample (2.3 seconds with 20,000 pieces). The frame rate meets the target above. The first-frame time is of the built site served on the same machine, with no transfer over the internet; the time over the public address is still to be measured.
 
+As built (plan 6, release `site-v5`): the constellation data is read and checked by `web/src/constellations/defs.ts` and seated by `web/src/scene/sky/constellations.ts`; its lines and names are drawn in the 2D overlay. Search is `web/src/search/`, a pure index over the loaded companies and table chunks with a combobox. The build still has exactly three scripts: search, the constellation data and the constellation panel are in the entry, so the tables-only page has them and fetches no scene code. No dependency was added.
+
 ### 8.4 Infrastructure
 
 AWS CDK, one stack, parameterised by region and an optional domain.
@@ -700,6 +765,8 @@ Done means all of these are true:
 - "Data by CoinGecko API" is visible on every view.
 - The "How it works" page exists, is generated from the same rule data the recorder runs on, and every tier badge and event on screen can be opened to show its reason.
 
+As built (plan 6): the storyboard is written as steps to perform, each with its exact control and the recorded data it uses, in `docs/demo-script.md`. One step has no recorded data yet: as of 6 Dec 2026 no memecoin launched since recording began has become a moon, so "one memecoin from launch to asteroid to moon" can be shown only as a recorded promotion of an older coin (asteroid to moon) until the owner's 9 Dec decision on reconstructed history settles it. The README covers setup, the architecture, every endpoint, the two Builder Kit recipes and the runbook. The load time over the public address is recorded under "Changes since approval (plan 6)".
+
 ## 13. Left to the builder
 
 File and field names, the SQLite schema beyond the minimum, component structure, the exact position maths (within the rules of section 5), state management, test tooling, and the CDK construct layout.
@@ -710,6 +777,9 @@ File and field names, the SQLite schema beyond the minimum, component structure,
 
 - Review the builder's planet body colours and constellation shapes when they exist.
   As built (plan 4): the planet body colours were approved by the owner on 5 Dec 2026, with more corrections possible later. Constellation shapes do not exist yet.
-- The historical memecoins to reconstruct, only if the 9 Dec fallback triggers.
+  As built (plan 6): the Solana constellation is built from its approved shape; its placement (elevation +23°) and its vertex stocks (chosen by a rule) were shown to the owner on 6 Dec 2026 and can be changed by a data edit.
+- The historical memecoins to reconstruct, only if the 9 Dec fallback triggers. As of 6 Dec 2026 no memecoin launched since recording began has become a moon (plan 5, "What building taught").
 - A domain, whenever convenient.
 - Approve the CoinGecko and Superteam constellation shapes when candidates are shown. The approved Solana shape's coordinates are in `docs/visual-direction.md`, section 5.7.
+  As built (plan 6): three candidates each were shown to the owner on 6 Dec 2026; neither is approved, so neither is shipped in `site-v5` unless approved.
+- Build or cut the sky as a strip on small screens (plan 6, Task 7): asked on 6 Dec 2026; not built.

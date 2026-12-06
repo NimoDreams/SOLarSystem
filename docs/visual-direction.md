@@ -214,6 +214,15 @@ Lines: each bar is a closed four-sided outline. Top: 0–1, 1–2, 2–3, 3–0.
 
 The name label sits to the right of the shape, vertically level with the centre.
 
+*As built on 6 Dec 2026 (plan 6, `site-v5`):*
+
+- **Solana only.** It is the one approved shape, and the only constellation drawn. Candidates for CoinGecko and Superteam (three each) were shown to the owner on 6 Dec 2026; neither is approved, so neither is shipped in `site-v5` unless approved, and no candidate's coordinates are in the repository.
+- **The centre is at elevation +23°, not +20°.** The three planet rows sit at +3°, +13° and −7° and reach about +16° before belts and moons, so at +20° the lower bar would sit among the upper row. The offsets in the table above are unchanged; every absolute elevation is 3° higher, so the shape spans 17.7° to 26.6° (azimuth 4° to 16° as before). At 1600 × 900 the top bar is just above the landing view and comes in with a small tilt.
+- **The stocks at the vertices** are chosen by a rule: the twelve largest stars with market data by all-chains market cap on 6 Dec 2026, in order, at vertices 0 to 11, with the next six as reserves. Which stock sits where means nothing. A vertex star is drawn at its vertex, not at its own place in the field, with the white core (1.2 px) and gold glow whether or not it has market data. A vertex whose stock is no longer a star takes the next unused reserve; with none left it has no star, and the lines still meet there.
+- **The name** sits to the right of the shape, level with the centre, and past every vertex ticker, so it never runs into one when the constellation is selected.
+- **Motion as specified:** at rest the lines breathe between 16% and 25% over 6 seconds and the name is at 45%; hover lifts the lines to 75% over 0.3 s; selected zooms 1.7×. With reduced motion the lines do not breathe, hover does not ease, and the camera cuts.
+- **On the compass strip** the gold eight-point mark (7.5) is a button: pressing it selects the constellation, so the keyboard reaches it.
+
 ### 5.8 Factories
 
 One per launchpad: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora.
@@ -381,3 +390,11 @@ The whole look was prototyped in plain 2D canvas with about 5,000 belt pieces an
 - **Still open: narrow and touch screens.** As built, under 900 px wide the page shows only the tables, with no sky strip.
 - **Still open: sizes following the screen size.** Everything scales with `min(width / 1600, height / 900)`; the owner noted on 5 Dec that planet sizes may need to follow the size of the screen in the long term.
 - **Still open: the re-rank glide when many ranks move at once.** Under three rows, one planet moving up a rank moves every planet after it to another slot, row and side, so during the 3-second glide planets pass through each other. It is left for the owner to judge.
+
+*Where these stand on 6 Dec 2026, after plan 6 (`site-v5`):*
+
+- **Settled: the Solana constellation.** Its shape and coordinates are in 5.7, with the centre at azimuth +10° and elevation +23° (not +20°); its twelve vertex stocks and six reserves are chosen by a rule (5.7). The placement and the stocks were shown to the owner on 6 Dec 2026; either can be changed by a data edit.
+- **Still open: the CoinGecko and Superteam constellations.** Three candidates each were shown to the owner on 6 Dec 2026. Neither is approved, so neither is shipped in `site-v5` unless approved. An approved one gets its coordinates in 5.7 and its stocks by the same rule.
+- **Still open: narrow and touch screens.** The sky as a strip above the tables is not built; the owner was asked on 6 Dec 2026 whether to build or cut it. Under 900 px wide the page is still the tables only, now with search and a line above each table saying where its figures come from.
+- **Settled: the arrivals feed over the sky at 1280 × 720.** It can be folded by a button in its title row, and starts folded when the window is under 800 px tall, so it no longer covers the leftmost planets at landing.
+- **Still open, unchanged:** sizes following the screen size, and the re-rank glide. Also left for the owner's word: at 1280 × 720 the `pump.fun` label is hidden above the compass box, and the line under the ruler is tight.
