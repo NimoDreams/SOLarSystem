@@ -22,7 +22,7 @@ import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
 import { repeatBodies, STRESS_LABEL, stressTarget } from './stress.js';
-import type { BeltPieces, Camera, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyRenderer, Viewport } from './types.js';
+import type { BeltPieces, Camera, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from './types.js';
 import '../cards/cards.css';
 import './scene.css';
 
@@ -32,6 +32,11 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 /** A belt with nothing in it, for looking past a belt whose pieces cannot be picked yet. */
 const NO_PIECES: BeltPieces = { mints: [], t: new Float32Array(0), phase: new Float32Array(0), size: new Float32Array(0), alpha: new Float32Array(0), kind: new Uint8Array(0), glow: new Uint8Array(0) };
 const KEYS: ReadonlySet<string> = new Set<ControllerKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+/** The keys that step through the planets (call 9), and which way. */
+const PAGE_KEYS: ReadonlyMap<string, 1 | -1> = new Map([
+  ['PageDown', 1],
+  ['PageUp', -1],
+]);
 
 /** The wall clock the re-rank beat and the glide run on, in ms. */
 const wallMs = (): number => performance.now();
@@ -48,6 +53,10 @@ const keyOf = (company: string | null, coin: string | null, constellation: strin
 
 /** The constellations the sky draws: the approved ones, when the build shows them. */
 const SHOWN_CONSTELLATIONS = FEATURES.constellations ? CONSTELLATIONS : [];
+
+/** The planets in the order the Page keys visit them: heat rank ascending, then the unranked ones by id. */
+const byHeat = (planets: ReadonlyArray<SkyPlanet>): SkyPlanet[] =>
+  [...planets].sort((a, b) => (a.heatRank ?? Infinity) - (b.heatRank ?? Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 /** Whether the star `company` is seated in the constellation `id` of the model. */
 const isMember = (m: SkyModel, id: string | null, company: string): boolean => {
@@ -194,6 +203,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   };
   const { createRenderer } = p;
   const [tip, setTip] = useState<Tip | null>(null);
+  // What the last Page key selected, for the live region.
+  const [announced, setAnnounced] = useState('');
 
   useEffect(() => {
     const el = host.current;
@@ -676,11 +687,35 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     choose(hitAt(x, y));
   };
 
+  /**
+   * Selects the next planet by heat (`step` 1) or the previous one (-1), wrapping at both ends, as a click on it would,
+   * and says which. From no planet (nothing, a star, a constellation) the first step is the hottest, or the last.
+   */
+  const stepPlanet = (step: 1 | -1): void => {
+    const planets = (controller.shown() ?? live.current.model).planets;
+    const order = byHeat(planets);
+    if (order.length === 0) return;
+    const at = order.findIndex((x) => x.id === latestView.current.company);
+    const next = order[at === -1 ? (step === 1 ? 0 : order.length - 1) : (at + step + order.length) % order.length]!;
+    choose({ kind: 'planet', id: next.id });
+    const name = planetLabel(next.ticker, next.name) || sceneLabel(next.id);
+    const ranked = planets.filter((x) => x.heatRank !== null).length;
+    setAnnounced(next.heatRank === null ? `${name}, no heat rank` : `${name}, heat rank ${next.heatRank} of ${ranked}`);
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (KEYS.has(e.key)) {
       e.preventDefault();
       controller.key(e.key as ControllerKey);
+      return;
+    }
+    const step = PAGE_KEYS.get(e.key);
+    if (step !== undefined) {
+      // Behind How it works the sky is inert; this holds even where it is not.
+      if (latestView.current.how !== null) return;
+      e.preventDefault();
+      stepPlanet(step);
       return;
     }
     if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -703,13 +738,16 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   };
 
   const replayed = sky.replaying && sky.nowSec !== null ? ` Replaying ${hourText(sky.nowSec)}.` : '';
-  const label = `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}.${replayed} The arrow keys turn it. The tables hold the same data.`;
+  const label =
+    `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}.${replayed} The arrow keys turn it. ` +
+    'Page Down and Page Up step through the planets, hottest first. Search and the tables reach everything else.';
   return (
     <div className="sky-view">
       <div
         ref={host}
         className="sky"
-        role="img"
+        role="application"
+        aria-roledescription="sky map"
         aria-label={label}
         tabIndex={0}
         // A planet clicked here opens its panel without taking the focus: the arrow keys keep turning the sky.
@@ -726,6 +764,9 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         }}
         onKeyDown={onKeyDown}
       />
+      <p className="visually-hidden" aria-live="polite">
+        {announced}
+      </p>
       {tip !== null && tip.title !== '' && (
         <div
           className={`sky-tip${tip.left ? ' sky-tip-left' : ''}${tip.up ? ' sky-tip-up' : ''}`}

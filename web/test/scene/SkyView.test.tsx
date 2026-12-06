@@ -158,7 +158,7 @@ describe('SkyView', () => {
     const { calls, factory } = fakeRenderer();
     const store = fakeStore(SAMPLE);
     const view = renderWith(store, <SkyView createRenderer={factory} />);
-    expect(calls.hosts).toEqual([screen.getByRole('img')]);
+    expect(calls.hosts).toEqual([screen.getByRole('application')]);
     expect(calls.options[0]!.reducedMotion).toBe(false);
     expect(calls.models).toHaveLength(1);
     expect(calls.models[0]!.planets.length).toBe(SAMPLE.companies!.filter((c) => c.kind === 'planet').length);
@@ -311,17 +311,17 @@ describe('SkyView', () => {
     expect(planets).toBe(SAMPLE.meta!.counts.planets + SAMPLE.meta!.counts.standIns);
     expect(planets).toBeGreaterThan(1);
     expect(stars).toBeGreaterThan(1000);
-    const sky = screen.getByRole('img');
-    expect(sky.getAttribute('aria-label')).toBe(`The sky: ${planets} planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. The tables hold the same data.`);
+    const sky = screen.getByRole('application');
+    expect(sky.getAttribute('aria-label')).toBe(`The sky: ${planets} planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first. Search and the tables reach everything else.`);
     // One of each is not "1 planets".
     store.update({ companies: [SAMPLE.companies!.find((c) => c.kind === 'planet')!, SAMPLE.companies!.find((c) => c.kind === 'star')!] });
-    expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The arrow keys turn it. The tables hold the same data.');
+    expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first. Search and the tables reach everything else.');
   });
 
   it('puts no text from the data into the page: the host has no children of its own', () => {
     const { factory } = fakeRenderer();
     renderWith(fakeStore(SAMPLE), <SkyView createRenderer={factory} />);
-    expect(screen.getByRole('img').childElementCount).toBe(0);
+    expect(screen.getByRole('application').childElementCount).toBe(0);
   });
 });
 
@@ -334,7 +334,7 @@ describe('SkyView: turning, picking and the URL', () => {
     renderWith(store, <SkyView createRenderer={factory} />);
     sizeHost(1600, 900);
     runFrame();
-    const sky = screen.getByRole('img');
+    const sky = screen.getByRole('application');
     const model = calls.models[0]!;
     return { calls, store, sky, model };
   }
@@ -501,6 +501,149 @@ describe('SkyView: turning, picking and the URL', () => {
     fireEvent.keyDown(sky, { key: 'Escape' });
     expect(pushes).toHaveBeenCalledTimes(1);
     expect(window.location.search).toBe('');
+  });
+
+  describe('Page keys step through the planets (call 9)', () => {
+    /** The planets in the order the Page keys visit them: heat rank ascending, unranked after them by id. */
+    const byHeat = (m: SkyModel): SkyPlanet[] =>
+      [...m.planets].sort((a, b) => (a.heatRank ?? Infinity) - (b.heatRank ?? Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const page = (sky: Element, key: 'PageDown' | 'PageUp', o: Record<string, unknown> = {}): boolean => fireEvent.keyDown(sky, { key, ...o });
+    const live = (): HTMLElement => document.querySelector<HTMLElement>('[aria-live="polite"]')!;
+
+    it('Page Down selects the hottest planet from nothing, then the next by heat rank; Page Up goes back; both wrap', () => {
+      const { sky, model } = setup();
+      const order = byHeat(model);
+      expect(order.length).toBeGreaterThan(2);
+      expect(order[0]!.heatRank).toBe(1);
+      // The sample has unranked planets: they come last.
+      expect(order.at(-1)!.heatRank).toBeNull();
+      expect(page(sky, 'PageDown')).toBe(false);
+      expect(search().get('company')).toBe(order[0]!.id);
+      page(sky, 'PageDown');
+      expect(search().get('company')).toBe(order[1]!.id);
+      page(sky, 'PageUp');
+      expect(search().get('company')).toBe(order[0]!.id);
+      page(sky, 'PageUp');
+      expect(search().get('company')).toBe(order.at(-1)!.id);
+      page(sky, 'PageDown');
+      expect(search().get('company')).toBe(order[0]!.id);
+      // From nothing, Page Up wraps to the last.
+      fireEvent.keyDown(sky, { key: 'Escape' });
+      expect(window.location.search).toBe('');
+      page(sky, 'PageUp');
+      expect(search().get('company')).toBe(order.at(-1)!.id);
+    });
+
+    it('a Page key from a star or a coin goes to the planets: a coin\'s planet steps on from itself', () => {
+      const { sky, model, calls } = setup();
+      const order = byHeat(model);
+      const star = clickableStar(model, camera(calls));
+      click(sky, star.x, star.y);
+      page(sky, 'PageDown');
+      expect(search().get('company')).toBe(order[0]!.id);
+      const withMoon = order.find((p) => p.moons.length > 0)!;
+      act(() => {
+        window.history.pushState(null, '', `/?company=${withMoon.id}&coin=${withMoon.moons[0]!.mint}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      page(sky, 'PageDown');
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(order[(order.indexOf(withMoon) + 1) % order.length]!.id)}`);
+    });
+
+    it('a Page key writes the planet to the URL and turns the sky to it', () => {
+      const { calls, sky, model } = setup();
+      const order = byHeat(model);
+      // A constellation selected is let go: a planet is not one of its stars.
+      act(() => {
+        window.history.pushState(null, '', `/?constellation=${model.constellations[0]!.id}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      settle();
+      const pushes = vi.spyOn(window.history, 'pushState');
+      page(sky, 'PageDown');
+      page(sky, 'PageDown');
+      expect(pushes).toHaveBeenCalledTimes(2);
+      const second = order[1]!;
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(second.id)}`);
+      settle();
+      const want = focusTarget(second.place.dir, second.place.radius, VP);
+      expect(camera(calls).az).toBeCloseTo(want.az, 3);
+      expect(camera(calls).zoom).toBeCloseTo(want.zoom, 3);
+      expect(calls.selections.at(-1)).toMatchObject({ planet: second.id, coin: null, star: null, constellation: null });
+    });
+
+    it('announces the planet: "<name>, heat rank 2 of 107"', () => {
+      const { sky, model } = setup();
+      const order = byHeat(model);
+      const ranked = model.planets.filter((p) => p.heatRank !== null).length;
+      const region = live();
+      expect(region.classList.contains('visually-hidden')).toBe(true);
+      expect(region.hasAttribute('style')).toBe(false);
+      expect(region.textContent).toBe('');
+      page(sky, 'PageDown');
+      page(sky, 'PageDown');
+      const second = order[1]!;
+      expect(region.textContent).toBe(`${planetLabel(second.ticker, second.name)}, heat rank 2 of ${ranked}`);
+      // An unranked planet says so.
+      page(sky, 'PageUp');
+      page(sky, 'PageUp');
+      const last = order.at(-1)!;
+      expect(region.textContent).toBe(`${planetLabel(last.ticker, last.name)}, no heat rank`);
+    });
+
+    it('has the application role and a label that names the keys', () => {
+      const { sky, model } = setup();
+      expect(sky.getAttribute('role')).toBe('application');
+      expect(sky.getAttribute('aria-roledescription')).toBe('sky map');
+      expect(sky.getAttribute('aria-label')).toBe(
+        `The sky: ${model.planets.length} planets, ${model.stars.length.toLocaleString('en-US')} stars. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first. Search and the tables reach everything else.`,
+      );
+    });
+
+    it('ignores Page keys with Alt, Ctrl or Meta held', () => {
+      const { sky } = setup();
+      const pushes = vi.spyOn(window.history, 'pushState');
+      for (const held of ['altKey', 'ctrlKey', 'metaKey']) {
+        expect(page(sky, 'PageDown', { [held]: true }), held).toBe(true);
+        expect(page(sky, 'PageUp', { [held]: true }), held).toBe(true);
+      }
+      expect(pushes).not.toHaveBeenCalled();
+      expect(window.location.search).toBe('');
+      expect(live().textContent).toBe('');
+    });
+
+    it('does nothing behind "How it works" or from a text field', () => {
+      const { sky } = setup();
+      act(() => {
+        window.history.pushState(null, '', '/?how=sky');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      expect(page(sky, 'PageDown')).toBe(true);
+      expect(search().get('company')).toBeNull();
+      act(() => {
+        window.history.pushState(null, '', '/');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      // A field never passes its keys to the sky.
+      const field = document.createElement('input');
+      document.body.append(field);
+      field.focus();
+      page(field, 'PageDown');
+      field.remove();
+      expect(search().get('company')).toBeNull();
+      expect(live().textContent).toBe('');
+    });
+
+    it('under reduced motion the camera cuts to the planet', () => {
+      vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('prefers-reduced-motion'), media: q, addEventListener: () => {}, removeEventListener: () => {} }));
+      const { calls, sky, model } = setup();
+      const hot = byHeat(model)[0]!;
+      page(sky, 'PageDown');
+      runFrame();
+      const want = focusTarget(hot.place.dir, hot.place.radius, VP);
+      expect(camera(calls).az).toBeCloseTo(want.az, 3);
+      expect(camera(calls).zoom).toBeCloseTo(want.zoom, 3);
+    });
   });
 
   it('right and middle buttons do nothing, a second pointer is ignored, and a drag is not a click', () => {
@@ -1209,7 +1352,7 @@ describe('SkyView: replaying', () => {
   it("while a coin's life replays it is ringed, its card open or closed, whenever it is a body; when the life ends the URL's selection is back, unturned", () => {
     const mint = hot.planet!.bodies[0]![0];
     const { calls, go } = setup({ data: { coins: [...COINS, coin({ mint, firstPoolCreatedAt: L + 600 })] } });
-    const sky = screen.getByRole('img');
+    const sky = screen.getByRole('application');
     act(() => {
       window.history.pushState(null, '', `/?company=${hot.id}&coin=${mint}`);
       window.dispatchEvent(new PopStateEvent('popstate'));
@@ -1281,9 +1424,22 @@ describe('SkyView: replaying', () => {
     expect(hotIn(calls.models.at(-1)!).bodies).toBe(5);
   });
 
+  it('a Page key during a replay selects and turns as when live, and leaves the replay running', () => {
+    const { calls, go } = setup();
+    go({ type: 'seek', t: L - H });
+    const sky = screen.getByRole('application');
+    expect(sky.getAttribute('aria-label')).toContain('Replaying');
+    fireEvent.keyDown(sky, { key: 'PageDown' });
+    expect(search().get('company')).toBe(hot.id);
+    expect(sky.getAttribute('aria-label')).toContain('Replaying');
+    for (let i = 0; i < 80; i++) runFrame(100);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id });
+    expect(calls.cameras.at(-1)!.zoom).toBeGreaterThan(1);
+  });
+
   it('says it is replaying, with the date, in its label', () => {
     const { go } = setup();
-    const sky = screen.getByRole('img');
+    const sky = screen.getByRole('application');
     const live = sky.getAttribute('aria-label')!;
     expect(live).not.toContain('Replaying');
     go({ type: 'seek', t: L - H });

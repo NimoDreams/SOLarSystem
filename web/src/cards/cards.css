@@ -549,6 +549,30 @@
   height: calc(6 * var(--feed-row));
 }
 
+/* Its title row: the title, and at the right the text button that folds the list away and opens it again (call 11). */
+.feed-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.feed-head .feed-title {
+  margin: 0;
+}
+
+.feed-fold {
+  font-size: var(--size-feed-second);
+  font-style: italic;
+  color: var(--ink-55);
+}
+
+/* Folded: the title row alone. */
+.feed-folded .feed-head {
+  margin-bottom: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .panel-card,
   .feed-new {

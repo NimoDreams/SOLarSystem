@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, type SkyComponent } from '../src/App.js';
 import { CONSTELLATIONS } from '../src/constellations/defs.js';
+import { SCENE } from '../src/scene/legend.js';
 import { SkyView } from '../src/scene/SkyView.js';
 import type { RendererFactory, Selection } from '../src/scene/types.js';
 import { NARROW } from '../src/state/media.js';
@@ -29,7 +30,11 @@ const DATA = dataFrom({
   arrivals: [arrival()],
 });
 
-beforeEach(() => at(''));
+beforeEach(() => {
+  at('');
+  // A window tall enough that the feed over the sky starts open (jsdom's is 768 px tall, under SCENE.feedFoldBelowPx).
+  vi.stubGlobal('innerHeight', SCENE.feedFoldBelowPx);
+});
 
 afterEach(() => {
   cleanup();
