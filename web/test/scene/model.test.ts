@@ -230,7 +230,7 @@ describe('buildSky with constellations', () => {
     for (const c of sky.constellations) expect(c.vertices.every((v) => v.star !== null), c.id).toBe(true);
     // Every vertex keeps its own stock: no reserve is needed in the sample.
     expect(sky.constellations.map((c) => c.vertices.map((v) => v.star))).toEqual(CONSTELLATIONS.map((d) => d.stars));
-    expect(sky.stars.filter((s) => s.vertex)).toHaveLength(23);
+    expect(sky.stars.filter((s) => s.vertex)).toHaveLength(44);
   });
 });
 

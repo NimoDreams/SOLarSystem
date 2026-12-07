@@ -34,8 +34,26 @@ describe('readConstellations', () => {
     expect(c!.lines.flat()).not.toContain(10);
   });
 
-  it('ships two approved entries, in file order, that share no stock', () => {
-    expect(CONSTELLATIONS.map((d) => [d.id, d.approved])).toEqual([['solana', true], ['coingecko', true]]);
+  it('reads the shipped file: Superteam, approved, 21 vertices, 21 lines, 21 stocks, 6 reserves, value for value', () => {
+    const t = CONSTELLATIONS.find((d) => d.id === 'superteam');
+    expect([t!.id, t!.name, t!.tribute, t!.approved, t!.vertices.length, t!.lines.length, t!.stars.length, t!.reserves.length]).toEqual([
+      'superteam', 'Superteam', 'Superteam', true, 21, 21, 21, 6,
+    ]);
+    expect(t!.centre).toEqual({ az: 104, el: 23 });
+    expect(t!.vertices.map((v) => [v.az, v.el])).toEqual([
+      [-4.2, 4], [-1.6, 4], [-1.6, 0.25], [-4.2, 0.25], [-5.5, 1.55], [-5.5, 2.7],
+      [-5.5, -0.25], [-2.9, -0.25], [-1.6, -1.55], [-1.6, -2.7], [-2.9, -4], [-5.5, -4],
+      [-0.3, 4], [2.3, 4], [2.3, 2.8], [5.2, 2.8], [4.6, 0.6], [2.3, 0.6], [2.3, -4], [1, -4], [-0.3, -2.4],
+    ]);
+    expect(t!.lines).toEqual([
+      [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0],
+      [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [11, 6],
+      [12, 13], [13, 14], [14, 15], [15, 16], [16, 17], [17, 18], [18, 19], [19, 20], [20, 12],
+    ]);
+  });
+
+  it('ships three approved entries, in file order, that share no stock', () => {
+    expect(CONSTELLATIONS.map((d) => [d.id, d.approved])).toEqual([['solana', true], ['coingecko', true], ['superteam', true]]);
     const all = CONSTELLATIONS.flatMap((d) => [...d.stars, ...d.reserves]);
     expect(new Set(all).size).toBe(all.length);
   });
@@ -56,10 +74,11 @@ describe('readConstellations', () => {
   });
 
   it('keeps unapproved entries out of CONSTELLATIONS and isConstellationId', () => {
-    const defs = readConstellations({ constellations: [{ ...raw('superteam'), approved: false }] });
+    const defs = readConstellations({ constellations: [{ ...raw('orion'), approved: false }] });
     expect(defs[0]!.approved).toBe(false);
-    expect(isConstellationId('superteam')).toBe(false);
+    expect(isConstellationId('orion')).toBe(false);
     expect(isConstellationId('coingecko')).toBe(true);
+    expect(isConstellationId('superteam')).toBe(true);
     expect(isConstellationId('solana')).toBe(true);
     expect(isConstellationId(null)).toBe(false);
   });

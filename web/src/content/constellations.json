@@ -85,6 +85,68 @@
         "cerebras-systems",
         "ishares-bitcoin-trust"
       ]
+    },
+    {
+      "id": "superteam",
+      "name": "Superteam",
+      "tribute": "Superteam",
+      "approved": true,
+      "centre": { "az": 104, "el": 23 },
+      "vertices": [
+        { "az": -4.2, "el": 4 },
+        { "az": -1.6, "el": 4 },
+        { "az": -1.6, "el": 0.25 },
+        { "az": -4.2, "el": 0.25 },
+        { "az": -5.5, "el": 1.55 },
+        { "az": -5.5, "el": 2.7 },
+        { "az": -5.5, "el": -0.25 },
+        { "az": -2.9, "el": -0.25 },
+        { "az": -1.6, "el": -1.55 },
+        { "az": -1.6, "el": -2.7 },
+        { "az": -2.9, "el": -4 },
+        { "az": -5.5, "el": -4 },
+        { "az": -0.3, "el": 4 },
+        { "az": 2.3, "el": 4 },
+        { "az": 2.3, "el": 2.8 },
+        { "az": 5.2, "el": 2.8 },
+        { "az": 4.6, "el": 0.6 },
+        { "az": 2.3, "el": 0.6 },
+        { "az": 2.3, "el": -4 },
+        { "az": 1, "el": -4 },
+        { "az": -0.3, "el": -2.4 }
+      ],
+      "lines": [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0], [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [11, 6], [12, 13], [13, 14], [14, 15], [15, 16], [16, 17], [17, 18], [18, 19], [19, 20], [20, 12]],
+      "stars": [
+        "proshares-ultrapro-short-qqq",
+        "wisdomtree-floating-rate-treasury-fund",
+        "procter-gamble",
+        "arm-holdings-plc",
+        "cisco-systems",
+        "graniteshares-2x-long-intc-daily-etf",
+        "coherent",
+        "super-micro-computer",
+        "ishares-china-large-cap-etf",
+        "vaneck-semiconductor-etf",
+        "ishares-core-s-p-midcap-etf",
+        "corning",
+        "applovin",
+        "ge-vernova",
+        "ishares-semiconductor-etf",
+        "western-digital",
+        "ishares-total-return-active-etf",
+        "nokia",
+        "axt",
+        "toyota",
+        "starbucks"
+      ],
+      "reserves": [
+        "applied-materials",
+        "direxion-daily-mu-bull-2x-shares",
+        "petrobras",
+        "lumentum",
+        "paypal",
+        "freedom-holding-corp"
+      ]
     }
   ]
 }

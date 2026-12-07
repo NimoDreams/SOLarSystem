@@ -733,11 +733,13 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
   // field at all), and recorder-v5 also lacks the two rules that came with recorder-v6. The files are read by the real
   // store, as the browser reads them, so what the page gets is what that server would give it.
   const BASE = '/data/v1/';
-  // Both shipped constellations, each with one member star in the data.
+  // The shipped constellations, each with one member star in the data.
   const SOLANA = CONSTELLATIONS.find((d) => d.id === 'solana')!;
   const COINGECKO = CONSTELLATIONS.find((d) => d.id === 'coingecko')!;
+  const SUPERTEAM = CONSTELLATIONS.find((d) => d.id === 'superteam')!;
   const { planet: _p, ...MEMBER } = company({ id: SOLANA.stars[0]!, symbol: 'ivv', name: 'Member', kind: 'star' });
   const { planet: _g, ...GECKO_MEMBER } = company({ id: COINGECKO.stars[0]!, symbol: 'soxs', name: 'Gecko member', kind: 'star' });
+  const { planet: _t, ...TEAM_MEMBER } = company({ id: SUPERTEAM.stars[0]!, symbol: 'sqqq', name: 'Team member', kind: 'star' });
   const COIN = row({ mint: addr('memo'), name: 'Memorable', symbol: 'MEMO' });
 
   /** The panel's heading and its member star's ticker, for a constellation selected by any means. */
@@ -762,7 +764,7 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
     };
     const version = T0 - 1200;
     const named = {
-      system: await put(keys.system, system([company(), MEMBER, GECKO_MEMBER])),
+      system: await put(keys.system, system([company(), MEMBER, GECKO_MEMBER, TEAM_MEMBER])),
       arrivals: await put(keys.arrivals, arrivals([arrival()])),
       moons: await put(keys.moons, moons([])),
       planets: {},
@@ -909,7 +911,7 @@ describe('site-v5 on an older server (Review Focus 7)', () => {
       fireEvent.change(searchBox(), { target: { value: '' } });
 
       // Each constellation from its link: its panel opens and the strip is given the selection.
-      for (const [id, name, ticker] of [['solana', 'Solana', 'IVV'], ['coingecko', 'CoinGecko', 'SOXS']] as const) {
+      for (const [id, name, ticker] of [['solana', 'Solana', 'IVV'], ['coingecko', 'CoinGecko', 'SOXS'], ['superteam', 'Superteam', 'SQQQ']] as const) {
         openLink(`?constellation=${id}`);
         expectConstellationPanel(name, ticker);
         expect(calls.selections.at(-1)?.constellation).toBe(id);
