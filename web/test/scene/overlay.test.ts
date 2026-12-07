@@ -223,6 +223,41 @@ describe('the overlay draws constellations (visual direction 5.7)', () => {
     expect(r.gold()).toHaveLength(4);
   });
 
+  it('a member star\u2019s own label is taken: no ticker is placed over it', () => {
+    // Vertex 1 sits just right of vertex 0: with 'a' selected, B's ticker on its right is clear of lines and stars,
+    // but A's own label (drawn right of A) reaches past B, so B's ticker is placed elsewhere.
+    const pair = constellation('solana', { az: 10, el: 23 }, [{ az: 0, el: 0 }, { az: 0.4, el: 0 }], [], ['a', 'b']);
+    const p0 = at(pair, 0);
+    const p1 = at(pair, 1);
+    expect(p1.x - p0.x).toBeGreaterThan(5);
+    expect(p1.x - p0.x).toBeLessThan(GAP);
+    const r = recorder();
+    createOverlay().draw(r.ctx, scene([pair], { selection: { constellation: 'solana', star: 'a' } }));
+    const own = r.texts.filter((t) => t.text === 'A');
+    expect(own).toHaveLength(1);
+    // A ticker's box is a line of text tall: its size times SCENE.tickerLine.
+    expect(SCENE.tickerLine).toBe(1.2);
+    const h = Number(/([\d.]+)px/.exec(own[0]!.font)![1]) * SCENE.tickerLine;
+    const label = { x: own[0]!.x, y: own[0]!.y - h / 2, w: 7, h };
+    expect(label.x).toBeCloseTo(p0.x + GAP, 5);
+    const b = r.texts.find((t) => t.text === 'B')!;
+    const left = b.align === 'right' ? b.x - 7 : b.align === 'center' ? b.x - 3.5 : b.x;
+    const box = { x: left, y: b.y - h / 2, w: 7, h };
+    const overlap = box.x < label.x + label.w && label.x < box.x + box.w && box.y < label.y + label.h && label.y < box.y + box.h;
+    expect(overlap).toBe(false);
+    expect(b.align).not.toBe('left');
+  });
+
+  it('a selected constellation with no star seated draws only its name, past the right-most vertex', () => {
+    const empty = constellation('solana', { az: 10, el: 23 }, [{ az: -4, el: 3 }, { az: 4, el: -3 }, { az: 0, el: 0 }], [[0, 1], [1, 2]], [null, null, null]);
+    const r = recorder();
+    expect(() => createOverlay().draw(r.ctx, scene([empty], { selection: { constellation: 'solana' } }))).not.toThrow();
+    expect(r.texts.map((t) => t.text)).toEqual(['Solana']);
+    const rightMost = Math.max(...[0, 1, 2].map((i) => at(empty, i).x));
+    expect(r.texts[0]!.x).toBeGreaterThan(rightMost);
+    expect(r.gold()).toHaveLength(2);
+  });
+
   it('a vertex behind the viewer blocks nothing and places nothing', () => {
     // Vertex 1 is behind the viewer; the line from vertex 0 toward it is not drawn and does not move A's ticker.
     const behind = constellation('solana', { az: 10, el: 23 }, [{ az: 0, el: 0 }, { az: 150, el: 0 }, { az: -4, el: 0 }], [[0, 1], [2, 0]], ['a', 'b', null]);

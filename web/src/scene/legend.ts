@@ -82,6 +82,9 @@ export const SCENE = {
   // The clear margin round a globe and its rings, in reference px: every orbit line but a selected planet's own passes
   // behind it, and a moon whose centre is in it is not drawn unless its planet is selected (polish design, goal 1).
   orbitClear: 3,
+  // A constellation vertex ticker's box is this many times its text size tall, a line of text: the box decides which
+  // side of its star is free, and whether the ticker is hidden (polish design, goal 4).
+  tickerLine: 1.2,
   moonRadiusMin: 3,
   moonRadiusShare: 0.25,
   moonSpeedInner: 0.12,

@@ -98,40 +98,39 @@ function crosses(b: Box, p: Pt, q: Pt): boolean {
   const dy = q.y - p.y;
   let t0 = 0;
   let t1 = 1;
-  const edges: ReadonlyArray<readonly [number, number]> = [
-    [-dx, p.x - b.x],
-    [dx, b.x + b.w - p.x],
-    [-dy, p.y - b.y],
-    [dy, b.y + b.h - p.y],
-  ];
-  for (const [d, room] of edges) {
+  // The four edges, left, right, top and bottom, with nothing allocated: across each, the segment moves out `d` per
+  // unit of t and starts `room` inside it.
+  for (let e = 0; e < 4; e++) {
+    const d = e === 0 ? -dx : e === 1 ? dx : e === 2 ? -dy : dy;
+    const room = e === 0 ? p.x - b.x : e === 1 ? b.x + b.w - p.x : e === 2 ? p.y - b.y : b.y + b.h - p.y;
     if (d === 0) {
       if (room < 0) return false;
-    } else {
-      const t = room / d;
-      if (d < 0) t0 = Math.max(t0, t);
-      else t1 = Math.min(t1, t);
-    }
+    } else if (d < 0) t0 = Math.max(t0, room / d);
+    else t1 = Math.min(t1, room / d);
   }
   if (t0 > t1) return false;
   const t = (t0 + t1) / 2;
-  return holds(b, { x: p.x + dx * t, y: p.y + dy * t });
+  const x = p.x + dx * t;
+  const y = p.y + dy * t;
+  return x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h;
 }
 
 /**
  * Where each ticker sits beside its star: right, else left, else above, else below; null when no side is free.
  * `items[i]` is a star's screen point and its text width; `points` are every vertex of the constellation in view
- * (the items' own points included); `lines` its line segments in view. Items are placed in order. A side is free when
- * its box overlaps no box already placed, holds no point but the star's own, and no line crosses it or lies inside it.
+ * (the items' own points included); `lines` its line segments in view; `fixed` boxes already taken (the selected
+ * star's own label). Items are placed in order. A side is free when its box overlaps no fixed box and no box already
+ * placed, holds no point but the star's own, and no line crosses it or lies inside it.
  */
 export function placeTickers(
   items: ReadonlyArray<{ x: number; y: number; w: number }>,
   points: ReadonlyArray<Pt>,
   lines: ReadonlyArray<readonly [Pt, Pt]>,
   o: { gap: number; h: number },
+  fixed: ReadonlyArray<Box> = [],
 ): Array<TickerPlace | null> {
   const { gap, h } = o;
-  const placed: Box[] = [];
+  const placed: Box[] = [...fixed];
   const free = (box: Box, own: Pt): boolean =>
     placed.every((b) => !overlaps(b, box)) &&
     points.every((p) => (p.x === own.x && p.y === own.y) || !holds(box, p)) &&

@@ -163,6 +163,27 @@ describe('placeTickers (polish design, goal 4)', () => {
     expect(out[19]!.y).toBe(211);
   });
 
+  it('treats a fixed box as already taken: one on the right sends the ticker left', () => {
+    const star = { x: 100, y: 100 };
+    const fixed = [{ x: 115, y: 94, w: 40, h: 12 }];
+    const out = placeTickers([{ ...star, w: 28 }], [star], [], o, fixed);
+    expect(out[0]).toEqual({ x: 85, y: 100, align: 'right', box: { x: 57, y: 94, w: 28, h: 12 } });
+    // A fixed box that only touches the right side's box leaves it free.
+    expect(placeTickers([{ ...star, w: 28 }], [star], [], o, [{ x: 143, y: 94, w: 40, h: 12 }])[0]).toMatchObject({ align: 'left' });
+  });
+
+  it('gives null for an item whose x, y or width is not a number, and places the rest', () => {
+    const items = [
+      { x: Number.NaN, y: 100, w: 28 },
+      { x: 100, y: Number.POSITIVE_INFINITY, w: 28 },
+      { x: 100, y: 100, w: Number.NaN },
+      { x: 300, y: 100, w: 28 },
+    ];
+    const out = placeTickers(items, [{ x: 300, y: 100 }], [], o);
+    expect(out.slice(0, 3)).toEqual([null, null, null]);
+    expect(out[3]).toMatchObject({ x: 315, y: 100, align: 'left' });
+  });
+
   it('places nothing and throws nothing for no items', () => {
     expect(placeTickers([], [], [], o)).toEqual([]);
     expect(placeTickers([], [{ x: 1, y: 1 }], [seg({ x: 0, y: 0 }, { x: 9, y: 9 })], o)).toEqual([]);

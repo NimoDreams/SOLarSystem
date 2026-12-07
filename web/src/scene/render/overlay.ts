@@ -6,7 +6,7 @@ import { count } from '../../format.js';
 import { SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
 import { piecePoint, piecePosition } from '../sky/belt.js';
-import { coinName, placeTickers, planetLabel, sceneLabel, visibleLabels } from '../sky/labels.js';
+import { coinName, placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../sky/labels.js';
 import { moonPosition } from '../sky/moons.js';
 import { planetScale, project } from '../sky/project.js';
 import type { Camera, Selection, SkyConstellation, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
@@ -29,8 +29,6 @@ const FACTORY_HATCH_STYLE = ink(0.5);
 const FACTORY_NAME_STYLE = ink(0.78);
 const FACTORY_WIDTH = 34;
 const STAR_RING = 9;
-/** A vertex ticker's box is this many times its text size tall: a line of text. */
-const TICKER_LINE = 1.2;
 /** The double frame (visual direction 5.1): inset in reference px, and line width in css px. */
 const FRAME = [
   [14, 1.2],
@@ -424,7 +422,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
 
   /**
    * The selected constellation's vertex tickers, placed by `placeTickers` among its vertices and lines in view (a line
-   * with an end behind the viewer blocks nothing). Returns the right-most x they reach: every ticker drawn, and the
+   * with an end behind the viewer blocks nothing), clear of the selected star's own label. Returns the right-most x they reach: every ticker drawn, and the
    * selected star's own label when that star is seated here; negative infinity when there is none.
    */
   function drawTickers(
@@ -440,6 +438,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     let right = Number.NEGATIVE_INFINITY;
     const points: Array<{ x: number; y: number }> = [];
     const items: Array<{ x: number; y: number; w: number; text: string }> = [];
+    const h = px * SCENE.tickerLine;
+    const fixed: Box[] = [];
     c.vertices.forEach((v, i) => {
       const p = at[i];
       if (p == null) return;
@@ -447,9 +447,11 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       if (v.star === null) return;
       const text = sceneLabel(v.ticker).toUpperCase();
       const w = ctx.measureText(text).width;
-      // The selected star's own label sits right of it, as its ticker did before placement.
-      if (v.star === s.selection.star) right = Math.max(right, p.x + gap + w);
-      else items.push({ x: p.x, y: p.y, w, text });
+      // The selected star's own label sits right of it, where its ticker was before placement: no ticker goes over it.
+      if (v.star === s.selection.star) {
+        right = Math.max(right, p.x + gap + w);
+        fixed.push({ x: p.x + gap, y: p.y - h / 2, w, h });
+      } else items.push({ x: p.x, y: p.y, w, text });
     });
     const lines: Array<readonly [{ x: number; y: number }, { x: number; y: number }]> = [];
     for (const [i, j] of c.lines) {
@@ -457,7 +459,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const b = at[j];
       if (a != null && b != null) lines.push([a, b]);
     }
-    const places = placeTickers(items, points, lines, { gap, h: px * TICKER_LINE });
+    const places = placeTickers(items, points, lines, { gap, h }, fixed);
     ctx.textBaseline = 'middle';
     ctx.fillStyle = PALETTE['--ink'];
     places.forEach((t, i) => {
