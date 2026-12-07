@@ -5,7 +5,7 @@
       "name": "Solana",
       "tribute": "Solana",
       "approved": true,
-      "centre": { "az": 10, "el": 23 },
+      "centre": { "az": 10, "el": 25 },
       "vertices": [
         { "az": -4.6, "el": 3.6 },
         { "az": 6.0, "el": 3.6 },
@@ -49,7 +49,7 @@
       "name": "CoinGecko",
       "tribute": "CoinGecko",
       "approved": true,
-      "centre": { "az": -72, "el": 23 },
+      "centre": { "az": -72, "el": 29 },
       "vertices": [
         { "az": -4.5, "el": -4 },
         { "az": -4.8, "el": -1 },
@@ -91,7 +91,7 @@
       "name": "Superteam",
       "tribute": "Superteam",
       "approved": true,
-      "centre": { "az": 104, "el": 23 },
+      "centre": { "az": 104, "el": 28 },
       "vertices": [
         { "az": -4.2, "el": 4 },
         { "az": -1.6, "el": 4 },

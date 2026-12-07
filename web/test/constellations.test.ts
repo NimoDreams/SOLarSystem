@@ -20,7 +20,7 @@ describe('readConstellations', () => {
     const s = CONSTELLATIONS.find((d) => d.id === 'solana');
     expect([s!.id, s!.vertices.length, s!.lines.length, s!.stars.length, s!.reserves.length]).toEqual(['solana', 12, 12, 12, 6]);
     expect(s!.vertices[0]).toEqual({ az: -4.6, el: 3.6 });
-    expect(s!.centre).toEqual({ az: 10, el: 23 });
+    expect(s!.centre).toEqual({ az: 10, el: 25 });
   });
 
   it('reads the shipped file: CoinGecko, approved, 11 vertices, 9 lines, 11 stocks, 6 reserves', () => {
@@ -28,7 +28,7 @@ describe('readConstellations', () => {
     expect([c!.id, c!.name, c!.tribute, c!.vertices.length, c!.lines.length, c!.stars.length, c!.reserves.length]).toEqual([
       'coingecko', 'CoinGecko', 'CoinGecko', 11, 9, 11, 6,
     ]);
-    expect(c!.centre).toEqual({ az: -72, el: 23 });
+    expect(c!.centre).toEqual({ az: -72, el: 29 });
     expect(c!.vertices[10]).toEqual({ az: 0.4, el: 2.2 });
     // The eye, vertex 10, has no line.
     expect(c!.lines.flat()).not.toContain(10);
@@ -39,7 +39,7 @@ describe('readConstellations', () => {
     expect([t!.id, t!.name, t!.tribute, t!.approved, t!.vertices.length, t!.lines.length, t!.stars.length, t!.reserves.length]).toEqual([
       'superteam', 'Superteam', 'Superteam', true, 21, 21, 21, 6,
     ]);
-    expect(t!.centre).toEqual({ az: 104, el: 23 });
+    expect(t!.centre).toEqual({ az: 104, el: 28 });
     expect(t!.vertices.map((v) => [v.az, v.el])).toEqual([
       [-4.2, 4], [-1.6, 4], [-1.6, 0.25], [-4.2, 0.25], [-5.5, 1.55], [-5.5, 2.7],
       [-5.5, -0.25], [-2.9, -0.25], [-1.6, -1.55], [-1.6, -2.7], [-2.9, -4], [-5.5, -4],
