@@ -728,7 +728,7 @@ describe('search on both pages (Review Focus 5)', () => {
   });
 });
 
-describe('site-v5 on an older server (Review Focus 7)', () => {
+describe('site-v6 on an older server (Review Focus 7)', () => {
   // The store's meta fixtures for the two older servers: recorder-v6 names no replay file (its meta has no `replay`
   // field at all), and recorder-v5 also lacks the two rules that came with recorder-v6. The files are read by the real
   // store, as the browser reads them, so what the page gets is what that server would give it.
