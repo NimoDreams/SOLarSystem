@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
 import { PALETTE } from '../../src/scene/palette.js';
-import { createOverlay, textPx, type OverlayScene } from '../../src/scene/render/overlay.js';
+import { globeExtent } from '../../src/scene/render/globe.js';
+import { createOverlay, textPx, VEIL, type OverlayScene } from '../../src/scene/render/overlay.js';
+import { moonPosition } from '../../src/scene/sky/moons.js';
 import type { Camera, Hit, Selection, SkyConstellation, Viewport } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
@@ -12,17 +14,34 @@ const NONE: Selection = { planet: null, coin: null, star: null, constellation: n
 /** Three vertices (two seated stars, one empty) and two lines, in front of CAM. */
 const solana = constellation('solana', { az: 10, el: 23 }, [{ az: -4, el: 3 }, { az: 4, el: -3 }, { az: 0, el: 0 }], [[0, 1], [1, 2]], ['a', 'b', null]);
 
-/** A 2D context that records strokes (with the alpha, colour and glow they were made with) and the text drawn. */
+type Op =
+  | { op: 'ellipse'; x: number; y: number; a: number }
+  | { op: 'arc'; x: number; y: number; r: number }
+  | { op: 'fill'; composite: string; alpha: number }
+  | { op: 'stroke'; alpha: number };
+
+/**
+ * A 2D context that records strokes (with the alpha, colour and glow they were made with) and the text drawn, and in
+ * `ops`, in call order, every ellipse, arc, fill and stroke (with the composite and alpha at the call).
+ */
 function recorder() {
   const strokes: Array<{ alpha: number; colour: string; blur: number; width: number }> = [];
   const texts: Array<{ text: string; x: number; y: number; alpha: number; colour: string; font: string }> = [];
-  const state = { globalAlpha: 1, strokeStyle: '', fillStyle: '', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '' };
+  const ops: Op[] = [];
+  const state = { globalAlpha: 1, globalCompositeOperation: 'source-over', strokeStyle: '', fillStyle: '', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '' };
   const saved: Array<typeof state> = [];
   const ctx = new Proxy(state as Record<string, unknown>, {
     get(target, key) {
       if (key === 'save') return () => saved.push({ ...state });
       if (key === 'restore') return () => Object.assign(state, saved.pop());
-      if (key === 'stroke') return () => strokes.push({ alpha: state.globalAlpha, colour: state.strokeStyle, blur: state.shadowBlur, width: state.lineWidth });
+      if (key === 'ellipse') return (x: number, y: number, a: number) => ops.push({ op: 'ellipse', x, y, a });
+      if (key === 'arc') return (x: number, y: number, r: number) => ops.push({ op: 'arc', x, y, r });
+      if (key === 'fill') return () => ops.push({ op: 'fill', composite: state.globalCompositeOperation, alpha: state.globalAlpha });
+      if (key === 'stroke')
+        return () => {
+          ops.push({ op: 'stroke', alpha: state.globalAlpha });
+          strokes.push({ alpha: state.globalAlpha, colour: state.strokeStyle, blur: state.shadowBlur, width: state.lineWidth });
+        };
       if (key === 'fillText') return (text: string, x: number, y: number) => texts.push({ text, x, y, alpha: state.globalAlpha, colour: state.fillStyle, font: state.font });
       if (key === 'measureText') return (text: string) => ({ width: 7 * text.length });
       if (key in target) return target[key as string];
@@ -33,7 +52,7 @@ function recorder() {
       return true;
     },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, strokes, texts, gold: () => strokes.filter((s) => s.colour === PALETTE['--gold']) };
+  return { ctx, strokes, texts, ops, gold: () => strokes.filter((s) => s.colour === PALETTE['--gold']) };
 }
 
 function scene(c: SkyConstellation[], o: { selection?: Partial<Selection>; timeSec?: number; cam?: Camera; fonts?: boolean } = {}): OverlayScene {
@@ -218,5 +237,130 @@ describe('the overlay in the strip (call 10): text never smaller than SCENE.stri
     const lines = (r: ReturnType<typeof recorder>) => r.gold().filter((x) => x.alpha < 1);
     expect(lines(wide).length).toBeGreaterThan(0);
     expect(lines(strip)).toEqual(lines(wide));
+  });
+});
+
+describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', () => {
+  /** A big planet with three moons and a small one with one moon, both seen, at 1 css px per reference px. */
+  const big = planet('big', { az: 10, el: 20 }, 30, { moons: [moon('b1', 2.95, 0), moon('b2', 3.43, 1), moon('b3', 3.91, 2)] });
+  const small = planet('small', { az: 12, el: 21 }, 10, { moons: [moon('s1', 2.95, 0.5)] });
+  const BIG = { x: 800, y: 450 };
+
+  /** The scene in the model's order (smallest first): `smallAt` places the small planet, `seen` is [small, big]. */
+  function pair(o: { selected?: string; smallAt?: { x: number; y: number }; seen?: [number, number] } = {}): OverlayScene {
+    const at = o.smallAt ?? { x: 900, y: 400 };
+    const m = model([big, small]);
+    expect(m.planets.map((p) => p.id)).toEqual(['small', 'big']);
+    return {
+      model: m,
+      placed: {
+        x: Float32Array.of(at.x, BIG.x),
+        y: Float32Array.of(at.y, BIG.y),
+        px: Float32Array.of(1, 1),
+        k: Float32Array.of(1, 1),
+        seen: Uint8Array.from(o.seen ?? [1, 1]),
+      },
+      cam: { ...CAM, zoom: 1 },
+      vp: VP,
+      selection: { ...NONE, planet: o.selected ?? null },
+      timeSec: 0,
+      fonts: false,
+      changed: true,
+    };
+  }
+  function run(sc: OverlayScene): Op[] {
+    const r = recorder();
+    createOverlay().draw(r.ctx, sc);
+    return r.ops;
+  }
+  const isClear = (o: Op): boolean => o.op === 'fill' && o.composite === 'destination-out';
+  /** The radius of the arc traced just before each destination-out fill, in order. */
+  function clears(ops: Op[]): Array<{ x: number; y: number; r: number; at: number }> {
+    const out: Array<{ x: number; y: number; r: number; at: number }> = [];
+    ops.forEach((o, i) => {
+      if (!isClear(o)) return;
+      const arc = ops.slice(0, i).findLast((q) => q.op === 'arc');
+      if (arc === undefined || arc.op !== 'arc') throw new Error('a clear with no arc');
+      out.push({ x: arc.x, y: arc.y, r: arc.r, at: i });
+    });
+    return out;
+  }
+  const ellipsesOf = (ops: Op[], c: { x: number; y: number }): number[] =>
+    ops.flatMap((o, i) => (o.op === 'ellipse' && o.x === c.x && o.y === c.y ? [i] : []));
+  /** The alpha of the first stroke at or after index `i`. */
+  const strokeAfter = (ops: Op[], i: number): number => {
+    const s = ops.slice(i).find((o) => o.op === 'stroke');
+    if (s === undefined || s.op !== 'stroke') throw new Error('no stroke');
+    return s.alpha;
+  };
+
+  it('draws every orbit line before any globe is cleared when nothing is selected', () => {
+    const ops = run(pair());
+    const lastEllipse = ops.findLastIndex((o) => o.op === 'ellipse');
+    const firstClear = ops.findIndex(isClear);
+    expect(ops.filter((o) => o.op === 'ellipse')).toHaveLength(4);
+    expect(lastEllipse).toBeGreaterThanOrEqual(0);
+    expect(firstClear).toBeGreaterThanOrEqual(0);
+    expect(lastEllipse).toBeLessThan(firstClear);
+  });
+
+  it('clears a disc of the globe extent plus SCENE.orbitClear for each seen planet', () => {
+    expect(SCENE.orbitClear).toBe(3);
+    const c = clears(run(pair()));
+    expect(c.map((q) => q.r)).toEqual([globeExtent(small) + SCENE.orbitClear, globeExtent(big) + SCENE.orbitClear]);
+    expect(c.map((q) => [q.x, q.y])).toEqual([[900, 400], [BIG.x, BIG.y]]);
+  });
+
+  it('draws the selected planet’s orbits after its neighbours are cleared, at full alpha', () => {
+    const ops = run(pair({ selected: 'big' }));
+    const c = clears(ops);
+    const smallClear = c.find((q) => q.x === 900 && q.y === 400)!;
+    expect(smallClear).toBeDefined();
+    const mine = ellipsesOf(ops, BIG);
+    expect(mine).toHaveLength(3);
+    for (const i of mine) expect(i).toBeGreaterThan(smallClear.at);
+    expect(strokeAfter(ops, mine.at(-1)!)).toBe(1);
+    // Then its own globe is cleared again, over its own lines.
+    const after = c.filter((q) => q.at > mine.at(-1)!);
+    expect(after.map((q) => [q.x, q.y, q.r])).toEqual([[BIG.x, BIG.y, globeExtent(big) + SCENE.orbitClear]]);
+  });
+
+  it('draws a neighbour’s orbits veiled and before the clears when another planet is selected', () => {
+    const ops = run(pair({ selected: 'big' }));
+    const theirs = ellipsesOf(ops, { x: 900, y: 400 });
+    expect(theirs).toHaveLength(1);
+    expect(theirs[0]!).toBeLessThan(ops.findIndex(isClear));
+    expect(strokeAfter(ops, theirs[0]!)).toBeCloseTo(1 - VEIL, 6);
+    // And the other way round: the big planet veiled and first when the small one is selected.
+    const other = run(pair({ selected: 'small' }));
+    const bigs = ellipsesOf(other, BIG);
+    expect(bigs).toHaveLength(3);
+    expect(bigs.at(-1)!).toBeLessThan(other.findIndex(isClear));
+    expect(strokeAfter(other, bigs.at(-1)!)).toBeCloseTo(1 - VEIL, 6);
+  });
+
+  it('a planet that is not seen clears nothing', () => {
+    const ops = run(pair({ seen: [1, 0] }));
+    const c = clears(ops);
+    expect(c).toHaveLength(1);
+    expect(c[0]!.r).toBe(globeExtent(small) + SCENE.orbitClear);
+    // Nor are its orbits drawn.
+    expect(ellipsesOf(ops, BIG)).toEqual([]);
+  });
+
+  it('does not draw a moon whose centre is inside another planet’s cleared disc, unless its planet is selected', () => {
+    const at = moonPosition(big.belt, big.moons[0]!, 0);
+    const m = { x: BIG.x + at.x * big.place.radius, y: BIG.y + at.y * big.place.radius };
+    // The small planet a little off the moon, so its own clear is not traced at the moon's centre.
+    const smallAt = { x: m.x + 4, y: m.y };
+    expect(4).toBeLessThan(globeExtent(small) + SCENE.orbitClear);
+    const arcsAtMoon = (ops: Op[]): number => ops.filter((o) => o.op === 'arc' && Math.abs(o.x - m.x) < 1e-6 && Math.abs(o.y - m.y) < 1e-6).length;
+    expect(arcsAtMoon(run(pair({ smallAt })))).toBe(0);
+    expect(arcsAtMoon(run(pair({ smallAt, selected: 'small' })))).toBe(0);
+    expect(arcsAtMoon(run(pair({ smallAt, selected: 'big' })))).toBeGreaterThan(0);
+    // Away from the small planet the same moon is drawn.
+    expect(arcsAtMoon(run(pair()))).toBeGreaterThan(0);
+    // A planet that is not seen hides nothing.
+    expect(arcsAtMoon(run(pair({ smallAt, seen: [0, 1] })))).toBeGreaterThan(0);
   });
 });

@@ -147,6 +147,8 @@ Label: ticker in display face centred below the belt, then an italic line "N bod
 - Orbits share the belt's tilt and squash. Moons move slowly (0.05–0.12 rad/s, outer ones slower).
 - Moons are named in italic only in the focused view.
 
+*Note, 7 Dec 2026 (polish round one):* orbit lines pass behind every planet's globe and issuer rings, with a 3 px clear margin round them (`SCENE.orbitClear`), so no planet's orbits are drawn across a neighbour. A selected planet's orbits are drawn whole, over its veiled neighbours; only its own globe hides them. A moon whose centre is behind a neighbour's globe is not drawn, unless its own planet is selected.
+
 ### 5.4 Asteroid belt
 
 Glowing particles, drawn additively, on a tilted ellipse around the planet. This was the one element taken from the rejected "terminal" sample because it showed the data best.

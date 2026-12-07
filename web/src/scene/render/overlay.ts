@@ -149,6 +149,27 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   const boxes: LabelBox[] = [];
   let shown = new Set<string>();
   const always = new Set<string>();
+  /**
+   * This frame's scene, the planet whose moons are being drawn, and the radius in css px of each planet's cleared disc
+   * (0: not seen), by the model's index: what `hidden` reads, so it is one function and nothing is made per planet.
+   */
+  let frame: OverlayScene | null = null;
+  let owner = -1;
+  let cleared = new Float32Array(0);
+  /** True when a moon of planet `owner`, centred here, is behind another seen planet's cleared disc and its planet is not selected. */
+  const hidden = (mx: number, my: number): boolean => {
+    if (frame === null) return false;
+    const { model, placed, selection } = frame;
+    if (selection.planet === model.planets[owner]?.id) return false;
+    for (let j = 0; j < model.planets.length; j++) {
+      const r = cleared[j]!;
+      if (j === owner || !(r > 0)) continue;
+      const dx = mx - placed.x[j]!;
+      const dy = my - placed.y[j]!;
+      if (dx * dx + dy * dy < r * r) return true;
+    }
+    return false;
+  };
 
   function textOf(ctx: CanvasRenderingContext2D, p: SkyPlanet): LabelText {
     const known = texts.get(p);
@@ -167,8 +188,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     return made;
   }
 
-  /** The planet's moons on their ruled orbits. */
-  function drawMoons(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number, hair: number): void {
+  /** The planet's ruled moon orbits: the lines and their ticks. */
+  function drawOrbits(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number, hair: number): void {
     const unit = p.place.radius * px;
     const focused = s.selection.planet === p.id;
     ctx.strokeStyle = ORBIT_STYLE;
@@ -196,11 +217,29 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       }
     }
     ctx.stroke();
+  }
 
+  /**
+   * The planet's moons on their orbits, with the selected planet's rings and moon names. A moon for which `hidden` is
+   * true (its centre behind another planet's globe) is not drawn.
+   */
+  function drawMoonBodies(
+    ctx: CanvasRenderingContext2D,
+    s: OverlayScene,
+    p: SkyPlanet,
+    x: number,
+    y: number,
+    px: number,
+    hair: number,
+    hidden: (mx: number, my: number) => boolean,
+  ): void {
+    const unit = p.place.radius * px;
+    const focused = s.selection.planet === p.id;
     for (const m of p.moons) {
       const at = moonPosition(p.belt, m, s.timeSec);
       const mx = x + at.x * unit;
       const my = y + at.y * unit;
+      if (hidden(mx, my)) continue;
       const r = m.radius * px;
       ctx.fillStyle = PALETTE['--paper'];
       ctx.beginPath();
@@ -539,29 +578,54 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const { model, placed, vp } = s;
       const hairOfZoom = s.cam.zoom ** -0.6;
 
-      // Planets smallest first, as the globes are drawn. Each planet first clears what lies under its own globe, so
-      // the orbit of a smaller neighbour passes behind a bigger planet instead of across it.
-      for (let i = 0; i < model.planets.length; i++) {
+      // Moon orbits pass behind every planet (polish design, goals 1 and 2). First every orbit but the selected
+      // planet's, veiled when another planet is selected; then each seen planet clears its globe and rings with a
+      // margin; then the selected planet's orbits, whole over its veiled neighbours, and its own globe cleared again;
+      // last the moons, smallest planet first as the globes are drawn.
+      const n = model.planets.length;
+      if (cleared.length < n) cleared = new Float32Array(n);
+      cleared.fill(0);
+      const chosen = s.selection.planet === null ? -1 : model.planets.findIndex((p) => p.id === s.selection.planet);
+      /** Every planet but the selected one is veiled while a planet is selected. */
+      const veil = s.selection.planet === null ? 1 : 1 - VEIL;
+      for (let i = 0; i < n; i++) {
+        const p = model.planets[i]!;
+        if (placed.seen[i] !== 1 || i === chosen || p.moons.length === 0) continue;
+        // Mid-glide the planet is drawn at the size it has reached.
+        const px = placed.px[i]! * placed.k[i]!;
+        ctx.globalAlpha = veil;
+        drawOrbits(ctx, s, p, placed.x[i]!, placed.y[i]!, px, px * hairOfZoom);
+      }
+      ctx.globalAlpha = 1;
+      for (let i = 0; i < n; i++) {
+        if (placed.seen[i] !== 1) continue;
+        cleared[i] = (globeExtent(model.planets[i]!) + SCENE.orbitClear) * placed.px[i]! * placed.k[i]!;
+        clearDisc(ctx, placed.x[i]!, placed.y[i]!, cleared[i]!);
+      }
+      if (chosen >= 0 && placed.seen[chosen] === 1) {
+        const p = model.planets[chosen]!;
+        const px = placed.px[chosen]! * placed.k[chosen]!;
+        if (p.moons.length > 0) drawOrbits(ctx, s, p, placed.x[chosen]!, placed.y[chosen]!, px, px * hairOfZoom);
+        clearDisc(ctx, placed.x[chosen]!, placed.y[chosen]!, cleared[chosen]!);
+      }
+      frame = s;
+      for (let i = 0; i < n; i++) {
         if (placed.seen[i] !== 1) continue;
         const p = model.planets[i]!;
         const x = placed.x[i]!;
         const y = placed.y[i]!;
-        // Mid-glide the planet is drawn at the size it has reached.
         const px = placed.px[i]! * placed.k[i]!;
         const hair = px * hairOfZoom;
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.beginPath();
-        ctx.arc(x, y, (globeExtent(p) - 2) * px, 0, TAU);
-        ctx.fill();
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = s.selection.planet !== null && s.selection.planet !== p.id ? 1 - VEIL : 1;
-        if (p.moons.length > 0) drawMoons(ctx, s, p, x, y, px, hair);
+        owner = i;
+        ctx.globalAlpha = chosen === i ? 1 : veil;
+        if (p.moons.length > 0) drawMoonBodies(ctx, s, p, x, y, px, hair, hidden);
         ctx.globalAlpha = 1;
-        if (s.selection.planet === p.id) drawPieceRings(ctx, s, p, x, y, px, hair);
-        if (s.selection.hover?.kind === 'planet' && s.selection.hover.id === p.id && s.selection.planet !== p.id) {
+        if (chosen === i) drawPieceRings(ctx, s, p, x, y, px, hair);
+        if (s.selection.hover?.kind === 'planet' && s.selection.hover.id === p.id && chosen !== i) {
           ring(ctx, x, y, (globeExtent(p) + 1.5) * px, PALETTE['--ink'], ORBIT_WIDTH * hair);
         }
       }
+      frame = null;
 
       drawConstellationLines(ctx, s);
       drawFactories(ctx, s);
@@ -570,8 +634,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         drawConstellationNames(ctx, s);
         if (s.changed) layoutLabels(ctx, s);
         drawLabels(ctx, s);
-        const focused = s.selection.planet === null ? -1 : model.planets.findIndex((p) => p.id === s.selection.planet);
-        if (minPx === 0 && focused >= 0 && placed.seen[focused] === 1) drawNotes(ctx, s, model.planets[focused]!, placed.x[focused]!, placed.y[focused]!, placed.px[focused]! * placed.k[focused]!);
+        if (minPx === 0 && chosen >= 0 && placed.seen[chosen] === 1) drawNotes(ctx, s, model.planets[chosen]!, placed.x[chosen]!, placed.y[chosen]!, placed.px[chosen]! * placed.k[chosen]!);
       }
 
       // The double ruled frame, fixed to the screen. Its insets scale with the window as every scene size does;
@@ -586,6 +649,15 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   };
 }
 
+
+/** Clears a disc of the overlay, so the WebGL scene under it shows through. */
+function clearDisc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+}
 
 function ring(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, colour: string, width: number): void {
   ctx.strokeStyle = colour;
