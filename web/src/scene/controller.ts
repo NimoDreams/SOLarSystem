@@ -3,11 +3,12 @@
 // for the re-rank beat, then the planets glide to it. No React, no drawing: SkyView feeds it the pointer, the keys,
 // the models and the clock, and reads its state each frame.
 import { SCENE } from './legend.js';
-import { clampCamera, focusTarget, LANDING, stepCamera, turnDelta } from './sky/camera.js';
+import { clampCamera, clampTilt, focusTarget, LANDING, stepCamera, turnDelta } from './sky/camera.js';
 import { blendInto, blendPlace, easeInOut, placesOf, samePlaces, scalePlanet } from './sky/glide.js';
 import type { PlanetPlace } from './sky/layout.js';
 import { memberIds } from './sky/constellations.js';
 import { seatModel } from './sky/model.js';
+import { wrapAz } from './sky/project.js';
 import type { Camera, Hit, Selection, SkyConstellation, SkyModel, SkyPlanet, Viewport } from './types.js';
 
 export interface ControllerState {
@@ -77,6 +78,8 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   let moved = false;
   /** The planet the target is the focus of, until something else moves the camera: a new size or model re-aims it. */
   let focusOn: string | null = null;
+  /** The focus is the strip's (compact): the planet centred at the zoom the camera has, not zoomed in on. */
+  let centred = false;
   /** While replaying, a selected coin that is not a body at the replayed moment is held, not dropped (plan 5, call 5). */
   let holding = false;
   /** The coin held: selected, but not ringed until a model has it again. */
@@ -120,6 +123,28 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     const drawn = glide === null ? p : (drawnModel()?.planets.find((q) => q.id === p.id) ?? p);
     target = clampCamera(focusTarget(drawn.place.dir, drawn.place.radius, vp ?? REFERENCE));
     focusOn = p.id;
+    centred = false;
+  }
+
+  /**
+   * The strip's focus: the target is the planet's place as drawn (mid-glide, part of the way), at the zoom it has.
+   * Written into the target in place, as it is re-aimed every frame of a glide.
+   */
+  function centre(id: string): void {
+    const to = layout?.get(id);
+    if (to === undefined) return;
+    const from = glide?.places.get(id);
+    const dir = glide !== null && from !== undefined ? blendInto(scratch, from, to, glide.k) : to.dir;
+    target.az = wrapAz(dir.az);
+    target.tilt = clampTilt(dir.el);
+    focusOn = id;
+    centred = true;
+  }
+
+  /** The focus re-aimed, the strip's or the wide sky's. */
+  function refocus(p: SkyPlanet): void {
+    if (centred) centre(p.id);
+    else focus(p);
   }
 
   /** Where every planet is drawn now (mid-glide, part of the way). */
@@ -185,7 +210,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       if (planet !== undefined) {
         const coin = coinOn(planet, s.coin ?? held);
         selection = s.planet === planet.id && s.coin === coin && s.star === null && s.hover === hover ? s : { planet: planet.id, coin, star: null, constellation: null, hover };
-        if (focusOn === planet.id) focus(planet);
+        if (focusOn === planet.id) refocus(planet);
       } else if (star !== undefined) {
         // The company is still there, now as a star: it stays selected, and its coin goes. Its constellation stays
         // while the star is still seated in it; otherwise the company wins (call 6).
@@ -273,7 +298,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       if (!(finite(size.w, size.h, size.scale) && size.w > 0 && size.h > 0 && size.scale > 0)) return;
       vp = size;
       const p = focusOn === null ? undefined : planetOf(focusOn);
-      if (p !== undefined) focus(p);
+      if (p !== undefined) refocus(p);
     },
 
     /**
@@ -305,16 +330,22 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
 
     /**
      * Lets the wall clock reach `nowMs`: a glide moves on (and ends), and a waiting layout goes on screen if it may.
-     * A focused planet that is gliding is followed.
+     * A focused planet that is gliding is followed. The strip's focus is followed to the place the glide ends at too,
+     * with nothing allocated: it is re-aimed every frame of a glide.
      */
     update(nowMs: number): void {
       if (!Number.isFinite(nowMs)) return;
+      const gliding = glide !== null;
       if (glide !== null) {
         const t = (nowMs - glide.startMs) / (SCENE.rerankGlideSec * 1000);
         if (t >= 1 || reduced) glide = null;
         else glide.k = easeInOut(t);
       }
       if (waiting && mayApply(nowMs)) apply(nowMs);
+      if (focusOn !== null && centred) {
+        if (gliding || glide !== null) centre(focusOn);
+        return;
+      }
       const p = focusOn === null ? undefined : planetOf(focusOn);
       if (p !== undefined && glide !== null) focus(p);
     },
@@ -407,6 +438,14 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     /** Turns to an azimuth and an elevation (level when none is given, within the tilt limit), at the zoom it has. */
     turnTo(az: number, tilt = 0): void {
       aim({ az, tilt, zoom: target.zoom });
+    },
+
+    /**
+     * Turns to a planet, centred, at the zoom it has (the strip never zooms in), and keeps it centred while it glides,
+     * until something else moves the camera: a drag, a key, another turn. Not a planet on screen: nothing moves.
+     */
+    centreOn(id: string): void {
+      if (planetOf(id) !== undefined) centre(id);
     },
 
     /**

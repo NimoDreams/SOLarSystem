@@ -49,6 +49,9 @@ function asStar(id: string): Data['companies'] {
   });
 }
 
+/** True when the renderer was last handed the model a glide was going to: the glide is over. */
+const controllerGlideOver = (calls: { models: SkyModel[] }, to: SkyModel): boolean => calls.models.at(-1) === to;
+
 /** How far apart two azimuths are, the shorter way round, in degrees. */
 const azGap = (a: number, b: number): number => Math.abs((((a - b) % 360) + 540) % 360 - 180);
 
@@ -1073,7 +1076,7 @@ describe('SkyView: turning, picking and the URL', () => {
       expect(calls.selections.at(-1)).toMatchObject({ planet: p.id });
     });
 
-    it('wide: new data that moves the selected planet turns nothing through turnStrip', () => {
+    it('wide: new data that moves the selected planet leaves the camera where it was', () => {
       const { calls, store, model } = setup();
       const p = model.planets.find((x) => x.heatRank !== null && azGap(starDir(x.id).az, x.place.dir.az) > 20)!;
       act(() => {
@@ -1082,7 +1085,7 @@ describe('SkyView: turning, picking and the URL', () => {
       });
       settle();
       const focused = camera(calls);
-      expect(focused.az).toBeCloseTo(focusTarget(p.place.dir, p.place.radius, VP).az, 2);
+      expect(azGap(focused.az, focusTarget(p.place.dir, p.place.radius, VP).az)).toBeLessThan(1e-2);
       store.update({ companies: asStar(p.id) });
       settle();
       // Still selected, now as a star somewhere else: the wide sky stays where the visitor was looking.
@@ -1091,6 +1094,36 @@ describe('SkyView: turning, picking and the URL', () => {
       const moved = calls.models.at(-1)!.stars.find((x) => x.id === p.id)!;
       expect(azGap(moved.dir.az, p.place.dir.az)).toBeGreaterThan(20);
       expect(camera(calls)).toEqual(focused);
+    });
+
+    it('wide: a planet selected mid-glide is followed, zoomed in on, as before', () => {
+      let wall = 10_000;
+      vi.spyOn(performance, 'now').mockImplementation(() => wall);
+      const { calls, store, model } = setup();
+      store.update({ companies: replayCompanies(SAMPLE.companies!, null, 1) });
+      wall += SCENE.rerankEverySec * 1000;
+      runFrame();
+      const to = calls.blends.at(-1)!.to;
+      const p = model.planets.find((x) => azGap(x.place.dir.az, to.planets.find((y) => y.id === x.id)!.place.dir.az) > 5)!;
+      const end = to.planets.find((x) => x.id === p.id)!.place;
+      wall += (SCENE.rerankGlideSec * 1000) / 2;
+      runFrame();
+      act(() => {
+        window.history.pushState(null, '', `/?company=${p.id}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      // The rest of the glide, a tenth at a time, then the camera's ease.
+      for (let i = 0; i < 6; i++) {
+        wall += (SCENE.rerankGlideSec * 1000) / 10;
+        runFrame(100);
+      }
+      expect(controllerGlideOver(calls, to)).toBe(true);
+      settle();
+      // The wide focus: zoomed in, the planet left of centre for its panel, near where the glide ended it.
+      const want = focusTarget(end.dir, end.radius, VP);
+      expect(camera(calls).zoom).toBeGreaterThan(SCENE.stripZoom);
+      expect(azGap(camera(calls).az, want.az)).toBeLessThan(1);
+      expect(Math.abs(camera(calls).tilt - want.tilt)).toBeLessThan(1);
     });
   });
 });
@@ -1724,7 +1757,7 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
     const p = model.planets.find((x) => x.heatRank !== null && azGap(starDir(x.id).az, x.place.dir.az) > 20)!;
     goTo(`?company=${encodeURIComponent(p.id)}`);
     settle();
-    expect(camera(calls).az).toBeCloseTo(p.place.dir.az, 3);
+    expect(azGap(camera(calls).az, p.place.dir.az)).toBeLessThan(1e-3);
     expect(camera(calls).tilt).toBeCloseTo(p.place.dir.el, 3);
     // The data makes it a star: still selected, now somewhere else.
     store.update({ companies: asStar(p.id) });
@@ -1747,7 +1780,7 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
     const p = model.planets.find((x) => x.heatRank === 5)!;
     goTo(`?company=${encodeURIComponent(p.id)}`);
     settle();
-    expect(camera(calls).az).toBeCloseTo(p.place.dir.az, 3);
+    expect(azGap(camera(calls).az, p.place.dir.az)).toBeLessThan(1e-3);
     // The visitor drags sideways after selecting.
     drag(sky, { x: 200, y: 150 }, { x: 260, y: 150 });
     settle();
@@ -1767,5 +1800,57 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
     settle();
     expect(calls.selections.at(-1)).toMatchObject({ planet: p.id });
     expect(camera(calls)).toEqual(dragged);
+  });
+
+  describe('compact: a planet selected while the planets glide (polish design, goal 3)', () => {
+    /** Mounts the strip, starts a re-rank glide and runs it half-way; returns a planet that moves by more than 5 degrees. */
+    function midGlide() {
+      const wall = { ms: 10_000 };
+      vi.spyOn(performance, 'now').mockImplementation(() => wall.ms);
+      const s = setup();
+      s.store.update({ companies: replayCompanies(SAMPLE.companies!, null, 1) });
+      wall.ms += SCENE.rerankEverySec * 1000;
+      runFrame();
+      const to = s.calls.blends.at(-1)!.to;
+      const placeIn = (m: SkyModel, id: string) => m.planets.find((x) => x.id === id)!.place;
+      const p = s.model.planets.find((x) => azGap(x.place.dir.az, placeIn(to, x.id).dir.az) > 5 && Math.abs(placeIn(to, x.id).dir.el) < SCENE.tiltLimitDeg)!;
+      wall.ms += (SCENE.rerankGlideSec * 1000) / 2;
+      runFrame();
+      expect(s.calls.blends.at(-1)!.k).toBeCloseTo(0.5, 9);
+      /** The rest of the glide, a tenth at a time. */
+      const finish = (): void => {
+        for (let i = 0; i < 6; i++) {
+          wall.ms += (SCENE.rerankGlideSec * 1000) / 10;
+          runFrame(100);
+        }
+        expect(controllerGlideOver(s.calls, to)).toBe(true);
+      };
+      return { ...s, p, end: placeIn(to, p.id), finish };
+    }
+
+    it('compact: a planet selected mid-glide is still in the middle of the strip when the glide ends', () => {
+      const { calls, p, end, finish } = midGlide();
+      goTo(`?company=${encodeURIComponent(p.id)}`);
+      finish();
+      settle();
+      expect(calls.selections.at(-1)).toMatchObject({ planet: p.id });
+      expect(azGap(camera(calls).az, end.dir.az)).toBeLessThan(1e-3);
+      expect(camera(calls).tilt).toBeCloseTo(end.dir.el, 3);
+      expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+    });
+
+    it('compact: after a drag mid-glide the strip is not pulled back to the planet', () => {
+      const { calls, sky, p, end, finish } = midGlide();
+      goTo(`?company=${encodeURIComponent(p.id)}`);
+      runFrame(100);
+      drag(sky, { x: 200, y: 150 }, { x: 260, y: 150 });
+      settle();
+      const dragged = camera(calls);
+      expect(search().get('company')).toBe(p.id);
+      finish();
+      settle();
+      expect(camera(calls)).toEqual(dragged);
+      expect(azGap(camera(calls).az, end.dir.az)).toBeGreaterThan(1);
+    });
   });
 });

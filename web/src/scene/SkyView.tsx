@@ -227,6 +227,11 @@ export function SkyView(p: SkyViewProps): JSX.Element {
    */
   const turnStrip = (): void => {
     const s = controller.state().selection;
+    // A planet is centred and followed while it glides: a selection made mid-glide stays in the middle of the strip.
+    if (s.planet !== null) {
+      controller.centreOn(s.planet);
+      return;
+    }
     const dir = facing(s, controller.drawn() ?? live.current.model);
     if (dir !== undefined) controller.turnTo(dir.az, dir.el);
     else if (s.planet === null && s.star === null && s.constellation === null) controller.turnTo(controller.state().target.az);
@@ -401,6 +406,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     if (compact && !nothing(before) && nothing(after)) controller.turnTo(controller.state().target.az);
     else if (compact && !nothing(after)) {
       const now = facing(after, controller.drawn() ?? model);
+      // With no place before (nothing of it was in the model), turning to it is at worst a repeat of the turn that
+      // selected it: the same target again.
       if (now !== undefined && (was === undefined || was.az !== now.az || was.el !== now.el)) turnStrip();
     }
     state.push();
