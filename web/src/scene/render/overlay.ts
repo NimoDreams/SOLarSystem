@@ -135,10 +135,12 @@ export interface Overlay {
  * `compact`: the strip under 900 px (call 10). No text is drawn smaller than SCENE.stripTextMinPx, and a planet's
  * label is its name alone: the "N bodies" line is dropped rather than crowd the names at that size. At that size the
  * callouts would overlap one another too, so a selected planet draws no moon names or leader-line notes and a selected
- * constellation no vertex tickers: the panel under the strip lists them all.
+ * constellation no vertex tickers: the panel under the strip lists them all. It draws no frame of its own: the strip's
+ * border is its frame.
  */
 export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } = { reducedMotion: false }): Overlay {
-  const minPx = o.compact === true ? SCENE.stripTextMinPx : 0;
+  const compact = o.compact === true;
+  const minPx = compact ? SCENE.stripTextMinPx : 0;
   /** A text size as drawn: floored in the strip. */
   const tx = (size: number): number => textPx(size, minPx);
   let texts = new WeakMap<SkyPlanet, LabelText>();
@@ -638,7 +640,9 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       }
 
       // The double ruled frame, fixed to the screen. Its insets scale with the window as every scene size does;
-      // its line widths do not. Each line lies inside its inset, as a border would.
+      // its line widths do not. Each line lies inside its inset, as a border would. The strip draws none: its own
+      // border is its frame (polish design, goal 6).
+      if (compact) return;
       ctx.strokeStyle = PALETTE['--ink-35'];
       for (const [inset, width] of FRAME) {
         const at = inset * vp.scale + width / 2;

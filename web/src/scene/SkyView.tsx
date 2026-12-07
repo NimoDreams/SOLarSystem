@@ -22,7 +22,7 @@ import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
 import { repeatBodies, STRESS_LABEL, stressTarget } from './stress.js';
-import type { BeltPieces, Camera, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from './types.js';
+import type { BeltPieces, Camera, Dir, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from './types.js';
 import '../cards/cards.css';
 import './scene.css';
 
@@ -47,6 +47,14 @@ const pixelRatio = (): number => {
 };
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${count(n)} ${n === 1 ? one : many}`;
+
+/** Where a selection is in `m`: its planet's place, its star, or its constellation's centre; undefined when none is there. */
+function facing(s: Selection, m: SkyModel): Dir | undefined {
+  if (s.planet !== null) return m.planets.find((x) => x.id === s.planet)?.place.dir;
+  if (s.star !== null) return m.stars.find((x) => x.id === s.star)?.dir;
+  if (s.constellation !== null) return m.constellations.find((x) => x.id === s.constellation)?.centre;
+  return undefined;
+}
 
 /** A company, coin and constellation as one string, to tell one URL selection from another. */
 const keyOf = (company: string | null, coin: string | null, constellation: string | null): string => JSON.stringify([company, coin, constellation]);
@@ -219,15 +227,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
    */
   const turnStrip = (): void => {
     const s = controller.state().selection;
-    const m = controller.drawn() ?? live.current.model;
-    const dir =
-      s.planet !== null
-        ? m.planets.find((x) => x.id === s.planet)?.place.dir
-        : s.star !== null
-          ? m.stars.find((x) => x.id === s.star)?.dir
-          : s.constellation !== null
-            ? m.constellations.find((x) => x.id === s.constellation)?.centre
-            : undefined;
+    const dir = facing(s, controller.drawn() ?? live.current.model);
     if (dir !== undefined) controller.turnTo(dir.az, dir.el);
     else if (s.planet === null && s.star === null && s.constellation === null) controller.turnTo(controller.state().target.az);
   };
@@ -388,14 +388,21 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   replayedNow.current = sky.replaying;
   useEffect(() => {
     const state = live.current;
-    state.model = model;
     const before = controller.state().selection;
+    const was = facing(before, controller.drawn() ?? state.model);
+    state.model = model;
     controller.holdCoins(replayedNow.current);
     controller.offerModel(model, wallMs());
     const after = controller.state().selection;
-    // The data let go of all that was selected: the strip steps back level, as from Esc.
+    // The data let go of all that was selected: the strip steps back level, as from Esc. The data moved what is
+    // still selected (a planet now a star, a star seated elsewhere): the strip turns to its new place. A selected
+    // planet's place is held until it is let go, so a re-rank alone moves nothing and turns nothing.
     const nothing = (x: Selection): boolean => x.planet === null && x.star === null && x.constellation === null;
     if (compact && !nothing(before) && nothing(after)) controller.turnTo(controller.state().target.az);
+    else if (compact && !nothing(after)) {
+      const now = facing(after, controller.drawn() ?? model);
+      if (now !== undefined && (was === undefined || was.az !== now.az || was.el !== now.el)) turnStrip();
+    }
     state.push();
     const v = latestView.current;
     const patch: { company?: null; coin?: null; constellation?: null } = {};

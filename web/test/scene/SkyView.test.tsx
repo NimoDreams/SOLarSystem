@@ -7,9 +7,10 @@ import type { Data, LoadedPlanet } from '../../src/data/store.js';
 import { readMeta, readMoons, readPlanet, readSystem } from '../../src/data/validate.js';
 import { pick } from '../../src/scene/pick.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
-import { focusTarget } from '../../src/scene/sky/camera.js';
+import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
 import { money } from '../../src/format.js';
 import { coinName, planetLabel } from '../../src/scene/sky/labels.js';
+import { starDir } from '../../src/scene/sky/layout.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import { planetOnScreen, project } from '../../src/scene/sky/project.js';
 import { SCENE } from '../../src/scene/legend.js';
@@ -38,6 +39,18 @@ function sampleData(): Partial<Data> {
 }
 
 const SAMPLE = sampleData();
+
+/** The sample's companies with `id` turned from a planet into a star: new data that moves a company across the sky. */
+function asStar(id: string): Data['companies'] {
+  return SAMPLE.companies!.map((c) => {
+    if (c.id !== id) return c;
+    const { planet: _gone, ...rest } = c;
+    return { ...rest, kind: 'star' as const, heatRank: null, ratio: null, surging: false, newPlanet: false, weight: null };
+  });
+}
+
+/** How far apart two azimuths are, the shorter way round, in degrees. */
+const azGap = (a: number, b: number): number => Math.abs((((a - b) % 360) + 540) % 360 - 180);
 
 /** The sample's planet file of a company, as the store's loader gives it. */
 function samplePlanet(id: string): LoadedPlanet | null {
@@ -1059,6 +1072,26 @@ describe('SkyView: turning, picking and the URL', () => {
       expect(camera(calls).az).toBeCloseTo(focusTarget(planet.place.dir, planet.place.radius, VP).az, 2);
       expect(calls.selections.at(-1)).toMatchObject({ planet: p.id });
     });
+
+    it('wide: new data that moves the selected planet turns nothing through turnStrip', () => {
+      const { calls, store, model } = setup();
+      const p = model.planets.find((x) => x.heatRank !== null && azGap(starDir(x.id).az, x.place.dir.az) > 20)!;
+      act(() => {
+        window.history.pushState(null, '', `/?company=${p.id}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      settle();
+      const focused = camera(calls);
+      expect(focused.az).toBeCloseTo(focusTarget(p.place.dir, p.place.radius, VP).az, 2);
+      store.update({ companies: asStar(p.id) });
+      settle();
+      // Still selected, now as a star somewhere else: the wide sky stays where the visitor was looking.
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(p.id)}`);
+      expect(calls.selections.at(-1)).toMatchObject({ planet: null, star: p.id });
+      const moved = calls.models.at(-1)!.stars.find((x) => x.id === p.id)!;
+      expect(azGap(moved.dir.az, p.place.dir.az)).toBeGreaterThan(20);
+      expect(camera(calls)).toEqual(focused);
+    });
   });
 });
 
@@ -1683,5 +1716,56 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
     settle();
     expect(camera(calls).tilt).toBeCloseTo(solana.centre.el, 3);
     expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+  });
+
+  it('compact: when new data moves the selected planet, the strip turns to its new place', () => {
+    const { calls, store, model } = setup();
+    // A planet whose place as a star is well round the sky from its place as a planet.
+    const p = model.planets.find((x) => x.heatRank !== null && azGap(starDir(x.id).az, x.place.dir.az) > 20)!;
+    goTo(`?company=${encodeURIComponent(p.id)}`);
+    settle();
+    expect(camera(calls).az).toBeCloseTo(p.place.dir.az, 3);
+    expect(camera(calls).tilt).toBeCloseTo(p.place.dir.el, 3);
+    // The data makes it a star: still selected, now somewhere else.
+    store.update({ companies: asStar(p.id) });
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(p.id)}`);
+    settle();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: null, star: p.id });
+    const moved = calls.models.at(-1)!.stars.find((x) => x.id === p.id)!;
+    expect(azGap(moved.dir.az, p.place.dir.az)).toBeGreaterThan(20);
+    // The strip turned to its new place, centred, at the strip zoom.
+    const want = clampCamera({ az: moved.dir.az, tilt: moved.dir.el, zoom: SCENE.stripZoom });
+    expect(azGap(camera(calls).az, want.az)).toBeLessThan(1e-3);
+    expect(camera(calls).tilt).toBeCloseTo(want.tilt, 3);
+    expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+  });
+
+  it('compact: new data that leaves the selected planet where it was does not turn the strip', () => {
+    let wall = 10_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => wall);
+    const { calls, sky, store, model } = setup();
+    const p = model.planets.find((x) => x.heatRank === 5)!;
+    goTo(`?company=${encodeURIComponent(p.id)}`);
+    settle();
+    expect(camera(calls).az).toBeCloseTo(p.place.dir.az, 3);
+    // The visitor drags sideways after selecting.
+    drag(sky, { x: 200, y: 150 }, { x: 260, y: 150 });
+    settle();
+    const dragged = camera(calls);
+    expect(azGap(dragged.az, p.place.dir.az)).toBeGreaterThan(1);
+    expect(search().get('company')).toBe(p.id);
+    // New ranks arrive, past the beat: the selected planet's place is held, so it is where it was.
+    store.update({ companies: replayCompanies(SAMPLE.companies!, null, 1) });
+    wall += SCENE.rerankEverySec * 1000;
+    settle();
+    const now = calls.models.at(-1)!.planets.find((x) => x.id === p.id)!;
+    expect(now.heatRank).not.toBe(p.heatRank);
+    expect(now.place.dir).toEqual(p.place.dir);
+    expect(camera(calls)).toEqual(dragged);
+    // New content at the same place (a body gone) turns nothing either.
+    store.update({ companies: SAMPLE.companies!.map((c) => (c.id === p.id ? { ...c, planet: { ...c.planet!, bodies: c.planet!.bodies.slice(1) } } : c)) });
+    settle();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: p.id });
+    expect(camera(calls)).toEqual(dragged);
   });
 });
