@@ -4,6 +4,7 @@ import { PALETTE } from '../../src/scene/palette.js';
 import { globeExtent } from '../../src/scene/render/globe.js';
 import { createOverlay, textPx, VEIL, type OverlayScene } from '../../src/scene/render/overlay.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
+import { project } from '../../src/scene/sky/project.js';
 import type { Camera, Hit, Selection, SkyConstellation, Viewport } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
@@ -23,14 +24,14 @@ type Op =
 /**
  * A 2D context that records strokes (with the alpha, colour and glow they were made with) and the text drawn, and in
  * `ops`, in call order, every ellipse, arc, fill and stroke (with the composite and alpha at the call), and in `rects`
- * every strokeRect (with the colour and width it was made with).
+ * every strokeRect (with the colour and width it was made with). Each text carries the alignment it was drawn with.
  */
 function recorder() {
   const strokes: Array<{ alpha: number; colour: string; blur: number; width: number }> = [];
-  const texts: Array<{ text: string; x: number; y: number; alpha: number; colour: string; font: string }> = [];
+  const texts: Array<{ text: string; x: number; y: number; alpha: number; colour: string; font: string; align: string }> = [];
   const ops: Op[] = [];
   const rects: Array<{ colour: string; width: number }> = [];
-  const state = { globalAlpha: 1, globalCompositeOperation: 'source-over', strokeStyle: '', fillStyle: '', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '' };
+  const state = { globalAlpha: 1, globalCompositeOperation: 'source-over', strokeStyle: '', fillStyle: '', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '', textAlign: 'start' };
   const saved: Array<typeof state> = [];
   const ctx = new Proxy(state as Record<string, unknown>, {
     get(target, key) {
@@ -45,7 +46,7 @@ function recorder() {
           strokes.push({ alpha: state.globalAlpha, colour: state.strokeStyle, blur: state.shadowBlur, width: state.lineWidth });
         };
       if (key === 'strokeRect') return () => rects.push({ colour: state.strokeStyle, width: state.lineWidth });
-      if (key === 'fillText') return (text: string, x: number, y: number) => texts.push({ text, x, y, alpha: state.globalAlpha, colour: state.fillStyle, font: state.font });
+      if (key === 'fillText') return (text: string, x: number, y: number) => texts.push({ text, x, y, alpha: state.globalAlpha, colour: state.fillStyle, font: state.font, align: state.textAlign });
       if (key === 'measureText') return (text: string) => ({ width: 7 * text.length });
       if (key in target) return target[key as string];
       return () => undefined;
@@ -179,6 +180,96 @@ describe('the overlay draws constellations (visual direction 5.7)', () => {
     const member = recorder();
     createOverlay().draw(member.ctx, scene([level], { selection: { constellation: 'solana', star: 'longticker' } }));
     expect(member.texts.find((t) => t.text === 'Solana')!.x).toBe(name.x);
+  });
+
+  // The ticker gap is (STAR_RING + 6) reference px; the recorder measures 7 px a character.
+  const GAP = 15;
+  const at = (c: SkyConstellation, i: number) => project(c.vertices[i]!.dir, CAM, VP)!;
+
+  it('a selected constellation\u2019s ticker moves off a line that runs right from its star', () => {
+    const pair = constellation('solana', { az: 10, el: 23 }, [{ az: -3, el: 0 }, { az: 3, el: 0 }], [[0, 1]], ['a', 'b']);
+    const r = recorder();
+    createOverlay().draw(r.ctx, scene([pair], { selection: { constellation: 'solana' } }));
+    const a = r.texts.find((t) => t.text === 'A')!;
+    const b = r.texts.find((t) => t.text === 'B')!;
+    const p0 = at(pair, 0);
+    const p1 = at(pair, 1);
+    expect(a.align).toBe('right');
+    expect(a.x).toBeLessThan(p0.x);
+    expect(a.x).toBeCloseTo(p0.x - GAP, 5);
+    expect(a.y).toBeCloseTo(p0.y, 5);
+    // Nothing runs right from the last vertex: its ticker stays on the right.
+    expect(b.align).toBe('left');
+    expect(b.x).toBeCloseTo(p1.x + GAP, 5);
+  });
+
+  it('a ticker with no free side is not drawn, and the name still sits past the right-most ticker drawn', () => {
+    // Vertex 0 has lines right, left, up and down; vertex 1, at the right end, is free on its right.
+    const cross = constellation(
+      'solana',
+      { az: 10, el: 23 },
+      [{ az: 0, el: 0 }, { az: 4, el: 0 }, { az: -4, el: 0 }, { az: 0, el: 3 }, { az: 0, el: -3 }],
+      [[0, 1], [0, 2], [0, 3], [0, 4]],
+      ['a', 'b', null, null, null],
+    );
+    const r = recorder();
+    createOverlay().draw(r.ctx, scene([cross], { selection: { constellation: 'solana' } }));
+    expect(r.texts.map((t) => t.text).sort()).toEqual(['B', 'Solana']);
+    const b = r.texts.find((t) => t.text === 'B')!;
+    expect(b.align).toBe('left');
+    expect(b.x).toBeCloseTo(at(cross, 1).x + GAP, 5);
+    expect(r.texts.find((t) => t.text === 'Solana')!.x).toBeGreaterThan(b.x + 7 * 'B'.length);
+    // Its lines are all drawn: hiding a ticker hides nothing else.
+    expect(r.gold()).toHaveLength(4);
+  });
+
+  it('a member star\u2019s own label is taken: no ticker is placed over it', () => {
+    // Vertex 1 sits just right of vertex 0: with 'a' selected, B's ticker on its right is clear of lines and stars,
+    // but A's own label (drawn right of A) reaches past B, so B's ticker is placed elsewhere.
+    const pair = constellation('solana', { az: 10, el: 23 }, [{ az: 0, el: 0 }, { az: 0.4, el: 0 }], [], ['a', 'b']);
+    const p0 = at(pair, 0);
+    const p1 = at(pair, 1);
+    expect(p1.x - p0.x).toBeGreaterThan(5);
+    expect(p1.x - p0.x).toBeLessThan(GAP);
+    const r = recorder();
+    createOverlay().draw(r.ctx, scene([pair], { selection: { constellation: 'solana', star: 'a' } }));
+    const own = r.texts.filter((t) => t.text === 'A');
+    expect(own).toHaveLength(1);
+    // A ticker's box is a line of text tall: its size times SCENE.tickerLine.
+    expect(SCENE.tickerLine).toBe(1.2);
+    const h = Number(/([\d.]+)px/.exec(own[0]!.font)![1]) * SCENE.tickerLine;
+    const label = { x: own[0]!.x, y: own[0]!.y - h / 2, w: 7, h };
+    expect(label.x).toBeCloseTo(p0.x + GAP, 5);
+    const b = r.texts.find((t) => t.text === 'B')!;
+    const left = b.align === 'right' ? b.x - 7 : b.align === 'center' ? b.x - 3.5 : b.x;
+    const box = { x: left, y: b.y - h / 2, w: 7, h };
+    const overlap = box.x < label.x + label.w && label.x < box.x + box.w && box.y < label.y + label.h && label.y < box.y + box.h;
+    expect(overlap).toBe(false);
+    expect(b.align).not.toBe('left');
+  });
+
+  it('a selected constellation with no star seated draws only its name, past the right-most vertex', () => {
+    const empty = constellation('solana', { az: 10, el: 23 }, [{ az: -4, el: 3 }, { az: 4, el: -3 }, { az: 0, el: 0 }], [[0, 1], [1, 2]], [null, null, null]);
+    const r = recorder();
+    expect(() => createOverlay().draw(r.ctx, scene([empty], { selection: { constellation: 'solana' } }))).not.toThrow();
+    expect(r.texts.map((t) => t.text)).toEqual(['Solana']);
+    const rightMost = Math.max(...[0, 1, 2].map((i) => at(empty, i).x));
+    expect(r.texts[0]!.x).toBeGreaterThan(rightMost);
+    expect(r.gold()).toHaveLength(2);
+  });
+
+  it('a vertex behind the viewer blocks nothing and places nothing', () => {
+    // Vertex 1 is behind the viewer; the line from vertex 0 toward it is not drawn and does not move A's ticker.
+    const behind = constellation('solana', { az: 10, el: 23 }, [{ az: 0, el: 0 }, { az: 150, el: 0 }, { az: -4, el: 0 }], [[0, 1], [2, 0]], ['a', 'b', null]);
+    expect(project(behind.vertices[1]!.dir, CAM, VP)).toBeNull();
+    const r = recorder();
+    expect(() => createOverlay().draw(r.ctx, scene([behind], { selection: { constellation: 'solana' } }))).not.toThrow();
+    expect(r.texts.map((t) => t.text).sort()).toEqual(['A', 'Solana']);
+    const a = r.texts.find((t) => t.text === 'A')!;
+    expect(a.align).toBe('left');
+    expect(a.x).toBeCloseTo(at(behind, 0).x + GAP, 5);
+    expect(r.texts.find((t) => t.text === 'Solana')!.x).toBeGreaterThan(a.x + 7 * 'A'.length);
+    expect(r.gold()).toHaveLength(1);
   });
 });
 
@@ -329,7 +420,7 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
     expect(c.map((q) => [q.x, q.y])).toEqual([[900, 400], [BIG.x, BIG.y]]);
   });
 
-  it('draws the selected planet’s orbits after its neighbours are cleared, at full alpha', () => {
+  it('draws the selected planet\u2019s orbits after its neighbours are cleared, at full alpha', () => {
     const ops = run(pair({ selected: 'big' }));
     const c = clears(ops);
     const smallClear = c.find((q) => q.x === 900 && q.y === 400)!;
@@ -343,7 +434,7 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
     expect(after.map((q) => [q.x, q.y, q.r])).toEqual([[BIG.x, BIG.y, globeExtent(big) + SCENE.orbitClear]]);
   });
 
-  it('draws a neighbour’s orbits veiled and before the clears when another planet is selected', () => {
+  it('draws a neighbour\u2019s orbits veiled and before the clears when another planet is selected', () => {
     const ops = run(pair({ selected: 'big' }));
     const theirs = ellipsesOf(ops, { x: 900, y: 400 });
     expect(theirs).toHaveLength(1);
@@ -366,7 +457,7 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
     expect(ellipsesOf(ops, BIG)).toEqual([]);
   });
 
-  it('does not draw a moon whose centre is inside another planet’s cleared disc, unless its planet is selected', () => {
+  it('does not draw a moon whose centre is inside another planet\u2019s cleared disc, unless its planet is selected', () => {
     const at = moonPosition(big.belt, big.moons[0]!, 0);
     const m = { x: BIG.x + at.x * big.place.radius, y: BIG.y + at.y * big.place.radius };
     // The small planet a little off the moon, so its own clear is not traced at the moon's centre.

@@ -6,7 +6,7 @@ import { count } from '../../format.js';
 import { SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
 import { piecePoint, piecePosition } from '../sky/belt.js';
-import { coinName, planetLabel, sceneLabel, visibleLabels } from '../sky/labels.js';
+import { coinName, placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../sky/labels.js';
 import { moonPosition } from '../sky/moons.js';
 import { planetScale, project } from '../sky/project.js';
 import type { Camera, Selection, SkyConstellation, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
@@ -391,36 +391,23 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
 
   /**
    * Each constellation's name in the italic display face, right of the shape and level with its centre; a selected
-   * one's seated vertices each labelled with the ticker in upper case. The name sits past the shape's rightmost point
-   * and, when selected, past the end of every ticker label (the selected star's own label is at the same place). A
-   * ticker of the selected star is left to its own label.
+   * one's seated vertices in view each labelled with the ticker in upper case, beside its star on the first side that
+   * is free of the other tickers, of the shape's stars and of its lines (`placeTickers`), and not drawn when no side is
+   * free. The name sits past the shape's rightmost point and, when selected, past the end of every ticker drawn and of
+   * the selected star's own label (drawn right of its star, where its ticker would be). A ticker of the selected star
+   * is left to that label.
    */
   function drawConstellationNames(ctx: CanvasRenderingContext2D, s: OverlayScene): void {
     const k = s.vp.scale;
-    const tickerFont = italic(tx(TYPE['--size-sub-label'] * k * 1.1));
+    const tickerPx = tx(TYPE['--size-sub-label'] * k * 1.1);
+    const tickerFont = italic(tickerPx);
     const tickerGap = (STAR_RING + 6) * k;
     for (const c of s.model.constellations) {
       const at = corners.get(c.id);
       if (at === undefined) continue;
-      const selected = s.selection.constellation === c.id;
       let right = Number.NEGATIVE_INFINITY;
-      const tickers: Array<{ text: string; x: number; y: number }> = [];
-      ctx.font = tickerFont;
-      c.vertices.forEach((v, i) => {
-        const p = at[i];
-        if (p == null) return;
-        right = Math.max(right, p.x);
-        if (!selected || v.star === null || minPx > 0) return;
-        const text = sceneLabel(v.ticker).toUpperCase();
-        right = Math.max(right, p.x + tickerGap + ctx.measureText(text).width);
-        if (v.star !== s.selection.star) tickers.push({ text, x: p.x + tickerGap, y: p.y });
-      });
-      if (selected && minPx === 0) {
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = PALETTE['--ink'];
-        for (const t of tickers) ctx.fillText(t.text, t.x, t.y);
-      }
+      for (const p of at) if (p != null) right = Math.max(right, p.x);
+      if (s.selection.constellation === c.id && minPx === 0) right = Math.max(right, drawTickers(ctx, s, c, at, tickerFont, tickerPx, tickerGap));
       const centre = project(c.centre, s.cam, s.vp);
       if (centre === null || right === Number.NEGATIVE_INFINITY) continue;
       ctx.font = italicDisplay(tx(NAME_SIZE * k));
@@ -431,6 +418,57 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       ctx.fillText(sceneLabel(c.name), right + NAME_GAP * k, centre.y);
       ctx.globalAlpha = 1;
     }
+  }
+
+  /**
+   * The selected constellation's vertex tickers, placed by `placeTickers` among its vertices and lines in view (a line
+   * with an end behind the viewer blocks nothing), clear of the selected star's own label. Returns the right-most x they reach: every ticker drawn, and the
+   * selected star's own label when that star is seated here; negative infinity when there is none.
+   */
+  function drawTickers(
+    ctx: CanvasRenderingContext2D,
+    s: OverlayScene,
+    c: SkyConstellation,
+    at: ReadonlyArray<{ x: number; y: number } | null>,
+    font: string,
+    px: number,
+    gap: number,
+  ): number {
+    ctx.font = font;
+    let right = Number.NEGATIVE_INFINITY;
+    const points: Array<{ x: number; y: number }> = [];
+    const items: Array<{ x: number; y: number; w: number; text: string }> = [];
+    const h = px * SCENE.tickerLine;
+    const fixed: Box[] = [];
+    c.vertices.forEach((v, i) => {
+      const p = at[i];
+      if (p == null) return;
+      points.push(p);
+      if (v.star === null) return;
+      const text = sceneLabel(v.ticker).toUpperCase();
+      const w = ctx.measureText(text).width;
+      // The selected star's own label sits right of it, where its ticker was before placement: no ticker goes over it.
+      if (v.star === s.selection.star) {
+        right = Math.max(right, p.x + gap + w);
+        fixed.push({ x: p.x + gap, y: p.y - h / 2, w, h });
+      } else items.push({ x: p.x, y: p.y, w, text });
+    });
+    const lines: Array<readonly [{ x: number; y: number }, { x: number; y: number }]> = [];
+    for (const [i, j] of c.lines) {
+      const a = at[i];
+      const b = at[j];
+      if (a != null && b != null) lines.push([a, b]);
+    }
+    const places = placeTickers(items, points, lines, { gap, h }, fixed);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = PALETTE['--ink'];
+    places.forEach((t, i) => {
+      if (t === null) return;
+      right = Math.max(right, t.box.x + t.box.w);
+      ctx.textAlign = t.align;
+      ctx.fillText(items[i]!.text, t.x, t.y);
+    });
+    return right;
   }
 
   /** Whether a planet's label carries its "N bodies" line: not in the strip, unless the planet has no name to show. */

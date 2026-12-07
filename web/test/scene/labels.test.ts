@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
-import { planetLabel, sceneLabel, visibleLabels } from '../../src/scene/sky/labels.js';
+import { placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../../src/scene/sky/labels.js';
 
 describe('sceneLabel', () => {
   it('draws a hostile name as short plain text', () => {
@@ -76,5 +76,116 @@ describe('visibleLabels', () => {
   it('shows nothing for nothing, and ignores a box that is not a number', () => {
     expect(visibleLabels([], new Set())).toEqual(new Set());
     expect(visibleLabels([{ id: 'bad', x: Number.NaN, y: 0, w: 10, h: 10, radius: 5 }, box('ok', 0, 4)], new Set())).toEqual(new Set(['ok']));
+  });
+});
+
+describe('placeTickers (polish design, goal 4)', () => {
+  const o = { gap: 15, h: 12 };
+  type P = { x: number; y: number };
+  const seg = (a: P, b: P): readonly [P, P] => [a, b];
+  const inside = (b: Box, p: P): boolean => p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h;
+  const apart = (a: Box, b: Box): boolean => !(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h);
+
+  it('puts a lone ticker to the right of its star', () => {
+    const out = placeTickers([{ x: 100, y: 100, w: 28 }], [{ x: 100, y: 100 }], [], o);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toEqual({ x: 115, y: 100, align: 'left', box: { x: 115, y: 94, w: 28, h: 12 } });
+  });
+
+  it('moves it left when a line runs right from the star', () => {
+    const lines = [seg({ x: 100, y: 100 }, { x: 200, y: 100 })];
+    const out = placeTickers([{ x: 100, y: 100, w: 28 }], [{ x: 100, y: 100 }, { x: 200, y: 100 }], lines, o);
+    expect(out[0]).toEqual({ x: 85, y: 100, align: 'right', box: { x: 57, y: 94, w: 28, h: 12 } });
+  });
+
+  it('moves it above when lines run both ways, and below when one also runs up', () => {
+    const star = { x: 100, y: 100 };
+    const right = { x: 200, y: 100 };
+    const left = { x: 0, y: 100 };
+    const up = { x: 100, y: 0 };
+    const both = placeTickers([{ ...star, w: 28 }], [star, right, left], [seg(star, right), seg(left, star)], o);
+    expect(both[0]).toEqual({ x: 100, y: 79, align: 'center', box: { x: 86, y: 73, w: 28, h: 12 } });
+    const three = placeTickers([{ ...star, w: 28 }], [star, right, left, up], [seg(star, right), seg(left, star), seg(star, up)], o);
+    expect(three[0]).toEqual({ x: 100, y: 121, align: 'center', box: { x: 86, y: 115, w: 28, h: 12 } });
+  });
+
+  it('hides it when no side is free', () => {
+    const star = { x: 100, y: 100 };
+    const ends = [{ x: 200, y: 100 }, { x: 0, y: 100 }, { x: 100, y: 0 }, { x: 100, y: 200 }];
+    expect(placeTickers([{ ...star, w: 28 }], [star, ...ends], ends.map((e) => seg(star, e)), o)).toEqual([null]);
+    // A neighbour's point blocks a side as a line does: stars right, left, above and below, 20 px away.
+    const near = [{ x: 120, y: 100 }, { x: 80, y: 100 }, { x: 100, y: 80 }, { x: 100, y: 120 }];
+    expect(placeTickers([{ ...star, w: 28 }], [star, ...near], [], o)).toEqual([null]);
+  });
+
+  it('keeps two tickers apart: a neighbour 20 px to the right sends the first ticker left', () => {
+    const pts = [{ x: 100, y: 100 }, { x: 120, y: 100 }];
+    const out = placeTickers([{ ...pts[0]!, w: 28 }, { ...pts[1]!, w: 28 }], pts, [], o);
+    expect(out[0]).toMatchObject({ x: 85, y: 100, align: 'right' });
+    expect(out[1]).toMatchObject({ x: 135, y: 100, align: 'left' });
+    // Two stars 8 px apart in height: the second ticker's right box would overlap the first's, so it goes left.
+    const stacked = [{ x: 100, y: 100 }, { x: 100, y: 108 }];
+    const two = placeTickers(stacked.map((p) => ({ ...p, w: 28 })), stacked, [], o);
+    expect(two[0]).toMatchObject({ x: 115, y: 100, align: 'left' });
+    expect(two[1]).toMatchObject({ x: 85, y: 108, align: 'right' });
+  });
+
+  it('never returns two boxes that overlap, for 24 points on a 6 by 4 grid 30 px apart with every neighbour joined', () => {
+    const pts: P[] = [];
+    for (let row = 0; row < 4; row++) for (let col = 0; col < 6; col++) pts.push({ x: 100 + 30 * col, y: 100 + 30 * row });
+    const lines: Array<readonly [P, P]> = [];
+    for (let row = 0; row < 4; row++)
+      for (let col = 0; col < 6; col++) {
+        const p = pts[row * 6 + col]!;
+        if (col < 5) lines.push(seg(p, pts[row * 6 + col + 1]!));
+        if (row < 3) lines.push(seg(p, pts[(row + 1) * 6 + col]!));
+      }
+    const out = placeTickers(pts.map((p) => ({ ...p, w: 28 })), pts, lines, o);
+    expect(out).toHaveLength(24);
+    const boxes = out.flatMap((t) => (t === null ? [] : [t.box]));
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(apart(boxes[i]!, boxes[j]!), `${i} and ${j}`).toBe(true);
+    // No placed box holds another star, or a point of any line.
+    out.forEach((t, i) => {
+      if (t === null) return;
+      for (const p of pts) if (p !== pts[i]) expect(inside(t.box, p)).toBe(false);
+      for (const [a, b] of lines) for (let k = 0; k <= 30; k++) expect(inside(t.box, { x: a.x + ((b.x - a.x) * k) / 30, y: a.y + ((b.y - a.y) * k) / 30 })).toBe(false);
+    });
+    // Every star inside the grid has lines on all four sides and is hidden; every star on the edge finds a side:
+    // the right column right, the left column left, the top row above and the bottom row below.
+    const sides = out.map((t) => t?.align ?? null);
+    expect(sides).toEqual([
+      'right', 'center', 'center', 'center', 'center', 'left',
+      'right', null, null, null, null, 'left',
+      'right', null, null, null, null, 'left',
+      'right', 'center', 'center', 'center', 'center', 'left',
+    ]);
+    expect(out[1]!.y).toBe(79);
+    expect(out[19]!.y).toBe(211);
+  });
+
+  it('treats a fixed box as already taken: one on the right sends the ticker left', () => {
+    const star = { x: 100, y: 100 };
+    const fixed = [{ x: 115, y: 94, w: 40, h: 12 }];
+    const out = placeTickers([{ ...star, w: 28 }], [star], [], o, fixed);
+    expect(out[0]).toEqual({ x: 85, y: 100, align: 'right', box: { x: 57, y: 94, w: 28, h: 12 } });
+    // A fixed box that only touches the right side's box leaves it free.
+    expect(placeTickers([{ ...star, w: 28 }], [star], [], o, [{ x: 143, y: 94, w: 40, h: 12 }])[0]).toMatchObject({ align: 'left' });
+  });
+
+  it('gives null for an item whose x, y or width is not a number, and places the rest', () => {
+    const items = [
+      { x: Number.NaN, y: 100, w: 28 },
+      { x: 100, y: Number.POSITIVE_INFINITY, w: 28 },
+      { x: 100, y: 100, w: Number.NaN },
+      { x: 300, y: 100, w: 28 },
+    ];
+    const out = placeTickers(items, [{ x: 300, y: 100 }], [], o);
+    expect(out.slice(0, 3)).toEqual([null, null, null]);
+    expect(out[3]).toMatchObject({ x: 315, y: 100, align: 'left' });
+  });
+
+  it('places nothing and throws nothing for no items', () => {
+    expect(placeTickers([], [], [], o)).toEqual([]);
+    expect(placeTickers([], [{ x: 1, y: 1 }], [seg({ x: 0, y: 0 }, { x: 9, y: 9 })], o)).toEqual([]);
   });
 });
