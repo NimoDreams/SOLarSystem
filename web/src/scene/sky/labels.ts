@@ -39,20 +39,24 @@ export function coinName(name: string | null, mint: string): string {
   return sceneLabel(name) || sceneLabel(shortAddress(mint));
 }
 
-interface LabelBox {
-  id: string;
-  /** Top left corner, width and height in css px. */
+/** A text's box on screen: top left corner, width and height in css px. */
+export interface Box {
   x: number;
   y: number;
   w: number;
   h: number;
+}
+
+interface LabelBox extends Box {
+  id: string;
   /** The planet's radius: the bigger planet keeps its label. */
   radius: number;
 }
 
 const finite = (b: LabelBox): boolean => [b.x, b.y, b.w, b.h, b.radius].every(Number.isFinite);
 
-const overlaps = (a: LabelBox, b: LabelBox): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** Whether two boxes share any area: boxes that only touch do not overlap. */
+const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
  * The labels to draw. The labels in `always` (the hovered and the selected planet) are all shown. The others are
@@ -66,4 +70,83 @@ export function visibleLabels(boxes: ReadonlyArray<LabelBox>, always: ReadonlySe
   rest.sort((a, b) => b.radius - a.radius || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const b of rest) if (!shown.some((s) => overlaps(s, b))) shown.push(b);
   return new Set(shown.map((b) => b.id));
+}
+
+interface Pt {
+  x: number;
+  y: number;
+}
+
+export interface TickerPlace {
+  /** Where the text is drawn, with a middle baseline and this alignment. */
+  x: number;
+  y: number;
+  align: 'left' | 'right' | 'center';
+  box: Box;
+}
+
+/** Whether a point is inside a box, not on its edge. */
+const holds = (b: Box, p: Pt): boolean => p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h;
+
+/**
+ * Whether a segment crosses a box or lies inside it; one that only touches its edge or a corner does not. The part
+ * of the segment within the closed box is found by clipping (Liang and Barsky); the segment enters the inside when
+ * the middle of that part is inside, as the box is convex.
+ */
+function crosses(b: Box, p: Pt, q: Pt): boolean {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  let t0 = 0;
+  let t1 = 1;
+  const edges: ReadonlyArray<readonly [number, number]> = [
+    [-dx, p.x - b.x],
+    [dx, b.x + b.w - p.x],
+    [-dy, p.y - b.y],
+    [dy, b.y + b.h - p.y],
+  ];
+  for (const [d, room] of edges) {
+    if (d === 0) {
+      if (room < 0) return false;
+    } else {
+      const t = room / d;
+      if (d < 0) t0 = Math.max(t0, t);
+      else t1 = Math.min(t1, t);
+    }
+  }
+  if (t0 > t1) return false;
+  const t = (t0 + t1) / 2;
+  return holds(b, { x: p.x + dx * t, y: p.y + dy * t });
+}
+
+/**
+ * Where each ticker sits beside its star: right, else left, else above, else below; null when no side is free.
+ * `items[i]` is a star's screen point and its text width; `points` are every vertex of the constellation in view
+ * (the items' own points included); `lines` its line segments in view. Items are placed in order. A side is free when
+ * its box overlaps no box already placed, holds no point but the star's own, and no line crosses it or lies inside it.
+ */
+export function placeTickers(
+  items: ReadonlyArray<{ x: number; y: number; w: number }>,
+  points: ReadonlyArray<Pt>,
+  lines: ReadonlyArray<readonly [Pt, Pt]>,
+  o: { gap: number; h: number },
+): Array<TickerPlace | null> {
+  const { gap, h } = o;
+  const placed: Box[] = [];
+  const free = (box: Box, own: Pt): boolean =>
+    placed.every((b) => !overlaps(b, box)) &&
+    points.every((p) => (p.x === own.x && p.y === own.y) || !holds(box, p)) &&
+    lines.every(([p, q]) => !crosses(box, p, q));
+  return items.map(({ x, y, w }) => {
+    if (![x, y, w].every(Number.isFinite)) return null;
+    const own = { x, y };
+    const sides: TickerPlace[] = [
+      { x: x + gap, y, align: 'left', box: { x: x + gap, y: y - h / 2, w, h } },
+      { x: x - gap, y, align: 'right', box: { x: x - gap - w, y: y - h / 2, w, h } },
+      { x, y: y - gap - h / 2, align: 'center', box: { x: x - w / 2, y: y - gap - h, w, h } },
+      { x, y: y + gap + h / 2, align: 'center', box: { x: x - w / 2, y: y + gap, w, h } },
+    ];
+    const side = sides.find((t) => free(t.box, own)) ?? null;
+    if (side !== null) placed.push(side.box);
+    return side;
+  });
 }
