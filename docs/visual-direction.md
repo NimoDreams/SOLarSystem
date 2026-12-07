@@ -214,10 +214,10 @@ Lines: each bar is a closed four-sided outline. Top: 0–1, 1–2, 2–3, 3–0.
 
 The name label sits to the right of the shape, vertically level with the centre.
 
-*As built on 6 and 7 Dec 2026 (plan 6, `site-v5`, then `site-v6`):*
+*As built on 6 and 7 Dec 2026 (plan 6, `site-v5`, then `site-v6`, then `site-v7`):*
 
-- **Solana, CoinGecko and Superteam.** Solana is the approved shape above. Candidates for CoinGecko and Superteam (three each) were shown to the owner on 6 Dec 2026: the owner approved the CoinGecko candidate with eleven points, whose coordinates follow this list, and rejected the three for Superteam. Superteam took twelve candidates in five sheets. A second sheet of three more was rejected too. A third sheet of two candidates was drawn from a picture of the mark the owner supplied as reference (the picture is not in the repository); on 7 Dec 2026 the owner chose the one with 19 points as the base. From a fourth sheet (two variants with a smaller gap between the two blocks of the S) the owner chose the one with the gap halved, and from a fifth (two variants with two more corners cut) the one with corners cut the same size as the existing ones, and said to build it, on 7 Dec 2026. Its coordinates follow CoinGecko's. Its 21 points are over the plan's limit of 14 per shape, and it is nearer to the mark than the earlier candidates; the owner was told both before choosing and approved it. `site-v5` (tagged, never uploaded) has Solana and CoinGecko; `site-v6` has all three. No image, path data or logo artwork is in the repository, and no unapproved candidate's coordinates are.
-- **The centre is at elevation +23°, not +20°.** The three planet rows sit at +3°, +13° and −7° and reach about +16° before belts and moons, so at +20° the lower bar would sit among the upper row. The offsets in the table above are unchanged; every absolute elevation is 3° higher, so the shape spans 17.7° to 26.6° (azimuth 4° to 16° as before). At 1600 × 900 the top bar is just above the landing view and comes in with a small tilt.
+- **Solana, CoinGecko and Superteam.** Solana is the approved shape above. Candidates for CoinGecko and Superteam (three each) were shown to the owner on 6 Dec 2026: the owner approved the CoinGecko candidate with eleven points, whose coordinates follow this list, and rejected the three for Superteam. Superteam took twelve candidates in five sheets. A second sheet of three more was rejected too. A third sheet of two candidates was drawn from a picture of the mark the owner supplied as reference (the picture is not in the repository); on 7 Dec 2026 the owner chose the one with 19 points as the base. From a fourth sheet (two variants with a smaller gap between the two blocks of the S) the owner chose the one with the gap halved, and from a fifth (two variants with two more corners cut) the one with corners cut the same size as the existing ones, and said to build it, on 7 Dec 2026. Its coordinates follow CoinGecko's. Its 21 points are over the plan's limit of 14 per shape, and it is nearer to the mark than the earlier candidates; the owner was told both before choosing and approved it. `site-v5` (tagged, never uploaded) has Solana and CoinGecko; `site-v6` (tagged, never uploaded) and `site-v7` have all three. No image, path data or logo artwork is in the repository, and no unapproved candidate's coordinates are.
+- **The centre is at elevation +25°, not +20°.** The three planet rows sit at +3°, +13° and −7° and reach about +16° before belts and moons, so at +20° the lower bar would sit among the upper row. Plan 6 first put every constellation's centre at +23° (`site-v5` and `site-v6`). On 7 Dec 2026 the owner asked for more space above the planets and for the constellations not to sit at one height, and chose +25° for Solana, +29° for CoinGecko and +28° for Superteam (`site-v7`). The offsets in the table above are unchanged; every absolute elevation is 5° higher, so the shape spans 19.7° to 28.6° (azimuth 4° to 16° as before). Solana was raised least because it is the only constellation in view at landing. At 1600 × 900 the top of the landing view is at about +25°, so at landing only the lower part of the shape (about its lower two bars) is in view; the rest comes in with a tilt, by its compass button or by its link. Selected, it is centred, so it looks as before.
 - **The stocks at the vertices** are chosen by a rule: the twelve largest stars with market data by all-chains market cap on 6 Dec 2026, in order, at Solana's vertices 0 to 11, with the next six as reserves; the next eleven at CoinGecko's vertices 0 to 10, with the six after them as its reserves; the next 21 (ranks 36 to 56) at Superteam's vertices 0 to 20, with ranks 57 to 62 as its reserves. Every constellation's own vertex stocks are seated before any reserve is handed out. Which stock sits where means nothing. A vertex star is drawn at its vertex, not at its own place in the field, with the white core (1.2 px) and gold glow whether or not it has market data. A vertex whose stock is no longer a star takes the next unused reserve; with none left it has no star, and the lines still meet there.
 - **The name** sits to the right of the shape, level with the centre, and past every vertex ticker, so it never runs into one when the constellation is selected.
 - **Motion as specified:** at rest the lines breathe between 16% and 25% over 6 seconds and the name is at 45%; hover lifts the lines to 75% over 0.3 s; selected zooms 1.7×. With reduced motion the lines do not breathe, hover does not ease, and the camera cuts.
@@ -227,23 +227,23 @@ The name label sits to the right of the shape, vertically level with the centre.
 
 #### CoinGecko constellation coordinates (approved 6 Dec 2026)
 
-11 stars, 9 lines. The shape is 10° wide and 8° tall: it spans azimuth −76.8° to −66.8° and elevation 18.8° to 26.8°.
+11 stars, 9 lines. The shape is 10° wide and 8° tall: it spans azimuth −76.8° to −66.8° and elevation 24.8° to 32.8°.
 
-Centre: azimuth −72°, elevation +23°. Offsets work as for Solana above.
+Centre: azimuth −72°, elevation +29° (+23° in `site-v5` and `site-v6`). Offsets work as for Solana above.
 
 | Vertex | Offset (az, el) | Absolute (az, el) |
 |---|---|---|
-| 0 | (−4.5, −4.0) | (−76.5°, 19.0°) |
-| 1 | (−4.8, −1.0) | (−76.8°, 22.0°) |
-| 2 | (−3.5, +1.8) | (−75.5°, 24.8°) |
-| 3 | (−1.0, +3.6) | (−73.0°, 26.6°) |
-| 4 | (+2.0, +3.8) | (−70.0°, 26.8°) |
-| 5 | (+5.2, +2.6) | (−66.8°, 25.6°) |
-| 6 | (+3.5, +0.6) | (−68.5°, 23.6°) |
-| 7 | (+0.8, −0.6) | (−71.2°, 22.4°) |
-| 8 | (−0.4, −2.8) | (−72.4°, 20.2°) |
-| 9 | (−1.6, −4.2) | (−73.6°, 18.8°) |
-| 10 | (+0.4, +2.2) | (−71.6°, 25.2°) |
+| 0 | (−4.5, −4.0) | (−76.5°, 25.0°) |
+| 1 | (−4.8, −1.0) | (−76.8°, 28.0°) |
+| 2 | (−3.5, +1.8) | (−75.5°, 30.8°) |
+| 3 | (−1.0, +3.6) | (−73.0°, 32.6°) |
+| 4 | (+2.0, +3.8) | (−70.0°, 32.8°) |
+| 5 | (+5.2, +2.6) | (−66.8°, 31.6°) |
+| 6 | (+3.5, +0.6) | (−68.5°, 29.6°) |
+| 7 | (+0.8, −0.6) | (−71.2°, 28.4°) |
+| 8 | (−0.4, −2.8) | (−72.4°, 26.2°) |
+| 9 | (−1.6, −4.2) | (−73.6°, 24.8°) |
+| 10 | (+0.4, +2.2) | (−71.6°, 31.2°) |
 
 Lines: one open chain, 0–1, 1–2, 2–3, 3–4, 4–5, 5–6, 6–7, 7–8, 8–9. Vertex 10 has no line; it is drawn as a vertex star like the others.
 
@@ -251,33 +251,33 @@ The name label sits to the right of the shape, level with the centre and past ev
 
 #### Superteam constellation coordinates (approved 7 Dec 2026)
 
-Two blocks, one above the other, that read as an S, and a T to their right: three closed outlines of straight lines, with some corners cut. 21 stars, 21 lines. The shape is 10.7° wide and 8° tall: it spans azimuth 98.5° to 109.2° and elevation 19° to 27°, inside the 12° × 9° box.
+Two blocks, one above the other, that read as an S, and a T to their right: three closed outlines of straight lines, with some corners cut. 21 stars, 21 lines. The shape is 10.7° wide and 8° tall: it spans azimuth 98.5° to 109.2° and elevation 24° to 32°, inside the 12° × 9° box.
 
-Centre: azimuth +104°, elevation +23°. Offsets work as for Solana above.
+Centre: azimuth +104°, elevation +28° (+23° in `site-v6`). Offsets work as for Solana above.
 
 | Vertex | Outline | Offset (az, el) | Absolute (az, el) |
 |---|---|---|---|
-| 0 | Upper block | (−4.2, +4.0) | (99.8°, 27.0°) |
-| 1 | Upper block | (−1.6, +4.0) | (102.4°, 27.0°) |
-| 2 | Upper block | (−1.6, +0.25) | (102.4°, 23.25°) |
-| 3 | Upper block | (−4.2, +0.25) | (99.8°, 23.25°) |
-| 4 | Upper block | (−5.5, +1.55) | (98.5°, 24.55°) |
-| 5 | Upper block | (−5.5, +2.7) | (98.5°, 25.7°) |
-| 6 | Lower block | (−5.5, −0.25) | (98.5°, 22.75°) |
-| 7 | Lower block | (−2.9, −0.25) | (101.1°, 22.75°) |
-| 8 | Lower block | (−1.6, −1.55) | (102.4°, 21.45°) |
-| 9 | Lower block | (−1.6, −2.7) | (102.4°, 20.3°) |
-| 10 | Lower block | (−2.9, −4.0) | (101.1°, 19.0°) |
-| 11 | Lower block | (−5.5, −4.0) | (98.5°, 19.0°) |
-| 12 | T | (−0.3, +4.0) | (103.7°, 27.0°) |
-| 13 | T | (+2.3, +4.0) | (106.3°, 27.0°) |
-| 14 | T | (+2.3, +2.8) | (106.3°, 25.8°) |
-| 15 | T | (+5.2, +2.8) | (109.2°, 25.8°) |
-| 16 | T | (+4.6, +0.6) | (108.6°, 23.6°) |
-| 17 | T | (+2.3, +0.6) | (106.3°, 23.6°) |
-| 18 | T | (+2.3, −4.0) | (106.3°, 19.0°) |
-| 19 | T | (+1.0, −4.0) | (105.0°, 19.0°) |
-| 20 | T | (−0.3, −2.4) | (103.7°, 20.6°) |
+| 0 | Upper block | (−4.2, +4.0) | (99.8°, 32.0°) |
+| 1 | Upper block | (−1.6, +4.0) | (102.4°, 32.0°) |
+| 2 | Upper block | (−1.6, +0.25) | (102.4°, 28.25°) |
+| 3 | Upper block | (−4.2, +0.25) | (99.8°, 28.25°) |
+| 4 | Upper block | (−5.5, +1.55) | (98.5°, 29.55°) |
+| 5 | Upper block | (−5.5, +2.7) | (98.5°, 30.7°) |
+| 6 | Lower block | (−5.5, −0.25) | (98.5°, 27.75°) |
+| 7 | Lower block | (−2.9, −0.25) | (101.1°, 27.75°) |
+| 8 | Lower block | (−1.6, −1.55) | (102.4°, 26.45°) |
+| 9 | Lower block | (−1.6, −2.7) | (102.4°, 25.3°) |
+| 10 | Lower block | (−2.9, −4.0) | (101.1°, 24.0°) |
+| 11 | Lower block | (−5.5, −4.0) | (98.5°, 24.0°) |
+| 12 | T | (−0.3, +4.0) | (103.7°, 32.0°) |
+| 13 | T | (+2.3, +4.0) | (106.3°, 32.0°) |
+| 14 | T | (+2.3, +2.8) | (106.3°, 30.8°) |
+| 15 | T | (+5.2, +2.8) | (109.2°, 30.8°) |
+| 16 | T | (+4.6, +0.6) | (108.6°, 28.6°) |
+| 17 | T | (+2.3, +0.6) | (106.3°, 28.6°) |
+| 18 | T | (+2.3, −4.0) | (106.3°, 24.0°) |
+| 19 | T | (+1.0, −4.0) | (105.0°, 24.0°) |
+| 20 | T | (−0.3, −2.4) | (103.7°, 25.6°) |
 
 Lines: each outline is closed. Upper block: 0–1, 1–2, 2–3, 3–4, 4–5, 5–0. Lower block: 6–7, 7–8, 8–9, 9–10, 10–11, 11–6. T: 12–13, 13–14, 14–15, 15–16, 16–17, 17–18, 18–19, 19–20, 20–12. The outlines are not joined to each other.
 
@@ -451,11 +451,11 @@ The whole look was prototyped in plain 2D canvas with about 5,000 belt pieces an
 - **Still open: sizes following the screen size.** Everything scales with `min(width / 1600, height / 900)`; the owner noted on 5 Dec that planet sizes may need to follow the size of the screen in the long term.
 - **Still open: the re-rank glide when many ranks move at once.** Under three rows, one planet moving up a rank moves every planet after it to another slot, row and side, so during the 3-second glide planets pass through each other. It is left for the owner to judge.
 
-*Where these stand on 7 Dec 2026, after plan 6 (`site-v6`):*
+*Where these stand on 7 Dec 2026, after plan 6 (`site-v7`):*
 
-- **Settled: the Solana constellation.** Its shape and coordinates are in 5.7, with the centre at azimuth +10° and elevation +23° (not +20°); its twelve vertex stocks and six reserves are chosen by a rule (5.7). The placement and the stocks were shown to the owner on 6 Dec 2026; either can be changed by a data edit.
-- **Settled: the CoinGecko constellation.** The owner approved its shape on 6 Dec 2026; its coordinates are in 5.7, centred at azimuth −72° and elevation +23°, and its eleven vertex stocks and six reserves follow Solana's eighteen in the same order.
-- **Settled: the Superteam constellation.** The owner approved its shape on 7 Dec 2026, after twelve candidates in five sheets; its coordinates are in 5.7, centred at azimuth +104° and elevation +23°: 21 points and 21 lines, over the plan's 14 points, as the owner was told before approving. Its 21 vertex stocks and six reserves follow CoinGecko's in the same order. It ships in `site-v6`; `site-v5`, tagged and never uploaded, does not have it.
+- **Settled: the Solana constellation.** Its shape and coordinates are in 5.7, with the centre at azimuth +10° and elevation +25° (not +20°); its twelve vertex stocks and six reserves are chosen by a rule (5.7). The placement and the stocks were shown to the owner on 6 Dec 2026, with the centre at +23°; on 7 Dec 2026 the owner raised it to +25°. Either can be changed by a data edit.
+- **Settled: the CoinGecko constellation.** The owner approved its shape on 6 Dec 2026; its coordinates are in 5.7, centred at azimuth −72° and elevation +29°, and its eleven vertex stocks and six reserves follow Solana's eighteen in the same order.
+- **Settled: the Superteam constellation.** The owner approved its shape on 7 Dec 2026, after twelve candidates in five sheets; its coordinates are in 5.7, centred at azimuth +104° and elevation +28°: 21 points and 21 lines, over the plan's 14 points, as the owner was told before approving. Its 21 vertex stocks and six reserves follow CoinGecko's in the same order. It is in `site-v6` and `site-v7`; `site-v5`, tagged and never uploaded, does not have it.
 - **Settled: narrow and touch screens.** As suggested above: under 900 px wide, with WebGL, the page opens on the tables with the sky as a strip above them, between 200 and 340 px tall, in the atlas double rule. It lands level at a zoom of 2.6 (`SCENE.stripZoom`) and turns by dragging sideways; a tap selects a planet or star and opens its panel. It has no feed over it, no compass and no scrubber, and the visitor cannot tilt it, but a selection (a tap, a table row, search, a link, Page Down) turns it to the selection's azimuth and elevation, and stepping back levels it; a vertical swipe scrolls the page. Text in the strip is never smaller than 10 px; a planet's label is its ticker alone (no body count), a selected planet has no callouts, and a selected constellation shows its lines and name without vertex tickers. Without WebGL the page is the tables, with a notice saying why. Not yet verified: a vertical swipe on a real touch screen.
 - **Settled: the arrivals feed over the sky at 1280 × 720.** It can be folded by a button in its title row, and starts folded when the window is under 800 px tall, so it no longer covers the leftmost planets at landing.
 - **Still open, unchanged:** sizes following the screen size, and the re-rank glide. Also left for the owner's word: at 1280 × 720 the `pump.fun` label is hidden above the compass box, and the line under the ruler is tight.

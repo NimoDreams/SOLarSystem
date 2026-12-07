@@ -18,7 +18,7 @@ All times are UTC, as the site shows them.
 
 **Point:** everything in one place.
 
-1. Open the site and touch nothing for a few seconds. On screen: the planets in three loose rows with their belts and moons, the stars, the factories below, the Solana constellation above (the CoinGecko one is out of view to the left, the Superteam one to the right), the compass strip with the scrubber, "New arrivals", and "Data by CoinGecko API" at the bottom right.
+1. Open the site and touch nothing for a few seconds. On screen: the planets in three loose rows with their belts and moons, the stars, the factories below, the lower part of the Solana constellation near the top (the CoinGecko one is out of view to the left, the Superteam one to the right), the compass strip with the scrubber, "New arrivals", and "Data by CoinGecko API" at the bottom right.
 2. Press on empty sky and drag sideways a little to show that the sky goes all the way round.
 
 **Data:** the live published files.
