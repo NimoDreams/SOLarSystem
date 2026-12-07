@@ -635,6 +635,40 @@ describe('the re-rank beat and the glide (visual direction 2.4)', () => {
     expect(c.azNow('p')).toBeNull();
   });
 
+  it('centreOn (the strip) keeps a gliding planet centred at the zoom it has, to the end; a key stops it following', () => {
+    const c = createController({ reducedMotion: false, landingZoom: SCENE.stripZoom });
+    c.setSize(vp);
+    const a = model([planet('p', { az: 170, el: 10 }, 10), planet('q', { az: 0, el: 0 }, 20)]);
+    const b = model([planet('p', { az: -170, el: -6 }, 30), planet('q', { az: 0, el: 0 }, 20)]);
+    c.offerModel(a, 0);
+    c.offerModel(b, BEAT);
+    c.update(BEAT + GLIDE / 2);
+    c.centreOn('p');
+    const at = (): { az: number; el: number } => c.drawn()!.planets.find((x) => x.id === 'p')!.place.dir;
+    expect(c.state().target).toEqual({ az: at().az, tilt: at().el, zoom: SCENE.stripZoom });
+    c.update(BEAT + (GLIDE * 3) / 4);
+    expect(c.state().target).toEqual({ az: at().az, tilt: at().el, zoom: SCENE.stripZoom });
+    // The glide's last frame: where it ends.
+    c.update(BEAT + GLIDE);
+    expect(c.glide()).toBeNull();
+    expect(c.state().target).toEqual({ az: -170, tilt: -6, zoom: SCENE.stripZoom });
+    // A planet not on screen moves nothing.
+    c.centreOn('gone');
+    expect(c.state().target).toEqual({ az: -170, tilt: -6, zoom: SCENE.stripZoom });
+
+    // A key during a glide wins: the target stays where the key put it.
+    const d = createController({ reducedMotion: false, landingZoom: SCENE.stripZoom });
+    d.setSize(vp);
+    d.offerModel(a, 0);
+    d.offerModel(b, BEAT);
+    d.update(BEAT + GLIDE / 2);
+    d.centreOn('p');
+    d.key('ArrowRight');
+    const keyed = d.state().target;
+    d.update(BEAT + GLIDE);
+    expect(d.state().target).toEqual(keyed);
+  });
+
   it('a planet new to the data appears at its place and one that left goes, neither gliding', () => {
     const c = fresh();
     c.offerModel(sky, 0);

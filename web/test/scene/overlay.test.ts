@@ -22,12 +22,14 @@ type Op =
 
 /**
  * A 2D context that records strokes (with the alpha, colour and glow they were made with) and the text drawn, and in
- * `ops`, in call order, every ellipse, arc, fill and stroke (with the composite and alpha at the call).
+ * `ops`, in call order, every ellipse, arc, fill and stroke (with the composite and alpha at the call), and in `rects`
+ * every strokeRect (with the colour and width it was made with).
  */
 function recorder() {
   const strokes: Array<{ alpha: number; colour: string; blur: number; width: number }> = [];
   const texts: Array<{ text: string; x: number; y: number; alpha: number; colour: string; font: string }> = [];
   const ops: Op[] = [];
+  const rects: Array<{ colour: string; width: number }> = [];
   const state = { globalAlpha: 1, globalCompositeOperation: 'source-over', strokeStyle: '', fillStyle: '', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '' };
   const saved: Array<typeof state> = [];
   const ctx = new Proxy(state as Record<string, unknown>, {
@@ -42,6 +44,7 @@ function recorder() {
           ops.push({ op: 'stroke', alpha: state.globalAlpha });
           strokes.push({ alpha: state.globalAlpha, colour: state.strokeStyle, blur: state.shadowBlur, width: state.lineWidth });
         };
+      if (key === 'strokeRect') return () => rects.push({ colour: state.strokeStyle, width: state.lineWidth });
       if (key === 'fillText') return (text: string, x: number, y: number) => texts.push({ text, x, y, alpha: state.globalAlpha, colour: state.fillStyle, font: state.font });
       if (key === 'measureText') return (text: string) => ({ width: 7 * text.length });
       if (key in target) return target[key as string];
@@ -52,7 +55,7 @@ function recorder() {
       return true;
     },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, strokes, texts, ops, gold: () => strokes.filter((s) => s.colour === PALETTE['--gold']) };
+  return { ctx, strokes, texts, ops, rects, gold: () => strokes.filter((s) => s.colour === PALETTE['--gold']) };
 }
 
 function scene(c: SkyConstellation[], o: { selection?: Partial<Selection>; timeSec?: number; cam?: Camera; fonts?: boolean } = {}): OverlayScene {
@@ -225,6 +228,21 @@ describe('the overlay in the strip (call 10): text never smaller than SCENE.stri
     expect(drawn.some((t) => t.includes('bodies'))).toBe(false);
     // No issuer, moon-name or belt notes (the panel lists them), and no vertex ticker of the constellation.
     for (const gone of ['Moonish', 'xStocks', 'new arrivals', 'oldest', 'B']) expect(drawn, gone).not.toContain(gone);
+  });
+
+  it('wide draws the double frame: two strokeRect calls in ink-35', () => {
+    const r = recorder();
+    createOverlay().draw(r.ctx, phoneScene());
+    expect(r.rects).toHaveLength(2);
+    expect(r.rects.every((x) => x.colour === PALETTE['--ink-35'])).toBe(true);
+    // The outer line is the heavier, as visual direction 5.1 rules it.
+    expect(r.rects[0]!.width).toBeGreaterThan(r.rects[1]!.width);
+  });
+
+  it('compact draws no frame of its own: the strip\u2019s border is the frame', () => {
+    const r = recorder();
+    createOverlay({ reducedMotion: false, compact: true }).draw(r.ctx, phoneScene());
+    expect(r.rects).toHaveLength(0);
   });
 
   it('compact changes no stroke of a selected planet or constellation: only text is left out', () => {

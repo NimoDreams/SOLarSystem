@@ -7,9 +7,10 @@ import type { Data, LoadedPlanet } from '../../src/data/store.js';
 import { readMeta, readMoons, readPlanet, readSystem } from '../../src/data/validate.js';
 import { pick } from '../../src/scene/pick.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
-import { focusTarget } from '../../src/scene/sky/camera.js';
+import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
 import { money } from '../../src/format.js';
 import { coinName, planetLabel } from '../../src/scene/sky/labels.js';
+import { starDir } from '../../src/scene/sky/layout.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import { planetOnScreen, project } from '../../src/scene/sky/project.js';
 import { SCENE } from '../../src/scene/legend.js';
@@ -38,6 +39,21 @@ function sampleData(): Partial<Data> {
 }
 
 const SAMPLE = sampleData();
+
+/** The sample's companies with `id` turned from a planet into a star: new data that moves a company across the sky. */
+function asStar(id: string): Data['companies'] {
+  return SAMPLE.companies!.map((c) => {
+    if (c.id !== id) return c;
+    const { planet: _gone, ...rest } = c;
+    return { ...rest, kind: 'star' as const, heatRank: null, ratio: null, surging: false, newPlanet: false, weight: null };
+  });
+}
+
+/** True when the renderer was last handed the model a glide was going to: the glide is over. */
+const controllerGlideOver = (calls: { models: SkyModel[] }, to: SkyModel): boolean => calls.models.at(-1) === to;
+
+/** How far apart two azimuths are, the shorter way round, in degrees. */
+const azGap = (a: number, b: number): number => Math.abs((((a - b) % 360) + 540) % 360 - 180);
 
 /** The sample's planet file of a company, as the store's loader gives it. */
 function samplePlanet(id: string): LoadedPlanet | null {
@@ -1059,6 +1075,56 @@ describe('SkyView: turning, picking and the URL', () => {
       expect(camera(calls).az).toBeCloseTo(focusTarget(planet.place.dir, planet.place.radius, VP).az, 2);
       expect(calls.selections.at(-1)).toMatchObject({ planet: p.id });
     });
+
+    it('wide: new data that moves the selected planet leaves the camera where it was', () => {
+      const { calls, store, model } = setup();
+      const p = model.planets.find((x) => x.heatRank !== null && azGap(starDir(x.id).az, x.place.dir.az) > 20)!;
+      act(() => {
+        window.history.pushState(null, '', `/?company=${p.id}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      settle();
+      const focused = camera(calls);
+      expect(azGap(focused.az, focusTarget(p.place.dir, p.place.radius, VP).az)).toBeLessThan(1e-2);
+      store.update({ companies: asStar(p.id) });
+      settle();
+      // Still selected, now as a star somewhere else: the wide sky stays where the visitor was looking.
+      expect(window.location.search).toBe(`?company=${encodeURIComponent(p.id)}`);
+      expect(calls.selections.at(-1)).toMatchObject({ planet: null, star: p.id });
+      const moved = calls.models.at(-1)!.stars.find((x) => x.id === p.id)!;
+      expect(azGap(moved.dir.az, p.place.dir.az)).toBeGreaterThan(20);
+      expect(camera(calls)).toEqual(focused);
+    });
+
+    it('wide: a planet selected mid-glide is followed, zoomed in on, as before', () => {
+      let wall = 10_000;
+      vi.spyOn(performance, 'now').mockImplementation(() => wall);
+      const { calls, store, model } = setup();
+      store.update({ companies: replayCompanies(SAMPLE.companies!, null, 1) });
+      wall += SCENE.rerankEverySec * 1000;
+      runFrame();
+      const to = calls.blends.at(-1)!.to;
+      const p = model.planets.find((x) => azGap(x.place.dir.az, to.planets.find((y) => y.id === x.id)!.place.dir.az) > 5)!;
+      const end = to.planets.find((x) => x.id === p.id)!.place;
+      wall += (SCENE.rerankGlideSec * 1000) / 2;
+      runFrame();
+      act(() => {
+        window.history.pushState(null, '', `/?company=${p.id}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      // The rest of the glide, a tenth at a time, then the camera's ease.
+      for (let i = 0; i < 6; i++) {
+        wall += (SCENE.rerankGlideSec * 1000) / 10;
+        runFrame(100);
+      }
+      expect(controllerGlideOver(calls, to)).toBe(true);
+      settle();
+      // The wide focus: zoomed in, the planet left of centre for its panel, near where the glide ended it.
+      const want = focusTarget(end.dir, end.radius, VP);
+      expect(camera(calls).zoom).toBeGreaterThan(SCENE.stripZoom);
+      expect(azGap(camera(calls).az, want.az)).toBeLessThan(1);
+      expect(Math.abs(camera(calls).tilt - want.tilt)).toBeLessThan(1);
+    });
   });
 });
 
@@ -1683,5 +1749,108 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
     settle();
     expect(camera(calls).tilt).toBeCloseTo(solana.centre.el, 3);
     expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+  });
+
+  it('compact: when new data moves the selected planet, the strip turns to its new place', () => {
+    const { calls, store, model } = setup();
+    // A planet whose place as a star is well round the sky from its place as a planet.
+    const p = model.planets.find((x) => x.heatRank !== null && azGap(starDir(x.id).az, x.place.dir.az) > 20)!;
+    goTo(`?company=${encodeURIComponent(p.id)}`);
+    settle();
+    expect(azGap(camera(calls).az, p.place.dir.az)).toBeLessThan(1e-3);
+    expect(camera(calls).tilt).toBeCloseTo(p.place.dir.el, 3);
+    // The data makes it a star: still selected, now somewhere else.
+    store.update({ companies: asStar(p.id) });
+    expect(window.location.search).toBe(`?company=${encodeURIComponent(p.id)}`);
+    settle();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: null, star: p.id });
+    const moved = calls.models.at(-1)!.stars.find((x) => x.id === p.id)!;
+    expect(azGap(moved.dir.az, p.place.dir.az)).toBeGreaterThan(20);
+    // The strip turned to its new place, centred, at the strip zoom.
+    const want = clampCamera({ az: moved.dir.az, tilt: moved.dir.el, zoom: SCENE.stripZoom });
+    expect(azGap(camera(calls).az, want.az)).toBeLessThan(1e-3);
+    expect(camera(calls).tilt).toBeCloseTo(want.tilt, 3);
+    expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+  });
+
+  it('compact: new data that leaves the selected planet where it was does not turn the strip', () => {
+    let wall = 10_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => wall);
+    const { calls, sky, store, model } = setup();
+    const p = model.planets.find((x) => x.heatRank === 5)!;
+    goTo(`?company=${encodeURIComponent(p.id)}`);
+    settle();
+    expect(azGap(camera(calls).az, p.place.dir.az)).toBeLessThan(1e-3);
+    // The visitor drags sideways after selecting.
+    drag(sky, { x: 200, y: 150 }, { x: 260, y: 150 });
+    settle();
+    const dragged = camera(calls);
+    expect(azGap(dragged.az, p.place.dir.az)).toBeGreaterThan(1);
+    expect(search().get('company')).toBe(p.id);
+    // New ranks arrive, past the beat: the selected planet's place is held, so it is where it was.
+    store.update({ companies: replayCompanies(SAMPLE.companies!, null, 1) });
+    wall += SCENE.rerankEverySec * 1000;
+    settle();
+    const now = calls.models.at(-1)!.planets.find((x) => x.id === p.id)!;
+    expect(now.heatRank).not.toBe(p.heatRank);
+    expect(now.place.dir).toEqual(p.place.dir);
+    expect(camera(calls)).toEqual(dragged);
+    // New content at the same place (a body gone) turns nothing either.
+    store.update({ companies: SAMPLE.companies!.map((c) => (c.id === p.id ? { ...c, planet: { ...c.planet!, bodies: c.planet!.bodies.slice(1) } } : c)) });
+    settle();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: p.id });
+    expect(camera(calls)).toEqual(dragged);
+  });
+
+  describe('compact: a planet selected while the planets glide (polish design, goal 3)', () => {
+    /** Mounts the strip, starts a re-rank glide and runs it half-way; returns a planet that moves by more than 5 degrees. */
+    function midGlide() {
+      const wall = { ms: 10_000 };
+      vi.spyOn(performance, 'now').mockImplementation(() => wall.ms);
+      const s = setup();
+      s.store.update({ companies: replayCompanies(SAMPLE.companies!, null, 1) });
+      wall.ms += SCENE.rerankEverySec * 1000;
+      runFrame();
+      const to = s.calls.blends.at(-1)!.to;
+      const placeIn = (m: SkyModel, id: string) => m.planets.find((x) => x.id === id)!.place;
+      const p = s.model.planets.find((x) => azGap(x.place.dir.az, placeIn(to, x.id).dir.az) > 5 && Math.abs(placeIn(to, x.id).dir.el) < SCENE.tiltLimitDeg)!;
+      wall.ms += (SCENE.rerankGlideSec * 1000) / 2;
+      runFrame();
+      expect(s.calls.blends.at(-1)!.k).toBeCloseTo(0.5, 9);
+      /** The rest of the glide, a tenth at a time. */
+      const finish = (): void => {
+        for (let i = 0; i < 6; i++) {
+          wall.ms += (SCENE.rerankGlideSec * 1000) / 10;
+          runFrame(100);
+        }
+        expect(controllerGlideOver(s.calls, to)).toBe(true);
+      };
+      return { ...s, p, end: placeIn(to, p.id), finish };
+    }
+
+    it('compact: a planet selected mid-glide is still in the middle of the strip when the glide ends', () => {
+      const { calls, p, end, finish } = midGlide();
+      goTo(`?company=${encodeURIComponent(p.id)}`);
+      finish();
+      settle();
+      expect(calls.selections.at(-1)).toMatchObject({ planet: p.id });
+      expect(azGap(camera(calls).az, end.dir.az)).toBeLessThan(1e-3);
+      expect(camera(calls).tilt).toBeCloseTo(end.dir.el, 3);
+      expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+    });
+
+    it('compact: after a drag mid-glide the strip is not pulled back to the planet', () => {
+      const { calls, sky, p, end, finish } = midGlide();
+      goTo(`?company=${encodeURIComponent(p.id)}`);
+      runFrame(100);
+      drag(sky, { x: 200, y: 150 }, { x: 260, y: 150 });
+      settle();
+      const dragged = camera(calls);
+      expect(search().get('company')).toBe(p.id);
+      finish();
+      settle();
+      expect(camera(calls)).toEqual(dragged);
+      expect(azGap(camera(calls).az, end.dir.az)).toBeGreaterThan(1);
+    });
   });
 });

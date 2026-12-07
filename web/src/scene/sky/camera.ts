@@ -14,7 +14,8 @@ export const LANDING: Readonly<Camera> = { az: 0, tilt: 0, zoom: 1 };
 
 const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
 
-const clampTilt = (t: number): number => Math.max(-SCENE.tiltLimitDeg, Math.min(SCENE.tiltLimitDeg, t));
+/** A tilt within the limit. */
+export const clampTilt = (t: number): number => Math.max(-SCENE.tiltLimitDeg, Math.min(SCENE.tiltLimitDeg, t));
 
 /** Tilt within the limit, azimuth wrapped, zoom at least 1. A field that is not a finite number takes its landing value. */
 export function clampCamera(c: Camera): Camera {
