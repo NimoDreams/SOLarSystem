@@ -40,7 +40,7 @@ What it costs, about $21 to $24 a month in `us-east-1`:
 What it deliberately does not include yet (a later plan adds them):
 
 - No custom domain. The site lives on the `cloudfront.net` address the stack prints.
-- Only three constellations, Solana, CoinGecko and Superteam, and on a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v6` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, and `site-v5` was tagged but never uploaded). Before `site-v1` it showed a one-page placeholder with a live status line.
+- On a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v6` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, and `site-v5` was tagged but never uploaded). Before `site-v1` it showed a one-page placeholder with a live status line.
 - Before `recorder-v7` there was no replay file: from `recorder-v7` on the publisher also writes the recorded states for replay, every 30 minutes (section 18).
 
 ## 1. Before you start
@@ -2089,6 +2089,7 @@ The address is in the address bar; keep it out of screenshots you share. Expect 
 If not:
 
 - **No constellation, and no search box on a wide window, or no strip on a narrow one:** the old page is still being served. Compare script names as at the end of 19.2; if they differ, do the two commands under "Two different paths" in 17.3.
+- **Only two gold shapes in the sky and two gold marks on the compass strip (Solana and CoinGecko, no Superteam):** the page uploaded is `site-v5`. Do 19.2 again, making sure the tag you check out is `site-v6` (`git checkout site-v6`).
 - **The search box says `Memecoins could not be loaded; showing companies only.`:** companies can still be found. Reload the page. If it stays, open the browser's console as in 15.6 ("If not") and tell the agents the first red line, with the site address replaced by `<site>`.
 - **On a narrow window, the tables with a notice that the browser cannot show the sky (WebGL is unavailable):** that browser cannot draw the sky; the tables are the whole page there, as intended. Try another browser to check the strip.
 - **The Page keys do nothing:** click on empty sky first, so the sky has the keyboard (not the search box or a panel), then try again.
