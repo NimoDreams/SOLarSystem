@@ -106,6 +106,6 @@ Run `npm run build` before `npm test`: some web tests read the built site in `we
 
 The recorder runs on a small AWS server described in `infra/`. Every step, from the first deploy to updates, backups and tear-down, is in the [runbook](docs/runbook.md).
 
-A public CloudFront address serves the live data files the publisher writes (under `/data/v1/`, starting with `meta.json`) and the web app, built from `web/` and uploaded by hand (runbook sections 15 to 19; the sky arrived with `site-v3`, section 17, replay with `recorder-v7` and `site-v4`, section 18, and the constellations, search and the strip on a phone with `site-v6`, section 19; `site-v5`, tagged before it, was never uploaded). The web app replaced the one-page placeholder of earlier releases.
+A public CloudFront address serves the live data files the publisher writes (under `/data/v1/`, starting with `meta.json`) and the web app, built from `web/` and uploaded by hand (runbook sections 15 to 19; the sky arrived with `site-v3`, section 17, replay with `recorder-v7` and `site-v4`, section 18, and the constellations, search and the strip on a phone with `site-v7`, section 19; `site-v5` and `site-v6`, tagged before it, were never uploaded). The web app replaced the one-page placeholder of earlier releases.
 
 SOLarSystem is a hackathon entry. It is not affiliated with or endorsed by CoinGecko, Superteam, Solana, or any issuer or launchpad. Nothing in it is financial advice.
