@@ -302,7 +302,7 @@ What building taught:
 - **Search is quick.** On the sample, building the index took 5 to 8 ms and a search 0.3 to 3 ms.
 - **Frame rate.** The built site under `vite preview` with the sample, headless, with the Solana constellation drawn: 60 frames a second at landing and 58.7 with it selected (worst frame 83 ms, during the camera move) at 1600 × 900; 60 at landing and selected at 1280 × 720; 60 with reduced motion. With both constellations: 60.1 to 60.4 at 1600 × 900 and at 1280 × 720. The strip: 60.1 to 60.4 at 375 × 812 and at 768 × 1024.
 - **The scripts.** Still three: the entry about 360 kB (114 kB gzipped), with search, the constellation data and its panel in it; the sky's chunk about 53 kB (20 kB gzipped); the renderer about 564 kB (144 kB gzipped).
-- **Load time over the public address.** To be measured on the live site before the tag: three runs, cold cache, headless at 1600 × 900, from navigation to the first sky frame.
+- **Load time over the public address.** It was not measured before the tag. On 7 Dec 2026 the owner decided to tag `site-v5` without it. The method stays as first described, for whenever it is measured: three runs, cold cache, headless at 1600 × 900, from navigation to the first sky frame. The 3-second target is therefore unconfirmed over the public address. The only first-frame figure is the earlier one from the same machine, stated elsewhere in this document.
 
 What was left out, and why:
 
@@ -771,7 +771,7 @@ Done means all of these are true:
 - "Data by CoinGecko API" is visible on every view.
 - The "How it works" page exists, is generated from the same rule data the recorder runs on, and every tier badge and event on screen can be opened to show its reason.
 
-As built (plan 6): the storyboard is written as steps to perform, each with its exact control and the recorded data it uses, in `docs/demo-script.md`. One step has no recorded data yet: as of 6 Dec 2026 no memecoin launched since recording began has become a moon, so "one memecoin from launch to asteroid to moon" can be shown only as a recorded promotion of an older coin (asteroid to moon) until the owner's 9 Dec decision on reconstructed history settles it. The README covers setup, the architecture, every endpoint, the two Builder Kit recipes and the runbook. The load time over the public address is to be measured before the tag ("Changes since approval (plan 6)", "What building taught").
+As built (plan 6): the storyboard is written as steps to perform, each with its exact control and the recorded data it uses, in `docs/demo-script.md`. One step has no recorded data yet: as of 6 Dec 2026 no memecoin launched since recording began has become a moon, so "one memecoin from launch to asteroid to moon" can be shown only as a recorded promotion of an older coin (asteroid to moon) until the owner's 9 Dec decision on reconstructed history settles it. The README covers setup, the architecture, every endpoint, the two Builder Kit recipes and the runbook. The load time over the public address was not measured before the tag, by the owner's decision of 7 Dec 2026 ("Changes since approval (plan 6)", "What building taught").
 
 ## 13. Left to the builder
 
