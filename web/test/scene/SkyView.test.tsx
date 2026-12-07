@@ -817,8 +817,8 @@ describe('SkyView: turning, picking and the URL', () => {
 
     it('gives the renderer the approved constellations, seated on the sample\'s stars', () => {
       const { model } = setup();
-      expect(model.constellations.map((c) => c.id)).toEqual(['solana', 'coingecko']);
-      expect(model.stars.filter((x) => x.vertex)).toHaveLength(23);
+      expect(model.constellations.map((c) => c.id)).toEqual(['solana', 'coingecko', 'superteam']);
+      expect(model.stars.filter((x) => x.vertex)).toHaveLength(44);
     });
 
     it('selects a constellation from a click on its line and writes it to the URL', () => {

@@ -84,7 +84,7 @@ describe('the constellation panel (visual direction 7.2)', () => {
   });
 
   it('renders nothing for an id that is not approved', () => {
-    const { container } = renderWith(fakeStore(dataFrom({ companies: companies() })), <ConstellationPanel id="superteam" />);
+    const { container } = renderWith(fakeStore(dataFrom({ companies: companies() })), <ConstellationPanel id="orion" />);
     expect(container.innerHTML).toBe('');
     const again = renderWith(fakeStore(dataFrom({ companies: companies() })), <ConstellationPanel id="nope" />);
     expect(again.container.innerHTML).toBe('');
