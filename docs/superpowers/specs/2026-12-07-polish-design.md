@@ -1,6 +1,6 @@
 # SOLarSystem polish, round one: short design
 
-Date: 7 Dec 2026. Status: approved by the owner on 7 Dec 2026.
+Date: 7 Dec 2026. Status: approved by the owner on 7 Dec 2026; built (plan 7) on 7 Dec 2026, on `main` and untagged. "As built" at the end says what differs.
 Parent design: `2026-12-03-solarsystem-design.md`. This note adds to it and changes none of its rules.
 
 ## Intent
@@ -73,3 +73,30 @@ the tag.
 An owner-kept list of established tokens that are not memecoins (HYPE, ORE and the like). It lives in
 `EXCLUDED_TOKENS` in `shared/src/currencies.ts`, which the recorder's publisher reads, so it needs a recorder
 release, a server update by the owner, and the owner's list.
+
+## As built (7 Dec 2026)
+
+Plan 7 built the six goals in pull requests #94 to #97, on `main`, untagged; `site-v8` follows round two. The full
+record, with every ruling and its cost, is in the parent design, "Changes since approval: polish round one (plan 7)".
+What differs from the text above, or was left to the builder:
+
+- **The clear margin** round a globe and its rings is 3 reference px (`SCENE.orbitClear`), scaled with the planet.
+  A moon whose centre is behind another planet's cleared disc is not drawn unless its own planet is selected.
+- **Goal 3 as worded already held for a plain re-rank**: a new layout is held while a planet is selected (plan 4's
+  rule), so a re-rank never moves a selected planet. What was built: the strip turns when new data changes the
+  direction of what is selected (a planet that becomes a star, for one), and a planet selected while the planets
+  glide to new ranks is kept in the middle of the strip until the glide ends. The second is proved by tests only:
+  the sample is one fixed moment.
+- **The order a ticker tries its sides**: right, left, above, below; hidden when none is free. The selected member
+  star's own label counts as taken.
+- **Where a moved note goes**: no note moves. A moon's name moves instead, right of its moon or else left, and is not
+  drawn that frame when it would cover a note, the planet's label or another name. The selected planet's ticker and
+  "N bodies" line carry the paper halo.
+- **Goal 1's live fault was not seen in a browser**: in the sample data no orbit reaches another planet's globe, so
+  before and after look alike there. It is proved by tests.
+- **Frame rate**: 60 fps headless at 1600 x 900, 1280 x 720 and 375 x 812, measured during the build.
+- **Left for round two**: a moon of an unselected planet can pass over that planet's own ticker; a selected planet's
+  moon can pass behind the issuer notes' leader lines, and a moon name can run across them; a ticker can touch a
+  selected member star's selection ring; and, older than this round, turning reduced motion on during a glide leaves
+  a followed camera target at the mid-glide place. Tighter orbits and the owner-kept token list stay follow-ups as
+  above.
