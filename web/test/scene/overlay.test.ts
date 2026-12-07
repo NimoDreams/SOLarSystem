@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
-import { PALETTE } from '../../src/scene/palette.js';
+import { PALETTE, TYPE } from '../../src/scene/palette.js';
 import { globeExtent } from '../../src/scene/render/globe.js';
 import { createOverlay, textPx, VEIL, type OverlayScene } from '../../src/scene/render/overlay.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
+import type { Box } from '../../src/scene/sky/labels.js';
 import { project } from '../../src/scene/sky/project.js';
 import type { Camera, Hit, Selection, SkyConstellation, Viewport } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
@@ -24,14 +25,17 @@ type Op =
 /**
  * A 2D context that records strokes (with the alpha, colour and glow they were made with) and the text drawn, and in
  * `ops`, in call order, every ellipse, arc, fill and stroke (with the composite and alpha at the call), and in `rects`
- * every strokeRect (with the colour and width it was made with). Each text carries the alignment it was drawn with.
+ * every strokeRect (with the colour and width it was made with). Each text carries the alignment and baseline it was
+ * drawn with. `calls` lists every fillText and strokeText in order, with the colour each was made in. A text is 7 px a
+ * character wide; with `perPx`, 7 px a character at the sub-label size and in proportion at any other font size.
  */
-function recorder() {
+function recorder(o: { perPx?: boolean } = {}) {
   const strokes: Array<{ alpha: number; colour: string; blur: number; width: number }> = [];
-  const texts: Array<{ text: string; x: number; y: number; alpha: number; colour: string; font: string; align: string }> = [];
+  const texts: Array<{ text: string; x: number; y: number; alpha: number; colour: string; font: string; align: string; baseline: string }> = [];
+  const calls: Array<{ kind: 'fill' | 'stroke'; text: string; colour: string }> = [];
   const ops: Op[] = [];
   const rects: Array<{ colour: string; width: number }> = [];
-  const state = { globalAlpha: 1, globalCompositeOperation: 'source-over', strokeStyle: '', fillStyle: '', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '', textAlign: 'start' };
+  const state = { globalAlpha: 1, globalCompositeOperation: 'source-over', strokeStyle: '', fillStyle: '', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '', textAlign: 'start', textBaseline: 'alphabetic' };
   const saved: Array<typeof state> = [];
   const ctx = new Proxy(state as Record<string, unknown>, {
     get(target, key) {
@@ -46,8 +50,13 @@ function recorder() {
           strokes.push({ alpha: state.globalAlpha, colour: state.strokeStyle, blur: state.shadowBlur, width: state.lineWidth });
         };
       if (key === 'strokeRect') return () => rects.push({ colour: state.strokeStyle, width: state.lineWidth });
-      if (key === 'fillText') return (text: string, x: number, y: number) => texts.push({ text, x, y, alpha: state.globalAlpha, colour: state.fillStyle, font: state.font, align: state.textAlign });
-      if (key === 'measureText') return (text: string) => ({ width: 7 * text.length });
+      if (key === 'fillText')
+        return (text: string, x: number, y: number) => {
+          texts.push({ text, x, y, alpha: state.globalAlpha, colour: state.fillStyle, font: state.font, align: state.textAlign, baseline: state.textBaseline });
+          calls.push({ kind: 'fill', text, colour: state.fillStyle });
+        };
+      if (key === 'strokeText') return (text: string) => calls.push({ kind: 'stroke', text, colour: state.strokeStyle });
+      if (key === 'measureText') return (text: string) => ({ width: 7 * text.length * (o.perPx === true ? sizeOf(state.font) / TYPE['--size-sub-label'] : 1) });
       if (key in target) return target[key as string];
       return () => undefined;
     },
@@ -56,7 +65,7 @@ function recorder() {
       return true;
     },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, strokes, texts, ops, rects, gold: () => strokes.filter((s) => s.colour === PALETTE['--gold']) };
+  return { ctx, strokes, texts, calls, ops, rects, gold: () => strokes.filter((s) => s.colour === PALETTE['--gold']) };
 }
 
 function scene(c: SkyConstellation[], o: { selection?: Partial<Selection>; timeSec?: number; cam?: Camera; fonts?: boolean } = {}): OverlayScene {
@@ -74,6 +83,8 @@ function scene(c: SkyConstellation[], o: { selection?: Partial<Selection>; timeS
 }
 
 const hover: Hit = { kind: 'constellation', id: 'solana' };
+/** The px size of a canvas font. */
+const sizeOf = (font: string): number => Number(/([\d.]+)px/.exec(font)?.[1] ?? NaN);
 
 describe('the overlay draws constellations (visual direction 5.7)', () => {
   it('strokes one gold line per visible line, 1 px times the viewport scale', () => {
@@ -298,7 +309,6 @@ describe('the overlay in the strip (call 10): text never smaller than SCENE.stri
       changed: true,
     };
   }
-  const sizeOf = (font: string): number => Number(/([\d.]+)px/.exec(font)?.[1] ?? NaN);
 
   it('wide, the same scene draws text under the floor, the "N bodies" line, every callout and every vertex ticker', () => {
     const r = recorder();
@@ -471,5 +481,131 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
     expect(arcsAtMoon(run(pair()))).toBeGreaterThan(0);
     // A planet that is not seen hides nothing.
     expect(arcsAtMoon(run(pair({ smallAt, seen: [0, 1] })))).toBeGreaterThan(0);
+  });
+});
+
+describe('a selected planet\u2019s moon names keep off its notes and label (polish design, goal 5)', () => {
+  const MOONS = ['Phobos', 'Deimos', 'Callisto'];
+  const ISSUERS = ['xStocks', 'Backed'];
+  /** A selected planet with a belt, two named issuers and three named moons, at 1 css px per reference px. */
+  const full = planet('sel', { az: 10, el: 20 }, 30, {
+    bodies: 12,
+    rings: [
+      { colour: '#7fc0ae', issuer: ISSUERS[0]!, radius: 35, width: 2 },
+      { colour: '#c07f9e', issuer: ISSUERS[1]!, radius: 38, width: 2 },
+    ],
+    pieces: pieces([
+      { mint: 'p1', t: 0.2, phase: 0 },
+      { mint: 'p2', t: 0.9, phase: 2 },
+    ]),
+    moons: [
+      moon('m1', 2.95, 0, { name: MOONS[0]!, speed: 0.12, radius: 6 }),
+      moon('m2', 3.43, 2.1, { name: MOONS[1]!, speed: 0.1, radius: 5 }),
+      moon('m3', 3.91, 4.2, { name: MOONS[2]!, speed: 0.08, radius: 4 }),
+    ],
+  });
+  /** One with no belt, no named issuer and no moons. */
+  const bare = planet('bare', { az: 10, el: 20 }, 30, { rings: [{ colour: '#7fc0ae', issuer: '', radius: 35, width: 2 }] });
+
+  function sky(p: typeof full, timeSec: number): OverlayScene {
+    return {
+      model: model([p]),
+      placed: { x: Float32Array.of(800), y: Float32Array.of(450), px: Float32Array.of(1), k: Float32Array.of(1), seen: Uint8Array.of(1) },
+      cam: { ...CAM, zoom: 1 },
+      vp: VP,
+      selection: { ...NONE, planet: p.id },
+      timeSec,
+      fonts: true,
+      changed: true,
+    };
+  }
+  type Text = ReturnType<typeof recorder>['texts'][number];
+  /** A text's box: 7 px a character at the sub-label size and in proportion, the font's px size high, placed by its alignment and baseline. */
+  function boxOf(t: Text): Box {
+    const h = sizeOf(t.font);
+    const w = (7 * t.text.length * h) / TYPE['--size-sub-label'];
+    const x = t.align === 'right' ? t.x - w : t.align === 'center' ? t.x - w / 2 : t.x;
+    const y = t.baseline === 'middle' ? t.y - h / 2 : t.baseline === 'top' ? t.y : Number.NaN;
+    return { x, y, w, h };
+  }
+  const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const TIMES = Array.from({ length: 61 }, (_, i) => i * 10);
+  function sweep(): Array<{ t: number; texts: Text[] }> {
+    const ov = createOverlay();
+    return TIMES.map((t) => {
+      const r = recorder({ perPx: true });
+      ov.draw(r.ctx, sky(full, t));
+      return { t, texts: r.texts };
+    });
+  }
+
+  it('no moon name overlaps "new arrivals", "oldest", an issuer note or the planet\u2019s label, at every timeSec from 0 to 600 in steps of 10', () => {
+    const fixedTexts = ['new arrivals', 'oldest', ...ISSUERS, 'SEL', '12 bodies'];
+    for (const { t, texts } of sweep()) {
+      // Every fixed text is drawn, every frame.
+      for (const want of fixedTexts) expect(texts.filter((x) => x.text === want), `${want} at ${t}`).toHaveLength(1);
+      for (const x of texts) expect(Number.isFinite(boxOf(x).y), `${x.text} at ${t}`).toBe(true);
+      const fixed = texts.filter((x) => fixedTexts.includes(x.text)).map(boxOf);
+      const names = texts.filter((x) => MOONS.includes(x.text));
+      for (const n of names) for (const f of fixed) expect(overlap(boxOf(n), f), `${n.text} at ${t}`).toBe(false);
+      // And no two moon names overlap each other.
+      for (let i = 0; i < names.length; i++)
+        for (let j = i + 1; j < names.length; j++) expect(overlap(boxOf(names[i]!), boxOf(names[j]!)), `${names[i]!.text} and ${names[j]!.text} at ${t}`).toBe(false);
+      // Each name at most once, beside its own moon: right of it aligned left, else left of it aligned right.
+      for (const n of names) {
+        expect(names.filter((x) => x.text === n.text)).toHaveLength(1);
+        const m = full.moons[MOONS.indexOf(n.text)]!;
+        const at = moonPosition(full.belt, m, t);
+        const mx = 800 + at.x * 30;
+        expect(n.y).toBeCloseTo(450 + at.y * 30, 4);
+        expect(n.x).toBeCloseTo(n.align === 'left' ? mx + m.radius + 5 : mx - m.radius - 5, 4);
+        expect(['left', 'right']).toContain(n.align);
+      }
+    }
+  });
+
+  it('every moon is named at some moment in that span', () => {
+    const named = new Set<string>();
+    const sides = new Set<string>();
+    let hiddenOnce = false;
+    for (const { texts } of sweep()) {
+      const names = texts.filter((x) => MOONS.includes(x.text));
+      for (const n of names) {
+        named.add(n.text);
+        sides.add(n.align);
+      }
+      if (names.length < MOONS.length) hiddenOnce = true;
+    }
+    expect([...named].sort()).toEqual([...MOONS].sort());
+    // The fixture does exercise the rule: names go to both sides, and some frame leaves a name out.
+    expect([...sides].sort()).toEqual(['left', 'right']);
+    expect(hiddenOnce).toBe(true);
+  });
+
+  it('the selected planet\u2019s ticker and "N bodies" line are drawn with the paper halo', () => {
+    const r = recorder({ perPx: true });
+    createOverlay().draw(r.ctx, sky(full, 0));
+    for (const text of ['SEL', '12 bodies']) {
+      const fills = r.calls.flatMap((c, i) => (c.kind === 'fill' && c.text === text ? [i] : []));
+      expect(fills, text).toHaveLength(1);
+      expect(r.calls[fills[0]! - 1], text).toEqual({ kind: 'stroke', text, colour: PALETTE['--paper'] });
+    }
+  });
+
+  it('a selected planet with no belt, no named issuer and no moons draws its label and nothing else', () => {
+    const r = recorder({ perPx: true });
+    expect(() => createOverlay().draw(r.ctx, sky(bare, 0))).not.toThrow();
+    expect(r.texts.map((t) => t.text)).toEqual(['BARE', '0 bodies']);
+    expect(r.calls.filter((c) => c.kind === 'stroke').map((c) => c.text)).toEqual(['BARE', '0 bodies']);
+  });
+
+  it('compact still draws no moon names and no notes', () => {
+    for (const t of [0, 100, 300]) {
+      const r = recorder({ perPx: true });
+      createOverlay({ reducedMotion: false, compact: true }).draw(r.ctx, sky(full, t));
+      const drawn = r.texts.map((x) => x.text);
+      expect(drawn).toContain('SEL');
+      for (const gone of [...MOONS, ...ISSUERS, 'new arrivals', 'oldest']) expect(drawn, gone).not.toContain(gone);
+    }
   });
 });

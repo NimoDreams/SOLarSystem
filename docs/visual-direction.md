@@ -323,6 +323,8 @@ All camera moves ease exponentially at a rate of about 4.2 per second (most of t
 - Detail added: latitude lines double in density; every moon is named; italic leader-line annotations appear: "new arrivals" at the belt's outer edge (gold), "oldest" at its inner edge, and each issuer's name beside its ring in the issuer colour.
 - The planet panel opens (7.2).
 
+*Note, 7 Dec 2026 (polish round one):* a moon's name sits right of its moon, else left, and is not drawn while it would cover a note ("new arrivals", "oldest", an issuer's name), the planet's label or another moon's name; the notes and the label never move. The selected planet's ticker and "N bodies" line carry the paper halo, so they read when a moon passes behind them.
+
 ### 6.2 Asteroid picking **(call)**
 
 Individual asteroids can be hovered and clicked only on the selected planet, where they are large enough to hit. Clicking one opens the same token card as a moon. In the landing view the belt is not interactive.
