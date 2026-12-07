@@ -56,7 +56,7 @@ interface LabelBox extends Box {
 const finite = (b: LabelBox): boolean => [b.x, b.y, b.w, b.h, b.radius].every(Number.isFinite);
 
 /** Whether two boxes share any area: boxes that only touch do not overlap. */
-const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+export const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
  * The labels to draw. The labels in `always` (the hovered and the selected planet) are all shown. The others are
@@ -145,6 +145,36 @@ export function placeTickers(
       { x, y: y + gap + h / 2, align: 'center', box: { x: x - w / 2, y: y + gap, w, h } },
     ];
     const side = sides.find((t) => free(t.box, own)) ?? null;
+    if (side !== null) placed.push(side.box);
+    return side;
+  });
+}
+
+export interface MoonNamePlace {
+  /** Where the text is drawn, level with the moon's centre, with a middle baseline and this alignment. */
+  x: number;
+  align: 'left' | 'right';
+  box: Box;
+}
+
+/**
+ * Which side each moon's name sits on this frame: right of the moon, else left; null when it would overlap a
+ * fixed box or a name already placed. `x`, `y`, `r` are the moon's disc on screen and `w` its name's width. Moons
+ * are placed in order; one whose place, radius or width is not a number is not named.
+ */
+export function placeMoonNames(
+  moons: ReadonlyArray<{ x: number; y: number; r: number; w: number }>,
+  fixed: ReadonlyArray<Box>,
+  o: { gap: number; h: number },
+): Array<MoonNamePlace | null> {
+  const { gap, h } = o;
+  const placed: Box[] = [...fixed];
+  const free = (box: Box): boolean => placed.every((b) => !overlaps(b, box));
+  return moons.map(({ x, y, r, w }) => {
+    if (![x, y, r, w].every(Number.isFinite)) return null;
+    const right: MoonNamePlace = { x: x + r + gap, align: 'left', box: { x: x + r + gap, y: y - h / 2, w, h } };
+    const left: MoonNamePlace = { x: x - r - gap, align: 'right', box: { x: x - r - gap - w, y: y - h / 2, w, h } };
+    const side = free(right.box) ? right : free(left.box) ? left : null;
     if (side !== null) placed.push(side.box);
     return side;
   });

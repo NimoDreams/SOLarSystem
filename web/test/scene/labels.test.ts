@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
-import { placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../../src/scene/sky/labels.js';
+import { placeMoonNames, placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../../src/scene/sky/labels.js';
 
 describe('sceneLabel', () => {
   it('draws a hostile name as short plain text', () => {
@@ -187,5 +187,83 @@ describe('placeTickers (polish design, goal 4)', () => {
   it('places nothing and throws nothing for no items', () => {
     expect(placeTickers([], [], [], o)).toEqual([]);
     expect(placeTickers([], [{ x: 1, y: 1 }], [seg({ x: 0, y: 0 }, { x: 9, y: 9 })], o)).toEqual([]);
+  });
+});
+
+describe('placeMoonNames (polish design, goal 5)', () => {
+  const o = { gap: 5, h: 12 };
+  const apart = (a: Box, b: Box): boolean => !(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h);
+
+  it('names a moon to its right when nothing is there', () => {
+    const out = placeMoonNames([{ x: 200, y: 100, r: 6, w: 70 }], [], o);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toEqual({ x: 211, align: 'left', box: { x: 211, y: 94, w: 70, h: 12 } });
+  });
+
+  it('names it to its left when a fixed box is on its right', () => {
+    const out = placeMoonNames([{ x: 200, y: 100, r: 6, w: 70 }], [{ x: 215, y: 95, w: 60, h: 12 }], o);
+    expect(out[0]).toEqual({ x: 189, align: 'right', box: { x: 119, y: 94, w: 70, h: 12 } });
+    // A fixed box that only touches the right side's box leaves it free.
+    expect(placeMoonNames([{ x: 200, y: 100, r: 6, w: 70 }], [{ x: 281, y: 94, w: 60, h: 12 }], o)[0]).toMatchObject({ x: 211, align: 'left' });
+  });
+
+  it('leaves it unnamed when both sides are taken', () => {
+    const fixed = [
+      { x: 215, y: 95, w: 60, h: 12 },
+      { x: 150, y: 90, w: 30, h: 8 },
+    ];
+    expect(placeMoonNames([{ x: 200, y: 100, r: 6, w: 70 }], fixed, o)).toEqual([null]);
+    // A moon whose place or width is not a number is not named, and the others still are.
+    const out = placeMoonNames(
+      [
+        { x: Number.NaN, y: 100, r: 6, w: 70 },
+        { x: 400, y: 100, r: 6, w: 70 },
+      ],
+      [],
+      o,
+    );
+    expect(out[0]).toBeNull();
+    expect(out[1]).toMatchObject({ x: 411, align: 'left' });
+    expect(placeMoonNames([], fixed, o)).toEqual([]);
+  });
+
+  it('keeps two moon names off each other', () => {
+    const out = placeMoonNames(
+      [
+        { x: 200, y: 100, r: 6, w: 70 },
+        { x: 220, y: 100, r: 6, w: 70 },
+      ],
+      [],
+      o,
+    );
+    // The first takes its right; the second's right would overlap it, so the second is named on its left.
+    expect(out[0]).toMatchObject({ x: 211, align: 'left' });
+    expect(out[1]).toMatchObject({ x: 209, align: 'right' });
+    expect(apart(out[0]!.box, out[1]!.box)).toBe(true);
+    // A third between them, on the same line, has neither side free and goes unnamed.
+    const three = placeMoonNames(
+      [
+        { x: 200, y: 100, r: 6, w: 70 },
+        { x: 220, y: 100, r: 6, w: 70 },
+        { x: 210, y: 104, r: 6, w: 70 },
+      ],
+      [],
+      o,
+    );
+    expect(three[2]).toBeNull();
+    const boxes = three.flatMap((t) => (t === null ? [] : [t.box]));
+    expect(boxes).toHaveLength(2);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(apart(boxes[i]!, boxes[j]!)).toBe(true);
+    // Further apart, the second is named on its right, clear of the first.
+    const far = placeMoonNames(
+      [
+        { x: 200, y: 100, r: 6, w: 70 },
+        { x: 300, y: 100, r: 6, w: 70 },
+      ],
+      [],
+      o,
+    );
+    expect(far.map((t) => t?.align)).toEqual(['left', 'left']);
+    expect(apart(far[0]!.box, far[1]!.box)).toBe(true);
   });
 });
