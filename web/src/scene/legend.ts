@@ -79,6 +79,9 @@ export const SCENE = {
   // Moons: orbits in planet radii, radius in css px, speed in rad/s (visual direction 5.3).
   moonOrbitStart: 2.95,
   moonOrbitStep: 0.48,
+  // The clear margin round a globe and its rings, in reference px: every orbit line but a selected planet's own passes
+  // behind it, and a moon whose centre is in it is not drawn unless its planet is selected (polish design, goal 1).
+  orbitClear: 3,
   moonRadiusMin: 3,
   moonRadiusShare: 0.25,
   moonSpeedInner: 0.12,
