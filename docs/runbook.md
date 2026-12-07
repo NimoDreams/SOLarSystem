@@ -2039,6 +2039,14 @@ Tell the agents what went wrong. To go forward again later, run `sudo solarsyste
 
 Do 17.2, and then 17.3 up to but not including its last two steps ("Check the page itself is the new one" and the paragraph after it, which sends you back to the main branch): this section ends with those two, below. Use `site-v7` in place of `site-v3` everywhere (in `git ls-remote` and `git checkout`). Nothing on the server is needed for this step.
 
+**One step more in 17.2: check the tag before you build.** Right after `git checkout site-v7`, and before `source ~/.nvm/nvm.sh && nvm use`, run:
+
+```
+git describe --tags --exact-match
+```
+
+Expect exactly one line: `site-v7`. If it prints `site-v6`, `site-v5` or any other name, or a line starting `fatal: no tag exactly matches`, the folder is not on `site-v7`: run `git checkout site-v7` again, then this check again. Do not build until it prints `site-v7`. This matters because `site-v6` would pass every check in 19.3: it has the same three constellations, only lower.
+
 What differs from `site-v3`, described there:
 
 - `ls web/dist web/dist/assets`: the same four names under `web/dist`, and again **17** files under `web/dist/assets`, with the same pattern: three `.js` (`index-`, `SkyView-`, `renderer-`), two `.css` (`index-`, `SkyView-`) and the same twelve fonts. About 1.2 MB in all. The `index-` and `SkyView-` names differ from `site-v4`'s.
