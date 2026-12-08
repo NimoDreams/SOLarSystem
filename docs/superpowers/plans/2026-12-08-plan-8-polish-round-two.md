@@ -8,6 +8,8 @@
 
 **Tech Stack:** TypeScript, Node 24, React, Vite, three.js, vitest with jsdom. No new dependency.
 
+**Status:** approved by the owner on 8 Dec 2026. The owner has said not to start building until they say so.
+
 **Spec:** `docs/superpowers/specs/2026-12-08-polish-round-two-design.md` (approved by the owner on 8 Dec 2026). Its parents still bind: `docs/superpowers/specs/2026-12-03-solarsystem-design.md`, `docs/superpowers/specs/2026-12-07-polish-design.md`, `docs/visual-direction.md`. Executors read the round-two design first.
 
 ## Order and the freeze

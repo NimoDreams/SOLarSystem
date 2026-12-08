@@ -1,6 +1,6 @@
 # SOLarSystem polish, round two: design
 
-Date: 8 Dec 2026. Status: written for the owner's approval; nothing is built.
+Date: 8 Dec 2026. Status: approved by the owner on 8 Dec 2026; not built. Plan: `docs/superpowers/plans/2026-12-08-plan-8-polish-round-two.md`, approved the same day.
 Parent design: `2026-12-03-solarsystem-design.md`. Round one: `2026-12-07-polish-design.md` (built, on `main`,
 untagged). This note adds to both. It changes one of the owner's rules, in one narrow way, in "Rules that change".
 
