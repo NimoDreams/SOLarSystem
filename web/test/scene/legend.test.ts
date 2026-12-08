@@ -2,10 +2,15 @@ import { buildRules, RULE_VALUES, ROLLING_WINDOW, type RuleId } from '@solarsyst
 import { describe, expect, it } from 'vitest';
 import { LEGEND, REPLAY_LEGEND, SCENE, SURGING_WORD, type ReplayValues, type SceneValues } from '../../src/scene/legend.js';
 
+/** A number, a list of numbers or a group of numbers, every number doubled. */
+const doubled = (v: unknown): unknown =>
+  typeof v === 'number'
+    ? 2 * v
+    : Array.isArray(v)
+      ? v.map((x: number) => 2 * x)
+      : Object.fromEntries(Object.entries(v as Record<string, number>).map(([k, x]) => [k, 2 * x]));
 /** SCENE with every number doubled. */
-const doubledScene = Object.fromEntries(
-  Object.entries(SCENE).map(([k, v]) => [k, Array.isArray(v) ? v.map((x: number) => 2 * x) : 2 * (v as number)]),
-) as unknown as SceneValues;
+const doubledScene = Object.fromEntries(Object.entries(SCENE).map(([k, v]) => [k, doubled(v)])) as unknown as SceneValues;
 // The recording step is worded "by the hour" (no digit) at one hour: it is doubled in a test of its own.
 const doubledReplay = {
   ...(Object.fromEntries(Object.entries(REPLAY_LEGEND).map(([k, v]) => [k, 2 * v])) as unknown as ReplayValues),
@@ -119,6 +124,16 @@ describe('LEGEND', () => {
     const t = LEGEND.find((e) => e.id === 'constellations')!.text();
     expect(t).toContain(`On the wide sky, selecting one turns the sky to it and zooms in ${String(SCENE.constellationZoom)} times, names the stock at each point where its ticker has room (one with no free side is left out) and lists them all in the panel`);
     expect(t).toContain('In the sky strip on a small screen, selecting one turns the strip up to it without zooming in, and only the panel names its stocks');
+  });
+
+  it('says the edges of the wide sky dim while it turns, from SCENE: how fast, how far in, how dim; not on the strip, not with reduced motion', () => {
+    const entry = LEGEND.find((e) => e.id === 'not-drawn')!;
+    const t = entry.text();
+    expect(t).toContain(
+      'While the wide sky turns faster than 2 degrees a second, by hand or to a selection or a search, its edges fade softly toward the paper, from about 55% of the way from the middle to each side, by at most 75%, and clear again once it stops; the sky strip on a small screen does not fade, and with reduced motion turned on nothing does.',
+    );
+    const other = entry.text({ ...SCENE, calm: { ...SCENE.calm, fromDegPerSec: 3, inner: 0.6, alpha: 0.8 } });
+    for (const s of ['faster than 3 degrees a second', 'about 60% of the way from the middle', 'by at most 80%']) expect(other, s).toContain(s);
   });
 
   it('the check finds a typed number', () => {

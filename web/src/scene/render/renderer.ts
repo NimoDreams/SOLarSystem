@@ -5,6 +5,7 @@
 import { CanvasTexture, DoubleSide, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector3, WebGLRenderer, type IUniform } from 'three';
 import { SCENE } from '../legend.js';
 import { PALETTE, rgb01 } from '../palette.js';
+import { calmStep, turnedDeg } from '../sky/calm.js';
 import { blendInto } from '../sky/glide.js';
 import { planetOnScreen } from '../sky/project.js';
 import type { Camera, Dir, RendererFactory, Selection, SkyModel, SkyPlanet, Viewport } from '../types.js';
@@ -84,6 +85,22 @@ function depiction(p: SkyPlanet): string {
   return [p.place.radius, p.body, p.dark, p.belt.tilt, ...p.rings.flatMap((r) => [r.colour, r.radius, r.width])].join('|');
 }
 
+/** Below this calm level the veil is not drawn. */
+const CALM_SHOWN = 0.004;
+
+/**
+ * The veil at full strength, centred on the origin in units of the half-width and half-height: clear in the paper
+ * colour out to SCENE.calm.inner, SCENE.calm.alpha opaque from SCENE.calm.outer.
+ */
+function calmGradient(ctx: CanvasRenderingContext2D): CanvasGradient {
+  const { inner, outer, alpha } = SCENE.calm;
+  const [r, g, b] = rgb01(PALETTE['--paper']).map((v) => Math.round(v * 255));
+  const grad = ctx.createRadialGradient(0, 0, inner, 0, 0, outer);
+  grad.addColorStop(0, `rgba(${r},${g},${b},0)`);
+  grad.addColorStop(1, `rgba(${r},${g},${b},${alpha})`);
+  return grad;
+}
+
 function layer(host: HTMLElement, name: string): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.className = `sky-layer sky-${name}`;
@@ -143,6 +160,15 @@ export const createRenderer: RendererFactory = (host, o) => {
   const quadGeometry = new PlaneGeometry(1, 1);
   const overlay = createOverlay({ reducedMotion: o.reducedMotion, compact: o.compact === true });
   const effects = createEffects({ reducedMotion: o.reducedMotion });
+  // The veil over the wide sky's edges while it turns (SCENE.calm): none on the strip, none under reduced motion.
+  // Its gradient is made once, at full strength in units of the half-width and half-height; a frame scales it to the
+  // view by the transform and to the calm level by globalAlpha, so drawing it allocates nothing.
+  const calmVeil = o.compact === true || o.reducedMotion ? null : calmGradient(overCtx);
+  /** How dim the edges are (0..1), and the camera and clock of the frame that last stepped it. */
+  let calm = 0;
+  let calmAz = 0;
+  let calmTilt = 0;
+  let calmAt = Number.NaN;
   // What every halo shares: the sprite, the gold, and the pulse, which stands still under reduced motion.
   const haloShared: Record<string, IUniform> = {
     uMap: { value: sprite },
@@ -471,7 +497,7 @@ export const createRenderer: RendererFactory = (host, o) => {
     },
     frame(timeSec, clockSec) {
       if (disposed || model === null || vp === null || paper === null) return;
-      if (!changed && timeSec === lastTime && !effects.busy()) return;
+      if (!changed && timeSec === lastTime && !effects.busy() && calm <= CALM_SHOWN) return;
       if (changed) {
         place(model, vp);
         prepareAhead(vp);
@@ -492,6 +518,21 @@ export const createRenderer: RendererFactory = (host, o) => {
       overCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       overlay.draw(overCtx, { model, placed, cam, vp, selection, timeSec, fonts, changed });
       effects.draw({ ctx: overCtx, cam, vp, timeSec, clockSec, planet: planetNow, coin: coinNow });
+      if (calmVeil !== null) {
+        // The first frame has no turn to measure: calmStep keeps the level for its NaN.
+        calm = calmStep(calm, turnedDeg(calmAz, calmTilt, cam.az, cam.tilt), clockSec - calmAt);
+        calmAz = cam.az;
+        calmTilt = cam.tilt;
+        calmAt = clockSec;
+        if (calm > CALM_SHOWN) {
+          overCtx.save();
+          overCtx.setTransform((dpr * vp.w) / 2, 0, 0, (dpr * vp.h) / 2, (dpr * vp.w) / 2, (dpr * vp.h) / 2);
+          overCtx.globalAlpha = calm;
+          overCtx.fillStyle = calmVeil;
+          overCtx.fillRect(-1, -1, 2, 2);
+          overCtx.restore();
+        }
+      }
       changed = false;
       lastTime = timeSec;
     },
