@@ -1,6 +1,8 @@
 # SOLarSystem polish, round two: design
 
-Date: 8 Dec 2026. Status: approved by the owner on 8 Dec 2026; not built. Plan: `docs/superpowers/plans/2026-12-08-plan-8-polish-round-two.md`, approved the same day.
+Date: 8 Dec 2026. Status: approved by the owner on 8 Dec 2026; built (plan 8) on 8 Dec 2026, on `main`, to be
+tagged `site-v8` with round one. Plan: `docs/superpowers/plans/2026-12-08-plan-8-polish-round-two.md`, approved the
+same day. "As built" at the end says what differs.
 Parent design: `2026-12-03-solarsystem-design.md`. Round one: `2026-12-07-polish-design.md` (built, on `main`,
 untagged). This note adds to both. It changes one of the owner's rules, in one narrow way, in "Rules that change".
 
@@ -270,3 +272,44 @@ rest. This is the approved drawing already mirrored (rocket left, tower right).
   point at (42, 12); a thin band across at y = 34; a round window of radius 2.6 at (42, 48); two fins, each a
   line from the body at y = 60 out to 8 beyond its side at y = 80 and back to the body's base corner; a nozzle
   from (39, 76) and (45, 76) down to (38, 82) and (46, 82), closed along the bottom.
+
+## As built (8 Dec 2026)
+
+Plan 8 built all five goals in pull requests #102 to #112, on `main`. Nothing was dropped at the freeze. Round one
+(plan 7) was never tagged, so one site-only tag, `site-v8`, carries both rounds; runbook section 20 is its upload.
+There is no recorder change, no server update, no `cdk deploy` and no change to the published files. The full record
+is in the parent design, "Changes since approval: polish round two (plan 8)". What differs from the text above, or
+was left to the builder:
+
+- **The veil's shape** is the trial's ellipse: clear inside 0.55 and full at 1.05 of the half-width and half-height
+  (`SCENE.calm`), not of the half-diagonal.
+- **Contrast:** every text colour in `tokens.css` reaches 4.5 to 1 against the paper; the test's list of known
+  failures is empty, so nothing was raised to the owner.
+- **Gold:** every use was checked; nowhere is gold the only thing saying what it says, so no word or shape was added.
+- **Change marks:** a 24h change carries `▲` or `▼` before the figure in the tables and on the token card and the
+  planet panel, and on the two cards it now takes the up and down colours too (before, it was plain ink there).
+- **Link icons:** all three link patterns were opened and load the right token; none was left out. Solscan's icon
+  is its colour square mark. The three sit on one black tile with rounded corners (`--link-tile`), in the order
+  Solscan, DEX Screener, GeckoTerminal. The files are unaltered and pinned by hash in a test.
+- **The site list** (`shared/src/sites.ts`) is built; on this branch both its lists are empty, and which entries
+  ship is open. An entry is added only with the owner's yes, each address opened and checked first. An issuer or
+  launchpad with no entry has no link: no "Site" beside the issuer, no "Its own site" on the launchpad card.
+- **Lit stars still glow in their first issuer's colour.** "No issuer colour is drawn in the sky" was applied to the
+  planet rings and the strip's dots only. Whether the star glow should turn to ink is open, for the owner.
+- **Launchpad names:** in lists (a card, the feed, the tables' Origin column) a launchpad shows as its id, such as
+  `pump-fun`, as before; the launchpad card's heading shows its name, `pump.fun`.
+- **The rocket pad** is drawn in lines only, so stars show through it. An open launchpad is drawn in gold once its
+  figures are in.
+- **The highlight's count** under a planet reads "N from this launchpad now" (the design said "a small ink figure").
+  The dimmed planets are drawn at 30% (`SCENE.highlightDim`). A launchpad with no coins in the sky dims every
+  planet and shows no count. On the wide sky the compass dots dim too; on the phone strip the planets dim.
+- **The turn area** is bounded by whichever is further out, the belt's outer edge or the outermost moon orbit: moons
+  sit outside the belt, and the design also says a press on a moon is included. The hint pulses over 2 seconds
+  (`SCENE.hintPulseSec`) and never falls below 35% (`SCENE.hintAlphaMin`).
+- **Keys:** `]` turns the same way as a drag to the right, `[` the other way, 15 degrees a press
+  (`SCENE.turnKeyDeg`). `+` and `=` zoom in and `-` zooms out, 1.25 times a press (`SCENE.keyZoomStep`), while the
+  sky has the keyboard, like the other sky keys. "How it works" says "the plus and minus keys".
+- **The cursor:** the grab hand looks the same inside and outside the orbits, because the sky already used it.
+- **Zoom:** at most twice the selection's view (`SCENE.selectZoomMax`); the wheel and a trackpad pinch zoom by
+  `SCENE.wheelZoomRate`. Dragging the sky away, or any new aim of the camera, returns the zoom to 1.
+- **Beyond the plan's interfaces:** one internal renderer method, `setTurnHint`.
