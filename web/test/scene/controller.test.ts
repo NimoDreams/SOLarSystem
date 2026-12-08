@@ -36,7 +36,7 @@ describe('createController', () => {
     const s = ready().state();
     expect(s.camera).toEqual({ az: 0, tilt: 0, zoom: 1 });
     expect(s.target).toEqual(s.camera);
-    expect(s.selection).toEqual({ planet: null, coin: null, star: null, constellation: null, hover: null });
+    expect(s.selection).toEqual({ planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null });
     expect(s.dragging).toBe(false);
   });
 
@@ -165,7 +165,7 @@ describe('createController', () => {
   it('selecting a planet focuses it; Esc steps back to the landing zoom facing the same way', () => {
     const c = ready();
     c.select({ company: 'hot', coin: null }, { turn: true });
-    expect(c.state().selection).toEqual({ planet: 'hot', coin: null, star: null, constellation: null, hover: null });
+    expect(c.state().selection).toEqual({ planet: 'hot', coin: null, star: null, constellation: null, launchpad: null, hover: null });
     expect(c.state().target).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, vp)));
     for (let i = 0; i < 100; i++) c.tick(0.05);
     const there = c.state().camera;
@@ -296,7 +296,7 @@ describe('createController', () => {
       for (let i = 0; i < 100; i++) c.tick(0.05);
       const there = c.state().camera;
       give(c, model([cool], sky.stars), vp);
-      expect(c.state().selection).toEqual({ planet: null, coin: null, star: null, constellation: null, hover: null });
+      expect(c.state().selection).toEqual({ planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null });
       expect(c.state().target).toEqual({ az: there.az, tilt: there.tilt, zoom: 1 });
       c.select({ company: 'starA', coin: null }, { turn: true });
       give(c, model([cool]), vp);
@@ -758,5 +758,50 @@ describe('clampCamera', () => {
     expect(clampCamera({ az: Number.NaN, tilt: Number.NaN, zoom: Number.NaN })).toEqual({ az: 0, tilt: 0, zoom: 1 });
     expect(clampCamera({ az: Infinity, tilt: -Infinity, zoom: Infinity })).toEqual({ az: 0, tilt: 0, zoom: 1 });
     expect(clampCamera({ az: 30, tilt: Number.NaN, zoom: 2 })).toEqual({ az: 30, tilt: 0, zoom: 2 });
+  });
+});
+
+describe('a launchpad selected (round-two design, 4)', () => {
+  const padSky: SkyModel = { ...sky, factories: [{ dex: 'pump-fun', name: 'pump.fun', dir: { az: 6, el: -15 } }] };
+  function withPads() {
+    const c = createController({ reducedMotion: true });
+    give(c, padSky, vp);
+    return c;
+  }
+
+  it('selects a launchpad, closing a planet and its coin, a star and a constellation; the camera stays', () => {
+    const c = withPads();
+    c.select({ company: 'hot', coin: 'moonA' }, { turn: true });
+    c.tick(1);
+    const before = c.state().camera;
+    c.select({ company: null, coin: null, launchpad: 'pump-fun' }, { turn: true });
+    expect(c.state().selection).toEqual({ planet: null, coin: null, star: null, constellation: null, launchpad: 'pump-fun', hover: null });
+    c.tick(1);
+    expect(c.state().camera.az).toBeCloseTo(before.az, 6);
+    c.select({ company: 'starA', coin: null }, { turn: false });
+    expect(c.state().selection).toMatchObject({ star: 'starA', launchpad: null });
+  });
+
+  it('a launchpad that is not in the sky selects nothing', () => {
+    const c = withPads();
+    c.select({ company: null, coin: null, launchpad: 'evil' }, { turn: false });
+    expect(c.state().selection.launchpad).toBeNull();
+  });
+
+  it('Escape closes it as a constellation with nothing in it', () => {
+    const c = withPads();
+    c.select({ company: null, coin: null, launchpad: 'pump-fun' }, { turn: false });
+    c.key('Escape');
+    expect(c.state().selection).toEqual({ planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null });
+  });
+
+  it('stays selected, and hovered, through a new model', () => {
+    const c = withPads();
+    c.select({ company: null, coin: null, launchpad: 'pump-fun' }, { turn: false });
+    c.hover({ kind: 'launchpad', dex: 'pump-fun' });
+    c.offerModel({ ...padSky, stars: [] }, 1);
+    expect(c.state().selection).toMatchObject({ launchpad: 'pump-fun', hover: { kind: 'launchpad', dex: 'pump-fun' } });
+    c.offerModel({ ...padSky, factories: [] }, 2);
+    expect(c.state().selection).toMatchObject({ launchpad: null, hover: null });
   });
 });

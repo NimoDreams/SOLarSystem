@@ -63,10 +63,21 @@ const TAB_BOUND = {
 } satisfies Partial<View>;
 
 // A change to one of these is a new place in the page, so it pushes a history entry.
-const PUSHING: readonly (keyof View)[] = ['mode', 'tab', 'company', 'coin', 'constellation', 'how'];
+const PUSHING: readonly (keyof View)[] = ['mode', 'tab', 'company', 'coin', 'constellation', 'launchpad', 'how'];
 
-function set(patch: Partial<View>, o: { push?: boolean } = {}): void {
+/**
+ * A launchpad, a company (with its coin) and a constellation are exclusive (round-two design, 4): opening a launchpad
+ * closes the others, and opening any of them closes the launchpad.
+ */
+function exclusive(patch: Partial<View>): Partial<View> {
+  if (typeof patch.launchpad === 'string') return { ...patch, company: null, coin: null, constellation: null };
+  const opens = (['company', 'coin', 'constellation'] as const).some((k) => typeof patch[k] === 'string');
+  return opens ? { ...patch, launchpad: null } : patch;
+}
+
+function set(asked: Partial<View>, o: { push?: boolean } = {}): void {
   const current = getSnapshot();
+  const patch = exclusive(asked);
   const tabChanged = patch.tab !== undefined && patch.tab !== current.tab;
   // The merge goes through the serializer, so the stored URL is always a canonical one.
   const next = parseView(toSearch({ ...current, ...(tabChanged ? TAB_BOUND : {}), ...patch }));

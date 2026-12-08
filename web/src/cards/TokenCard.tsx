@@ -11,6 +11,7 @@ import { useNow } from '../state/now.js';
 import { useView } from '../state/useView.js';
 import { planetLabel, signed } from '../table/columns.js';
 import { Figure, SOURCE } from './Figure.js';
+import { LaunchpadName } from './LaunchpadName.js';
 import { CoinLinks, CopyAddress, ExplorerIcon } from './Links.js';
 import { TierBadge } from './TierBadge.js';
 
@@ -173,7 +174,15 @@ function CoinCard({ shown, company, headingId, lifeReplay }: { shown: Shown; com
         <p className="card-sub">
           {TIER_WORD[row.tier]} of {planetLabel(company)} <TierBadge facts={row} rules={data.rules} now={now} inForce={data.rulesInForce} />
         </p>
-        <p className="card-sub">{row.originDex === null ? `Origin ${NA}` : `launched on ${row.originDex}`}</p>
+        <p className="card-sub">
+          {row.originDex === null ? (
+            `Origin ${NA}`
+          ) : (
+            <>
+              launched on <LaunchpadName dex={row.originDex} />
+            </>
+          )}
+        </p>
       </header>
       <div className="figure-grid">
         <Figure label="Price" value={money(row.priceUsd)} source={SOURCE.pools} at={priceAt} note={priceNote} />

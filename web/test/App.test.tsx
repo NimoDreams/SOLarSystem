@@ -67,6 +67,20 @@ describe('the page under 900 px', () => {
   });
 });
 
+describe('a launchpad on the phone (round-two design, 4)', () => {
+  it('a launchpad named on a token card opens its card in the panel, which covers the workspace as a planet panel does', () => {
+    screenIs({ narrow: true });
+    at(`?company=nvidia&coin=${addr('moon')}`);
+    renderWith(fakeStore(DATA), <App webgl={() => false} />);
+    fireEvent.click(within(document.querySelector<HTMLElement>('section.token-card')!).getByRole('button', { name: 'pump-fun' }));
+    expect(new URLSearchParams(window.location.search).get('launchpad')).toBe('pump-fun');
+    const panel = screen.getByRole('complementary', { name: 'Selection' });
+    expect(within(panel).getByRole('heading', { level: 2 }).textContent).toBe('pump.fun');
+    expect(document.querySelector('.workspace')!.classList.contains('workspace-panel')).toBe(true);
+    expect(screen.getByRole('main', { name: 'Tables', hidden: true }).hasAttribute('inert')).toBe(true);
+  });
+});
+
 /** The page's notice: why the sky is not shown. (The search box has a status line of its own.) */
 const notice = (): string | null => document.querySelector('.notice[role="status"]')?.textContent ?? null;
 

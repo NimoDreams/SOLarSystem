@@ -1,3 +1,4 @@
+import { FACTORIES } from '@solarsystem/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react';
 import { closeOpenDisclosure } from '../cards/disclosure.js';
 import { CONSTELLATIONS } from '../constellations/defs.js';
@@ -48,16 +49,21 @@ const pixelRatio = (): number => {
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${count(n)} ${n === 1 ? one : many}`;
 
-/** Where a selection is in `m`: its planet's place, its star, or its constellation's centre; undefined when none is there. */
+/** Where a selection is in `m`: its planet's place, its star, its constellation's centre or its launchpad; undefined when none is there. */
 function facing(s: Selection, m: SkyModel): Dir | undefined {
   if (s.planet !== null) return m.planets.find((x) => x.id === s.planet)?.place.dir;
   if (s.star !== null) return m.stars.find((x) => x.id === s.star)?.dir;
   if (s.constellation !== null) return m.constellations.find((x) => x.id === s.constellation)?.centre;
+  if (s.launchpad !== null) return m.factories.find((x) => x.dex === s.launchpad)?.dir;
   return undefined;
 }
 
-/** A company, coin and constellation as one string, to tell one URL selection from another. */
-const keyOf = (company: string | null, coin: string | null, constellation: string | null): string => JSON.stringify([company, coin, constellation]);
+/** A company, coin, constellation and launchpad as one string, to tell one URL selection from another. */
+const keyOf = (company: string | null, coin: string | null, constellation: string | null, launchpad: string | null): string =>
+  JSON.stringify([company, coin, constellation, launchpad]);
+
+/** The launchpads' names, in the order the Page keys reach them after the planets (FACTORIES' order). */
+const PAD_NAMES = FACTORIES.map((f) => sceneLabel(f.name)).join(', ');
 
 /** The constellations the sky draws: the approved ones, when the build shows them. */
 const SHOWN_CONSTELLATIONS = FEATURES.constellations ? CONSTELLATIONS : [];
@@ -209,14 +215,20 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const rows = useRef<{ id: string; names: Map<string, string | null> } | null>(null);
   const latestView = useRef(view);
   latestView.current = view;
+  // While the replay clock is off live no launchpad is open (round-two design, "Settled details"): the side panel
+  // clears one from the URL, and until then the sky takes it as none.
+  const replaying = useReplaying();
+  const launchpad = replaying ? null : view.launchpad;
+  const latestPad = useRef(launchpad);
+  latestPad.current = launchpad;
   // The coin whose life is on the ruler: it stays ringed with its card closed (see ringedCoin).
   const life = useReplayLife();
   const lifeNow = useRef(life);
   lifeNow.current = life;
   /** The selection key and coin the sky applies for a URL selection, with the life now on the ruler. */
-  const ringFor = (company: string | null, coin: string | null, constellation: string | null): { key: string; coin: string | null } => {
+  const ringFor = (company: string | null, coin: string | null, constellation: string | null, launchpad: string | null): { key: string; coin: string | null } => {
     const c = ringedCoin(company, coin, lifeNow.current);
-    return { key: keyOf(company, c, constellation), coin: c };
+    return { key: keyOf(company, c, constellation, launchpad), coin: c };
   };
   /**
    * The strip's turn (compact only): to the selection's azimuth and elevation, centred, at the zoom it has (the strip
@@ -231,10 +243,17 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     }
     const dir = facing(s, controller.drawn() ?? live.current.model);
     if (dir !== undefined) controller.turnTo(dir.az, dir.el);
-    else if (s.planet === null && s.star === null && s.constellation === null) controller.turnTo(controller.state().target.az);
+    else if (s.planet === null && s.star === null && s.constellation === null && s.launchpad === null) controller.turnTo(controller.state().target.az);
   };
   const { createRenderer } = p;
   const [tip, setTip] = useState<Tip | null>(null);
+  // The launchpad the Page keys put in focus, until a choice, Enter, the pointer taking the hover, or a replay.
+  const padFocus = useRef<string | null>(null);
+  /** The pointer is over `hit` now: a launchpad in focus that it is not over is no longer in focus. */
+  const hoverBy = (hit: Hit | null): void => {
+    if (padFocus.current !== null && !(hit?.kind === 'launchpad' && hit.dex === padFocus.current)) padFocus.current = null;
+    controller.hover(hit);
+  };
   // What the last Page key selected, for the live region.
   const [announced, setAnnounced] = useState('');
 
@@ -399,7 +418,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     // The data let go of all that was selected: the strip steps back level, as from Esc. The data moved what is
     // still selected (a planet now a star, a star seated elsewhere): the strip turns to its new place. A selected
     // planet's place is held until it is let go, so a re-rank alone moves nothing and turns nothing.
-    const nothing = (x: Selection): boolean => x.planet === null && x.star === null && x.constellation === null;
+    const nothing = (x: Selection): boolean => x.planet === null && x.star === null && x.constellation === null && x.launchpad === null;
     if (compact && !nothing(before) && nothing(after)) controller.turnTo(controller.state().target.az);
     else if (compact && !nothing(after)) {
       const now = facing(after, controller.drawn() ?? model);
@@ -409,7 +428,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     }
     state.push();
     const v = latestView.current;
-    const patch: { company?: null; coin?: null; constellation?: null } = {};
+    const patch: { company?: null; coin?: null; constellation?: null; launchpad?: null } = {};
     const had = before.planet ?? before.star;
     if (had !== null && v.company === had) {
       if ((after.planet ?? after.star) === null) {
@@ -421,9 +440,15 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     }
     // A constellation let go (gone from the sky, or the selected star no longer one of its stars) leaves the URL too.
     if (before.constellation !== null && after.constellation === null && v.constellation === before.constellation) patch.constellation = null;
+    if (before.launchpad !== null && after.launchpad === null && v.launchpad === before.launchpad) patch.launchpad = null;
     if (Object.keys(patch).length === 0) return;
-    const next = ringFor('company' in patch ? null : v.company, 'coin' in patch ? null : v.coin, 'constellation' in patch ? null : v.constellation);
-    applied.current = { key: next.key, pending: false, model, stale: ringFor(v.company, v.coin, v.constellation).key };
+    const next = ringFor(
+      'company' in patch ? null : v.company,
+      'coin' in patch ? null : v.coin,
+      'constellation' in patch ? null : v.constellation,
+      'launchpad' in patch ? null : v.launchpad,
+    );
+    applied.current = { key: next.key, pending: false, model, stale: ringFor(v.company, v.coin, v.constellation, v.launchpad).key };
     set(patch, { push: false });
   }, [model, controller, set, compact]);
 
@@ -436,11 +461,12 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     if (prev === life) return;
     const v = latestView.current;
     const last = applied.current;
-    if (last.pending || last.key !== keyOf(v.company, ringedCoin(v.company, v.coin, prev), v.constellation)) return;
+    const pad = latestPad.current;
+    if (last.pending || last.key !== keyOf(v.company, ringedCoin(v.company, v.coin, prev), v.constellation, pad)) return;
     const coin = ringedCoin(v.company, v.coin, life);
-    const key = keyOf(v.company, coin, v.constellation);
+    const key = keyOf(v.company, coin, v.constellation, pad);
     if (key === last.key) return;
-    controller.select({ company: v.company, coin, constellation: v.constellation }, { turn: false });
+    controller.select({ company: v.company, coin, constellation: v.constellation, launchpad: pad }, { turn: false });
     applied.current = { ...last, key, stale: null };
     live.current.push();
   }, [life, controller]);
@@ -451,26 +477,27 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // A constellation with a company that is not one of its stars is cleared, replacing the entry: the company wins.
   useEffect(() => {
     if (model.planets.length === 0 && model.stars.length === 0) return;
-    const { key, coin } = ringFor(view.company, view.coin, view.constellation);
+    const { key, coin } = ringFor(view.company, view.coin, view.constellation, launchpad);
     const last = applied.current;
     if (last.key === key) {
       // The URL now holds what the sky wrote: the selection it replaced is history like any other.
       last.stale = null;
       if (!(last.pending && last.model !== model)) return;
     } else if (key === last.stale) return;
-    controller.select({ company: view.company, coin, constellation: view.constellation }, { turn: !compact });
+    controller.select({ company: view.company, coin, constellation: view.constellation, launchpad }, { turn: !compact });
+    padFocus.current = null;
     if (compact) turnStrip();
     const s = controller.state().selection;
     const found = view.company === null || (s.planet ?? s.star) === view.company;
     if (found && view.company !== null && view.constellation !== null && s.constellation === null) {
-      applied.current = { key: ringFor(view.company, view.coin, null).key, pending: false, model, stale: key };
+      applied.current = { key: ringFor(view.company, view.coin, null, null).key, pending: false, model, stale: key };
       live.current.push();
       set({ constellation: null }, { push: false });
       return;
     }
     applied.current = { key, pending: !found, model, stale: null };
     live.current.push();
-  }, [view.company, view.coin, view.constellation, model, controller, set, compact]);
+  }, [view.company, view.coin, view.constellation, launchpad, model, controller, set, compact]);
 
   // The selected planet's names, from the store's planet file. Until they arrive its pieces are not pickable.
   const selectedPlanet = view.company !== null && model.planets.some((x) => x.id === view.company) ? view.company : null;
@@ -489,6 +516,17 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       current = false;
     };
   }, [selectedPlanet, planetHash, store]);
+
+  // A replay starting takes a launchpad's keyboard focus away, and its ring with it: none is a control in a replay.
+  useEffect(() => {
+    if (!replaying || padFocus.current === null) return;
+    const hover = controller.state().selection.hover;
+    padFocus.current = null;
+    if (hover?.kind === 'launchpad') {
+      controller.hover(null);
+      live.current.push();
+    }
+  }, [replaying, controller]);
 
   // Things that happen (visual direction 5.8, 7.5): each arrival the watcher has not seen, for a planet on screen, is
   // played by the renderer; each launch also rings on the compass, flight or not: when it lands, so at once for one
@@ -547,7 +585,6 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const watcher = useRef<ReturnType<typeof createArrivalWatcher> | null>(null);
   const arrivalsLoaded = data.publishedAt.arrivals !== null;
   const { arrivals } = data;
-  const replaying = useReplaying();
   useEffect(() => {
     if (import.meta.env.DEV && replay !== null) return;
     if (replaying) {
@@ -622,8 +659,10 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     const s = controller.state();
     // What is drawn: the held places, or mid-glide the planets on their way. The strip picks no moon or belt piece:
     // a tap there is a tap on what lies under them.
+    // During a replay the launchpads are drawn but are not controls: a point on one looks past it.
     const all = controller.drawn() ?? state.model;
-    const drawn = compact ? { ...all, planets: all.planets.map((p) => ({ ...p, moons: [], pieces: NO_PIECES })) } : all;
+    const seen = replaying ? { ...all, factories: [] } : all;
+    const drawn = compact ? { ...seen, planets: seen.planets.map((p) => ({ ...p, moons: [], pieces: NO_PIECES })) } : seen;
     const hit = pick(drawn, s.camera, state.vp, x, y, s.selection.planet, state.time);
     if (hit?.kind !== 'body' || rows.current?.id === hit.companyId) return hit;
     const beltless = { ...drawn, planets: drawn.planets.map((p) => (p.id === hit.companyId ? { ...p, pieces: NO_PIECES } : p)) };
@@ -653,6 +692,10 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       const c = (controller.drawn() ?? state.model).constellations.find((x) => x.id === hit.id);
       return c === undefined ? null : { ...base, title: sceneLabel(c.name), sub: 'Constellation' };
     }
+    if (hit.kind === 'launchpad') {
+      const f = (controller.drawn() ?? state.model).factories.find((x) => x.dex === hit.dex);
+      return f === undefined ? null : { ...base, title: sceneLabel(f.name), sub: 'Launchpad' };
+    }
     const planet = (controller.drawn() ?? state.model).planets.find((x) => x.id === (hit.kind === 'planet' ? hit.id : hit.companyId));
     if (planet === undefined) return null;
     if (hit.kind === 'planet') return { ...base, title: planetLabel(planet.ticker, planet.name), sub: plural(planet.bodies, 'body', 'bodies') };
@@ -662,25 +705,27 @@ export function SkyView(p: SkyViewProps): JSX.Element {
 
   /**
    * Selects what was clicked (nothing: step back), and writes it to the URL as one history entry. A star of the
-   * selected constellation keeps it; anything else clears it.
+   * selected constellation keeps it; anything else clears it. A launchpad opens its card, and closes the rest.
    */
   const choose = (hit: Hit | null): void => {
+    padFocus.current = null;
     const lit = latestView.current.constellation;
-    let what: { company: string | null; coin: string | null; constellation: string | null } = { company: null, coin: null, constellation: null };
+    const none = { company: null, coin: null, constellation: null, launchpad: null };
+    let what: { company: string | null; coin: string | null; constellation: string | null; launchpad: string | null } = none;
     let turn = false;
     if (hit?.kind === 'planet') {
-      what = { company: hit.id, coin: null, constellation: null };
+      what = { ...none, company: hit.id };
       turn = true;
-    } else if (hit?.kind === 'moon' || hit?.kind === 'body') what = { company: hit.companyId, coin: hit.mint, constellation: null };
+    } else if (hit?.kind === 'moon' || hit?.kind === 'body') what = { ...none, company: hit.companyId, coin: hit.mint };
     else if (hit?.kind === 'star') {
       const keep = isMember(controller.shown() ?? live.current.model, lit, hit.id);
-      what = { company: hit.id, coin: null, constellation: keep ? lit : null };
+      what = { ...none, company: hit.id, constellation: keep ? lit : null };
     } else if (hit?.kind === 'constellation') {
-      what = { company: null, coin: null, constellation: hit.id };
+      what = { ...none, constellation: hit.id };
       turn = true;
-    }
-    const sel = ringFor(what.company, what.coin, what.constellation);
-    controller.select({ company: what.company, coin: sel.coin, constellation: what.constellation }, { turn: turn && !compact });
+    } else if (hit?.kind === 'launchpad') what = { ...none, launchpad: hit.dex };
+    const sel = ringFor(what.company, what.coin, what.constellation, what.launchpad);
+    controller.select({ company: what.company, coin: sel.coin, constellation: what.constellation, launchpad: what.launchpad }, { turn: turn && !compact });
     if (compact) turnStrip();
     applied.current = { key: sel.key, pending: false, model: live.current.model, stale: null };
     live.current.push();
@@ -719,14 +764,14 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       // The strip is not tilted by the visitor: only the sideways part of a drag turns it.
       controller.dragMove(x, compact ? pressedAt.current.y : y);
       if (controller.state().dragging) {
-        controller.hover(null);
+        hoverBy(null);
         setTip(null);
       }
       return;
     }
     if (e.pointerType === 'touch') return;
     const hit = hitAt(x, y);
-    controller.hover(hit);
+    hoverBy(hit);
     if (!compact) setTip(hit === null ? null : tipFor(hit, x, y));
   };
 
@@ -742,15 +787,35 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   };
 
   /**
-   * Selects the next planet by heat (`step` 1) or the previous one (-1), wrapping at both ends, as a click on it would,
-   * and says which. From no planet (nothing, a star, a constellation) the first step is the hottest, or the last.
+   * Steps to the next planet by heat (`step` 1) or the previous one (-1), and past the last planet to the launchpads
+   * in FACTORIES' order (not while replaying), wrapping at both ends, and says which. A planet is selected as a click
+   * on it would select it; a launchpad is put in focus (ringed as when hovered), and Enter opens it. From neither (nothing,
+   * a star, a constellation) the first step is the hottest planet, or the last stop.
    */
   const stepPlanet = (step: 1 | -1): void => {
-    const planets = (controller.shown() ?? live.current.model).planets;
+    const shownModel = controller.shown() ?? live.current.model;
+    const planets = shownModel.planets;
     const order = byHeat(planets);
-    if (order.length === 0) return;
-    const at = order.findIndex((x) => x.id === latestView.current.company);
-    const next = order[at === -1 ? (step === 1 ? 0 : order.length - 1) : (at + step + order.length) % order.length]!;
+    const pads = replaying ? [] : shownModel.factories;
+    const stops = order.length + pads.length;
+    if (stops === 0) return;
+    const v = latestView.current;
+    const focused = padFocus.current === null ? -1 : pads.findIndex((f) => f.dex === padFocus.current);
+    const open = pads.findIndex((f) => f.dex === v.launchpad);
+    const pad = focused !== -1 ? focused : open;
+    const at = pad !== -1 ? order.length + pad : order.findIndex((x) => x.id === v.company);
+    const to = at === -1 ? (step === 1 ? 0 : stops - 1) : (at + step + stops) % stops;
+    if (to >= order.length) {
+      const f = pads[to - order.length]!;
+      padFocus.current = f.dex;
+      controller.hover({ kind: 'launchpad', dex: f.dex });
+      // Turned to, as a planet stepped to is, at the zoom the view has: the ring alone is often off screen.
+      controller.turnTo(f.dir.az, f.dir.el);
+      live.current.push();
+      setAnnounced(`${sceneLabel(f.name)}, launchpad ${to - order.length + 1} of ${pads.length}. Enter opens it.`);
+      return;
+    }
+    const next = order[to]!;
     choose({ kind: 'planet', id: next.id });
     const name = planetLabel(next.ticker, next.name) || sceneLabel(next.id);
     const ranked = planets.filter((x) => x.heatRank !== null).length;
@@ -774,6 +839,14 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       stepPlanet(step);
       return;
     }
+    if (e.key === 'Enter') {
+      // The launchpad the Page keys put in focus, while it still is (a pointer moved elsewhere takes the focus away).
+      const hover = controller.state().selection.hover;
+      if (padFocus.current === null || replaying || hover?.kind !== 'launchpad' || hover.dex !== padFocus.current) return;
+      e.preventDefault();
+      choose(hover);
+      return;
+    }
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     // The page's own Esc (the panel's) leaves this one alone; an open popover still closes first.
     e.preventDefault();
@@ -786,7 +859,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       return;
     }
     const company = v.coin === null ? null : v.company;
-    const sel = ringFor(company, null, v.constellation);
+    const sel = ringFor(company, null, v.constellation, null);
     controller.select({ company, coin: sel.coin, constellation: v.constellation }, { turn: false });
     applied.current = { key: sel.key, pending: false, model: live.current.model, stale: null };
     live.current.push();
@@ -797,7 +870,10 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const label =
     `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}.${replayed} ` +
     (compact ? 'The left and right arrow keys turn it. ' : 'The arrow keys turn it. ') +
-    'Page Down and Page Up step through the planets, hottest first. Search and the tables reach everything else.';
+    (replaying
+      ? 'Page Down and Page Up step through the planets, hottest first. '
+      : `Page Down and Page Up step through the planets, hottest first, then the launchpads: ${PAD_NAMES}; Enter opens the launchpad in focus. `) +
+    'Search and the tables reach everything else.';
   return (
     <div className="sky-view">
       <div
@@ -816,7 +892,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         onLostPointerCapture={(e) => release(e, false)}
         onPointerLeave={() => {
           if (pressing.current !== null) return;
-          controller.hover(null);
+          hoverBy(null);
           setTip(null);
         }}
         onKeyDown={onKeyDown}

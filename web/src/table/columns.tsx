@@ -6,6 +6,7 @@ import { age, changeMark, coinLabel, count, money, NA, percent, when } from '../
 import type { Tab, View } from '../state/url.js';
 import { IssuerChips, issuerName } from '../cards/IssuerChip.js';
 import type { SOURCE } from '../cards/Figure.js';
+import { LaunchpadName } from '../cards/LaunchpadName.js';
 import { TierBadge } from '../cards/TierBadge.js';
 import { useData } from '../data/store.js';
 import { knownRank } from './issuers.js';
@@ -146,7 +147,15 @@ const M = {
   liquidity: { id: 'liquidity', heading: 'Liquidity', numeric: true, value: (r) => r.liquidityUsd, cell: (r) => money(r.liquidityUsd), defaultDesc: true, source: 'pools', liveField: 'liquidityUsd' },
   volume: { id: 'volume', heading: '24h volume', numeric: true, value: (r) => r.volume24hUsd, cell: (r) => money(r.volume24hUsd), defaultDesc: true, source: 'pools', liveField: 'volume24hUsd' },
   age: { id: 'age', heading: 'Age', numeric: true, value: (r, now) => since(r.firstPoolCreatedAt, now), cell: (r, now) => age(r.firstPoolCreatedAt, now), source: 'pools' },
-  origin: { id: 'origin', heading: 'Origin', numeric: false, value: (r) => r.originDex, title: (r) => r.originDex ?? NA, source: 'pools' },
+  origin: {
+    id: 'origin',
+    heading: 'Origin',
+    numeric: false,
+    value: (r) => r.originDex,
+    cell: (r) => (r.originDex === null ? NA : <LaunchpadName dex={r.originDex} />),
+    title: (r) => r.originDex ?? NA,
+    source: 'pools',
+  },
 } satisfies Record<string, Column<CoinRow>>;
 
 export const MOON_COLUMNS: Column<CoinRow>[] = [

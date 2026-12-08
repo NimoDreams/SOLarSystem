@@ -459,6 +459,35 @@ describe('the token card', () => {
   });
 });
 
+describe("the coin's launchpad on its card (round-two design, 4)", () => {
+  it('launched on pump-fun: the name is a control that opens the launchpad, closing the coin and its planet', () => {
+    open({ tier: 'asteroid', originDex: 'pump-fun' });
+    const c = card();
+    expect(c.textContent).toContain('launched on pump-fun');
+    fireEvent.click(within(c).getByRole('button', { name: 'pump-fun' }));
+    expect(search().get('launchpad')).toBe('pump-fun');
+    expect(search().get('company')).toBeNull();
+    expect(search().get('coin')).toBeNull();
+  });
+
+  it('an origin that is not one of the five is plain text', () => {
+    open({ tier: 'asteroid', originDex: '__proto__', dexes: [] });
+    const c = card();
+    expect(c.textContent).toContain('launched on __proto__');
+    expect(within(c).queryByRole('button', { name: '__proto__' })).toBeNull();
+  });
+
+  it('during a replay the name is plain text', () => {
+    const full = row({ mint: MINT, tier: 'asteroid', originDex: 'pump-fun' });
+    at(`?company=${full.companyId}&coin=${full.mint}`);
+    const replay = stillReplay();
+    renderWith(fakeStore(dataFrom({ companies: [company()], chunks: [chunk([full])] })), <SidePanel />, T0, replay);
+    act(() => replay.dispatch({ type: 'seek', t: T0 - 86400 }));
+    expect(card().textContent).toContain('launched on pump-fun');
+    expect(within(card()).queryByRole('button', { name: 'pump-fun' })).toBeNull();
+  });
+});
+
 describe('the focus when a card closes', () => {
   const A = row({ mint: addr('alpha'), tier: 'moon', name: 'Alpha', liquidityUsd: 90000 });
   const B = row({ mint: addr('beta'), tier: 'moon', name: 'Beta', liquidityUsd: 80000 });

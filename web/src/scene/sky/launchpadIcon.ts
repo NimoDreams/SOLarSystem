@@ -1,7 +1,8 @@
 // A launchpad in the sky (round-two design, goal 4 and its appendix): a slender finned rocket on the left, a lattice
 // tower with two arms on the right, on a platform over the ground. An original line drawing, approved by the owner
 // on 8 Dec 2026, in a 100 x 100 box with y downward. The paths are constants; `strokeLaunchpad` walks them and
-// allocates nothing, and knows nothing of the scene, so any caller can draw one in any colour.
+// allocates nothing, and knows nothing of the scene, so any caller can draw one in any colour. `launchpadSize` is the
+// box's size where it is drawn: the overlay draws it at that size and the picking finds it there, at any zoom.
 
 /** One step of a path: move, line, cubic curve (two control points, then the end) or close. */
 type Step = readonly ['M' | 'L' | 'C' | 'Z', ...number[]];
@@ -92,3 +93,9 @@ export function strokeLaunchpad(ctx: CanvasRenderingContext2D, x: number, y: num
   ctx.stroke();
   ctx.restore();
 }
+
+/** A launchpad's square box, in reference px (round-two design, 4: the width of the factory it replaced). */
+export const LAUNCHPAD_SIZE = 34;
+
+/** The side of a launchpad's box in css px, where `px` is css px per reference px at its place (`planetOnScreen`). */
+export const launchpadSize = (px: number): number => LAUNCHPAD_SIZE * px;

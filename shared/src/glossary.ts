@@ -105,7 +105,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     text: () =>
       'A launchpad is where memecoins are made, drawn as a rocket on its pad that fires each new memecoin toward its planet. ' +
       `There are ${FACTORIES.length}: ${inWords(FACTORIES.map((f) => f.dex))}. ` +
-      'A memecoin from any other origin has no launchpad in the sky and appears at the outer edge of its belt. Launchpads fire on first launch only.',
+      'A memecoin from any other origin has no launchpad in the sky and appears at the outer edge of its belt. Launchpads fire on first launch only. ' +
+      "Opening one, in the sky or by its name where a memecoin's origin is shown, shows what it has in the sky now: its moons and belt asteroids, never a lifetime total.",
   },
   {
     id: 'constellation',

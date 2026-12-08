@@ -452,6 +452,26 @@
   text-overflow: ellipsis;
 }
 
+/* A launchpad's biggest coins: the links column holds its three small tiles on one line (16 px each, 6 px apart),
+   clear of the volume figure by a gap, at any panel width. Cells are border-box (base.css): the column's width is
+   its 16 px gap plus the 60 px row of tiles, which so ends at the table's right edge. */
+.launchpad-coins th:first-child,
+.launchpad-coins td:first-child {
+  width: 40%;
+}
+
+.launchpad-coins th + th,
+.launchpad-coins td + td {
+  padding-left: 8px;
+}
+
+.launchpad-coins th:last-child,
+.launchpad-coins td:last-child {
+  width: 76px;
+  padding-left: 16px;
+  overflow: visible;
+}
+
 /* A constellation's stars: nothing is cut. Cells wrap, and the columns fit an issuer such as "Backpack Securities"
    and a price of "not available" in the 300 px panel. */
 .constellation-stars th:first-child,

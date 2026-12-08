@@ -119,14 +119,19 @@ export type Hit =
   | { kind: 'moon'; companyId: string; mint: string }
   | { kind: 'body'; companyId: string; mint: string }
   | { kind: 'star'; id: string }
-  | { kind: 'constellation'; id: string };
+  | { kind: 'constellation'; id: string }
+  | { kind: 'launchpad'; dex: string };
 
-/** What is selected and what the pointer is over: a planet's id, a coin's mint on that planet, a star's id. */
+/**
+ * What is selected and what the pointer is over: a planet's id, a coin's mint on that planet, a star's id, a
+ * constellation's id, a launchpad's dex id. A launchpad is exclusive with all the others.
+ */
 export interface Selection {
   planet: string | null;
   coin: string | null;
   star: string | null;
   constellation: string | null;
+  launchpad: string | null;
   hover: Hit | null;
 }
 

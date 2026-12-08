@@ -61,6 +61,23 @@ describe('the arrivals feed', () => {
     expect(third!.textContent).toContain('Older');
   });
 
+  it("a launch's launchpad is a control that opens its card when it is one of the five, plain text otherwise and in a replay", () => {
+    const replay = stillReplay();
+    const events = [
+      { at: T0 - 120, mint: addr('new'), name: 'Newcomer', originDex: 'pump-fun' },
+      { at: T0 - 600, mint: addr('odd'), name: 'Odd', originDex: 'evil.example' },
+    ].map((e) => arrival(e));
+    renderWith(fakeStore(dataFrom({ companies: [company()], arrivals: events })), <ArrivalsFeed />, T0, replay);
+    expect(screen.queryByRole('button', { name: 'evil.example' })).toBeNull();
+    expect(rows()[1]!.textContent).toContain('evil.example, 10 min ago');
+    fireEvent.click(screen.getByRole('button', { name: 'pump-fun' }));
+    expect(search().get('launchpad')).toBe('pump-fun');
+    expect(search().get('company')).toBeNull();
+    act(() => replay.dispatch({ type: 'seek', t: T0 - 86400 }));
+    expect(screen.queryByRole('button', { name: 'pump-fun' })).toBeNull();
+    expect(rows()[0]!.textContent).toContain('pump-fun, 2 min ago');
+  });
+
   it('the coin opens its card and the ticker opens its planet', () => {
     feed([{ mint: addr('new'), name: 'Newcomer' }]);
     fireEvent.click(screen.getByRole('button', { name: 'Newcomer' }));

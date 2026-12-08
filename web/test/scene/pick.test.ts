@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { SCENE } from '../../src/scene/legend.js';
 import { pick } from '../../src/scene/pick.js';
+import { launchpadSize } from '../../src/scene/sky/launchpadIcon.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import { planetOnScreen, project, unproject, viewportOf } from '../../src/scene/sky/project.js';
@@ -161,5 +163,34 @@ describe('pick', () => {
       expect(pick(m, turned, vp, seen.x, seen.y, null, 0)).toBeNull();
       expect(pick(m, turned, vp, seen.x - 3, seen.y, null, 0)).toBeNull();
     });
+  });
+});
+
+describe('pick: a launchpad (round-two design, 4)', () => {
+  const pad = { dex: 'pump-fun', name: 'pump.fun', dir: { az: 20, el: -15 } };
+  const withPad = { ...model([], []), factories: [pad] };
+
+  it('a point on its centre, or anywhere in its drawn box and the star reach round it, gives the launchpad', () => {
+    for (const c of [cam, { az: 15, tilt: -10, zoom: 2.5 }]) {
+      const at = planetOnScreen(pad.dir, c, vp)!;
+      const half = launchpadSize(at.px) / 2 + SCENE.pickStarPx * vp.scale;
+      expect(pick(withPad, c, vp, at.x, at.y, null, 0)).toEqual({ kind: 'launchpad', dex: 'pump-fun' });
+      expect(pick(withPad, c, vp, at.x + half - 0.5, at.y - half + 0.5, null, 0)).toEqual({ kind: 'launchpad', dex: 'pump-fun' });
+      expect(pick(withPad, c, vp, at.x + half + 1, at.y, null, 0)).toBeNull();
+      expect(pick(withPad, c, vp, at.x, at.y + half + 1, null, 0)).toBeNull();
+    }
+  });
+
+  it('a planet drawn over it wins; it wins over a star', () => {
+    const over = planet('over', pad.dir, 30);
+    const s = star('under', pad.dir);
+    const at = planetOnScreen(pad.dir, cam, vp)!;
+    expect(pick({ ...model([over], [s]), factories: [pad] }, cam, vp, at.x, at.y, null, 0)).toEqual({ kind: 'planet', id: 'over' });
+    expect(pick({ ...model([], [s]), factories: [pad] }, cam, vp, at.x, at.y, null, 0)).toEqual({ kind: 'launchpad', dex: 'pump-fun' });
+  });
+
+  it('one behind the viewer is not picked', () => {
+    const behind = { ...pad, dir: { az: 180, el: -15 } };
+    expect(pick({ ...model([], []), factories: [behind] }, cam, vp, vp.w / 2, vp.h / 2, null, 0)).toBeNull();
   });
 });

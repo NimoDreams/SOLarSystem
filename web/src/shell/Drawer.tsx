@@ -8,12 +8,13 @@ import { useView } from '../state/useView.js';
 import { TABLES_SWITCH_ID } from './ViewSwitch.js';
 import './shell.css';
 
-type Choice = Pick<View, 'company'> & Partial<Pick<View, 'coin'>>;
+/** A company (and its coin), or a launchpad. */
+type Choice = (Pick<View, 'company'> & Partial<Pick<View, 'coin'>>) | Pick<View, 'launchpad'>;
 
 // What a table row's choice writes besides the selection: in the drawer, the sky again, in the same history entry.
 const RowChoice = createContext<Partial<View>>({});
 
-/** What a table or feed row calls when it is chosen: selects the company (and coin), and over the sky also closes the drawer. */
+/** What a table or feed row calls when it is chosen: selects the company (and coin) or a launchpad, and over the sky also closes the drawer. */
 export function useChooseRow(): (choice: Choice) => void {
   const extra = useContext(RowChoice);
   const { set } = useView();

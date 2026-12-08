@@ -1,6 +1,6 @@
 // The right-hand column: the selected company's panel and, under it, the selected memecoin's card; with no company,
-// the selected constellation's panel. Esc closes an open popover first, then the How it works page, then the card,
-// then the company's panel, then the constellation's. Focus moves to a heading
+// the selected constellation's panel, or the open launchpad's card. Esc closes an open popover first, then the How it
+// works page, then the card, then the company's panel, then the constellation's or the launchpad's. Focus moves to a heading
 // when it opens and goes back to where it was when it closes.
 import { useEffect, useId, useRef, type RefObject } from 'react';
 import { CONSTELLATIONS } from '../constellations/defs.js';
@@ -8,8 +8,10 @@ import type { CompanyView } from '../data/merge.js';
 import { memberIds, seatConstellations } from '../scene/sky/constellations.js';
 import { useData } from '../data/store.js';
 import { useView } from '../state/useView.js';
+import { useReplaying } from '../replay/store.js';
 import { ConstellationPanel } from './ConstellationPanel.js';
 import { closeOpenDisclosure } from './disclosure.js';
+import { LaunchpadPanel } from './LaunchpadPanel.js';
 import { PlanetPanel } from './PlanetPanel.js';
 import { StarCard } from './StarCard.js';
 import { TokenCard } from './TokenCard.js';
@@ -95,6 +97,7 @@ export function SidePanel({ lifeReplay = false, settlesConstellation = false }: 
       if (v.coin !== null) set({ coin: null });
       else if (v.company !== null) set({ company: null });
       else if (v.constellation !== null) set({ constellation: null });
+      else if (v.launchpad !== null) set({ launchpad: null });
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -106,13 +109,32 @@ export function SidePanel({ lifeReplay = false, settlesConstellation = false }: 
     if (letGo) set({ constellation: null }, { push: false });
   }, [letGo, set]);
 
+  // A launchpad's figures are of the sky now, which a replayed moment would contradict: none is open during a replay
+  // (round-two design, "Settled details"), and one in the address when a replay starts goes, replacing the entry.
+  const replaying = useReplaying();
+  const dropLaunchpad = replaying && view.launchpad !== null;
+  useEffect(() => {
+    if (dropLaunchpad) set({ launchpad: null }, { push: false });
+  }, [dropLaunchpad, set]);
+
   const loaded = meta !== null;
   const company = view.company === null ? undefined : companies.find((c) => c.id === view.company);
-  const panelKey = !loaded ? null : view.company ?? (view.constellation === null ? null : `constellation:${view.constellation}`);
+  const panelKey = !loaded
+    ? null
+    : (view.company ??
+      (view.constellation !== null ? `constellation:${view.constellation}` : view.launchpad !== null && !replaying ? `launchpad:${view.launchpad}` : null));
   const cardKey = panelKey === null || view.coin === null || company === undefined ? null : `${view.company}|${view.coin}`;
   useFocusOnOpen(root, '.panel-card:first-child .card-title', panelKey);
   useFocusOnOpen(root, '.token-card .card-title', cardKey);
 
+  if (view.company === null && view.constellation === null) {
+    if (view.launchpad === null || replaying) return null;
+    return (
+      <aside className="side-panel" ref={root} aria-label="Selection">
+        <LaunchpadPanel dex={view.launchpad} />
+      </aside>
+    );
+  }
   if (view.company === null) {
     if (view.constellation === null) return null;
     return (

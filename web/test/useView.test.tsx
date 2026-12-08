@@ -20,6 +20,7 @@ function Probe({ id }: { id: string }) {
       <button onClick={() => set({ company: 'nvidia' }, { push: false })}>replace open</button>
       <button onClick={() => set({ company: 'nvidia', coin: MINT })}>coin</button>
       <button onClick={() => set({ mode: 'tables' })}>drawer</button>
+      <button onClick={() => set({ launchpad: 'pump-fun' })}>launchpad</button>
     </div>
   );
 }
@@ -193,5 +194,19 @@ describe('useView', () => {
     expect(shown()).toMatchObject({ mode: 'tables' });
     await back();
     expect(shown()).toMatchObject({ mode: 'sky' });
+  });
+
+  it('a launchpad and a selection are exclusive: opening one closes the other, each a new entry', async () => {
+    history.replaceState(null, '', `/?company=nvidia&coin=${MINT}&constellation=solana`);
+    render(<Probe id="a" />);
+    click('launchpad');
+    expect(window.location.search).toBe('?launchpad=pump-fun');
+    click('open');
+    expect(window.location.search).toBe('?company=nvidia');
+    expect(shown().launchpad).toBeNull();
+    await back();
+    expect(shown().launchpad).toBe('pump-fun');
+    await back();
+    expect(shown()).toMatchObject({ company: 'nvidia', coin: MINT, constellation: 'solana', launchpad: null });
   });
 });

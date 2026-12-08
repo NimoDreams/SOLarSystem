@@ -14,6 +14,7 @@ group ""
     listitem ""
       button "Newcomer"
       button "NVDA"
+      button "pump-fun"
       button "Why: Newcomer launched" [expanded=false]
 main "Tables"
   tablist "Tables"
@@ -79,6 +80,7 @@ group "" [inert]
     listitem ""
       button "Newcomer"
       button "NVDA"
+      button "pump-fun"
       button "Why: Newcomer launched" [expanded=false]
 main "Tables" [inert]
   tablist "Tables"
@@ -114,6 +116,7 @@ main "Tables" [inert]
         cell "▲+1.50%"
         cell "1 d"
         cell "pump-fun"
+          button "pump-fun"
         cell "5 Dec 00:10 UTC"
 complementary "Selection"
   region "NVDA"

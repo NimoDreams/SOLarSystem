@@ -19,7 +19,7 @@ vi.mock('../../src/scene/sky/launchpadIcon.js', async (actual) => {
 
 const VP: Viewport = { w: 1600, h: 900, scale: 1 };
 const CAM: Camera = { az: 10, tilt: 20, zoom: 1 };
-const NONE: Selection = { planet: null, coin: null, star: null, constellation: null, hover: null };
+const NONE: Selection = { planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null };
 
 /** Three vertices (two seated stars, one empty) and two lines, in front of CAM. */
 const solana = constellation('solana', { az: 10, el: 23 }, [{ az: -4, el: 3 }, { az: 4, el: -3 }, { az: 0, el: 0 }], [[0, 1], [1, 2]], ['a', 'b', null]);
@@ -718,6 +718,27 @@ describe('the launchpads are rocket pads (round-two design, goal 4)', () => {
     createOverlay().draw(recorder().ctx, { ...scene([], { cam }), vp, model: { ...model([], [], []), factories: [f] } });
     expect(stroked.mock.calls).toHaveLength(1);
     expect(stroked.mock.calls[0]![3]).toBeCloseTo(34 * 0.8 * 2, 6);
+  });
+
+  it('rings the hovered one thinly in ink and the open one in the focus colour, as a star; none otherwise', () => {
+    const f = factoryDirs()[0]!;
+    const cam: Camera = { az: f.dir.az, tilt: f.dir.el, zoom: 1 };
+    const at = project(f.dir, cam, VP)!;
+    const rings = (selection: Partial<Selection>) => {
+      const r = recorder();
+      createOverlay().draw(r.ctx, { ...scene([], { cam, selection }), model: { ...model([], [], []), factories: [f] } });
+      return { arcs: r.ops.filter((o) => o.op === 'arc' && Math.abs(o.x - at.x) < 1e-6 && Math.abs(o.y - at.y) < 1e-6), r };
+    };
+    expect(rings({}).arcs).toHaveLength(0);
+    const hovered = rings({ hover: { kind: 'launchpad', dex: f.dex } });
+    expect(hovered.arcs).toHaveLength(1);
+    // Clear of the box: wider than half its side.
+    expect((hovered.arcs[0] as { r: number }).r).toBeGreaterThan(17);
+    expect(hovered.r.strokes.some((x) => x.colour === PALETTE['--focus'])).toBe(false);
+    const open = rings({ launchpad: f.dex, hover: { kind: 'launchpad', dex: f.dex } });
+    expect(open.arcs).toHaveLength(1);
+    expect(open.r.strokes.some((x) => x.colour === PALETTE['--focus'])).toBe(true);
+    expect(rings({ launchpad: 'stonkfun' }).arcs).toHaveLength(f.dex === 'stonkfun' ? 1 : 0);
   });
 
   it('draws none behind the viewer', () => {
