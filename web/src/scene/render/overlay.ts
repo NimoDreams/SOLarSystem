@@ -303,8 +303,9 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
 
   /**
    * The planet's moons on their orbits, at `alpha` (and dimmed under a highlight when not the launchpad's), with the
-   * selected planet's rings round its hovered or chosen moon. A moon for which `hidden` is true (its centre behind
-   * another planet's globe) is not drawn. The names are `drawMoonNames`'.
+   * selected planet's rings round its hovered or chosen moon. A moon for which `hidden` is true is not drawn: its
+   * planet is not selected and its centre is behind another planet's globe, inside a smaller neighbour's system edge
+   * (a system kept whole), or inside the selected planet's system edge. The names are `drawMoonNames`'.
    */
   function drawMoonBodies(
     ctx: CanvasRenderingContext2D,
@@ -851,9 +852,17 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
 }
 
 
+/**
+ * The colour a clearing fills (or strokes) with: any opaque one, as destination-out erases by the source's alpha alone.
+ * The context keeps the last colour drawn (a label's translucent sub-line, say) from one frame to the next, so each
+ * clearing sets this one rather than erase only part of what is under it.
+ */
+export const CLEAR_STYLE = PALETTE['--paper'];
+
 /** Clears a disc of the overlay, so the WebGL scene under it shows through. */
 function clearDisc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = CLEAR_STYLE;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, TAU);
   ctx.fill();
@@ -863,6 +872,7 @@ function clearDisc(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
 /** Clears a kept system's edge from the overlay: the lines drawn so far stop there. */
 function clearEllipse(ctx: CanvasRenderingContext2D, e: Readonly<SystemEdge>): void {
   ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = CLEAR_STYLE;
   ctx.beginPath();
   ctx.ellipse(e.x, e.y, e.a, e.b, e.tilt, 0, TAU);
   ctx.fill();

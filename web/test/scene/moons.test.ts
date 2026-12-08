@@ -99,6 +99,8 @@ describe('moonOrbitStep', () => {
   });
   it('reads its numbers from the scene it is given', () => {
     expect(moonOrbitStep(5, { ...SCENE, moonOrbitFull: 3 })).toBeCloseTo(0.24, 10);
+    // Above the floor, so the formula shows: 0.48 times 3, over 4.
+    expect(moonOrbitStep(5, { ...SCENE, moonOrbitFull: 4 })).toBeCloseTo(0.36, 10);
   });
 });
 

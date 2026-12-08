@@ -28,19 +28,23 @@ const solana = constellation('solana', { az: 10, el: 23 }, [{ az: -4, el: 3 }, {
 
 /** A fill that clears the overlay (destination-out). */
 const isClear = (o: Op | undefined): boolean => o?.op === 'fill' && o.composite === 'destination-out';
+/** Whether a canvas colour is fully opaque: a hex colour with no alpha, or an rgb() or rgba() with alpha 1. */
+const opaque = (c: string): boolean => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c) || /^rgb\(/.test(c) || /^rgba\(.*,\s*1\)$/.test(c);
 
 type Op =
   | { op: 'ellipse'; x: number; y: number; a: number; b: number; tilt: number }
   | { op: 'arc'; x: number; y: number; r: number }
-  | { op: 'fill'; composite: string; alpha: number }
+  | { op: 'fill'; composite: string; alpha: number; colour: string }
   | { op: 'stroke'; alpha: number };
 
 /**
  * A 2D context that records strokes (with the alpha, colour and glow they were made with) and the text drawn, and in
- * `ops`, in call order, every ellipse, arc, fill and stroke (with the composite and alpha at the call), and in `rects`
+ * `ops`, in call order, every ellipse, arc, fill and stroke (with the composite and alpha at the call, and a fill's
+ * colour), and in `rects`
  * every strokeRect (with the colour and width it was made with). Each text carries the alignment and baseline it was
  * drawn with. `calls` lists every fillText and strokeText in order, with the colour each was made in. A text is 7 px a
- * character wide; with `perPx`, 7 px a character at the sub-label size and in proportion at any other font size.
+ * character wide; with `perPx`, 7 px a character at the sub-label size and in proportion at any other font size. Its
+ * colours start as a real canvas's do (opaque black) and, like a real canvas's, are kept from one draw to the next.
  */
 function recorder(o: { perPx?: boolean } = {}) {
   const strokes: Array<{ alpha: number; colour: string; blur: number; width: number }> = [];
@@ -49,7 +53,7 @@ function recorder(o: { perPx?: boolean } = {}) {
   const ops: Op[] = [];
   const rects: Array<{ colour: string; width: number }> = [];
   const lines: Array<[number, number]> = [];
-  const state = { globalAlpha: 1, globalCompositeOperation: 'source-over', strokeStyle: '', fillStyle: '', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '', textAlign: 'start', textBaseline: 'alphabetic' };
+  const state = { globalAlpha: 1, globalCompositeOperation: 'source-over', strokeStyle: '#000000', fillStyle: '#000000', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '', textAlign: 'start', textBaseline: 'alphabetic' };
   const saved: Array<typeof state> = [];
   const ctx = new Proxy(state as Record<string, unknown>, {
     get(target, key) {
@@ -57,7 +61,7 @@ function recorder(o: { perPx?: boolean } = {}) {
       if (key === 'restore') return () => Object.assign(state, saved.pop());
       if (key === 'ellipse') return (x: number, y: number, a: number, b: number, tilt: number) => ops.push({ op: 'ellipse', x, y, a, b, tilt });
       if (key === 'arc') return (x: number, y: number, r: number) => ops.push({ op: 'arc', x, y, r });
-      if (key === 'fill') return () => ops.push({ op: 'fill', composite: state.globalCompositeOperation, alpha: state.globalAlpha });
+      if (key === 'fill') return () => ops.push({ op: 'fill', composite: state.globalCompositeOperation, alpha: state.globalAlpha, colour: state.fillStyle });
       if (key === 'stroke')
         return () => {
           ops.push({ op: 'stroke', alpha: state.globalAlpha });
@@ -1080,7 +1084,6 @@ describe('a smaller neighbour\u2019s system is kept whole (orbit cut and cap des
     ops.flatMap((o, i) => (o.op === 'ellipse' && near(o.x, c.x) && near(o.y, c.y) && isClear(ops[i + 1]) ? [i] : []));
   /** Index of the first globe disc cleared: a destination-out fill straight after an arc. */
   const firstDisc = (ops: Op[]): number => ops.findIndex((o, i) => isClear(o) && ops[i - 1]?.op === 'arc');
-  /** Whether a moon is drawn with its centre at `c`: an arc of the moon's radius there. */
   /** Whether a moon is drawn with its centre at `c`: an arc of the moon's own radius (`c.r`, from the fixture) there. */
   const drawnAt = (ops: Op[], c: { x: number; y: number; r: number }): boolean => ops.some((o) => o.op === 'arc' && near(o.x, c.x) && near(o.y, c.y) && o.r === c.r);
   const moonAt = (p: SkyPlanet, i: number, c: { x: number; y: number }) => {
@@ -1101,6 +1104,20 @@ describe('a smaller neighbour\u2019s system is kept whole (orbit cut and cap des
     const sm = moonAt(narrow, 0, S);
     expect(insideEdge(wEdge, sm.x, sm.y)).toBe(true);
     expect(Math.hypot(sm.x - W.x, sm.y - W.y)).toBeGreaterThan(globeExtent(wide) + SCENE.orbitClear);
+  });
+
+  it('every clearing erases fully on every frame drawn on one kept context, with labels on and nothing selected', () => {
+    // The overlay's context is kept across frames; destination-out erases by the source's alpha, so a clearing that
+    // took the colour left by the frame before (the last label's translucent sub-line) would leave part of a line.
+    const r = recorder();
+    const o = createOverlay();
+    for (let frame = 0; frame < 3; frame++) {
+      const from = r.ops.length;
+      o.draw(r.ctx, { ...sky(), fonts: true });
+      const fills = r.ops.slice(from).filter(isClear) as Array<Extract<Op, { op: 'fill' }>>;
+      expect(fills.length, `frame ${frame}`).toBeGreaterThan(1);
+      for (const f of fills) expect(opaque(f.colour), `frame ${frame}: ${f.colour}`).toBe(true);
+    }
   });
 
   it('draws W\u2019s orbits, then clears S\u2019s edge at full strength, then S\u2019s orbit, then the globe discs', () => {

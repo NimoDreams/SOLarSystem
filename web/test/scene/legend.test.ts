@@ -158,7 +158,7 @@ describe('LEGEND', () => {
     const t = LEGEND.find((e) => e.id === 'moons')!.text();
     expect(t).toContain('kept whole');
     expect(t).toContain(
-      'Where two planets\u2019 systems overlap, the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole.',
+      'Where two planets\u2019 systems overlap, the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole, and a neighbour\u2019s moons inside its system are not drawn while it is selected.',
     );
     expect(t).not.toContain('A moon passing behind another planet');
   });
