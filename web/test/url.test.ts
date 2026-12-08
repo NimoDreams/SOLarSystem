@@ -195,3 +195,23 @@ describe('a constellation in the URL (Review Focus 3)', () => {
   });
 });
 
+describe('a launchpad in the URL (Review Focus 3)', () => {
+  it('reads and writes one of the five', () => {
+    expect(parseView('?launchpad=pump-fun').launchpad).toBe('pump-fun');
+    expect(toSearch({ ...DEFAULT_VIEW, launchpad: 'meteora-dbc' })).toBe('?launchpad=meteora-dbc');
+    for (const s of ['?launchpad=pump-fun', '?view=tables&tab=moons&launchpad=raydium-launchlab&how=']) expect(toSearch(parseView(s))).toBe(s);
+  });
+
+  it.each(['?launchpad=evil', '?launchpad=__proto__', '?launchpad=constructor', '?launchpad=Pump-Fun', '?launchpad=', '?launchpad=pump-fun%00'])('drops %s', (s) => {
+    expect(parseView(s).launchpad).toBeNull();
+    expect(toSearch(parseView(s))).toBe('');
+  });
+
+  it('a company or a constellation in the address wins over a launchpad', () => {
+    const v = parseView('?launchpad=pump-fun&company=x');
+    expect(v).toMatchObject({ company: 'x', launchpad: null });
+    expect(toSearch(v)).toBe('?company=x');
+    expect(parseView('?launchpad=pump-fun&constellation=solana')).toMatchObject({ constellation: 'solana', launchpad: null });
+  });
+});
+

@@ -326,6 +326,8 @@ export const LEGEND: ReadonlyArray<{
       'The launchpads below the band, each drawn as a rocket on its pad, are where memecoins are made. ' +
       "When a memecoin launches, a gold point flies from its launchpad to the outer edge of its planet's belt, and a thin gold ring marks where it lands. " +
       'A memecoin from a launchpad not drawn in the sky appears with the ring alone. ' +
+      "Clicking a launchpad, or its name on a memecoin's card, in the feed or in the tables, opens its card: how many of its coins are moons and belt asteroids in the sky now, their combined daily volume and liquidity, the planets with most of them and its biggest coins. " +
+      'It counts only coins that reference a stock and are in the sky now (not faded, on a planet), not everything the launchpad has ever launched, and it opens only on the live sky, not during a replay. ' +
       `At most ${s.maxFlights} flights are shown at once: in a burst, the rest land with the ring alone. ` +
       'With reduced motion turned on, every launch shows its ring without the flight. ' +
       "Every launch also sends a gold ring out from its planet's dot on the compass as it lands. " +
@@ -346,8 +348,9 @@ export const LEGEND: ReadonlyArray<{
     title: 'The sky by keyboard',
     text: () =>
       'On the wide sky, with the sky focused, the arrow keys turn it left and right and tilt it up and down, by less when it is zoomed in; in the sky strip on a small screen only the left and right arrow keys turn it, and the up and down keys scroll the page. ' +
-      'Page Down and Page Up step through the planets, hottest first: each is selected, its panel opens and the sky turns to it, and past the last the steps start again. ' +
-      'Esc steps back one level at a time: an open memecoin card first, then the selected company, then a selected constellation. ' +
+      'Page Down and Page Up step through the planets, hottest first: each is selected, its panel opens and the sky turns to it. ' +
+      'Past the last planet they reach the launchpads, one at a time, and Enter opens the card of the one in focus; past the last launchpad the steps start again. ' +
+      'Esc steps back one level at a time: an open memecoin card first, then the selected company, then a selected constellation or launchpad. ' +
       'The / key, typed anywhere outside a text field, moves to the search box. ' +
       "On the wide sky the constellations are buttons on the compass strip; the sky strip has no compass, and a constellation is reached there by its link, or by a tap once the strip has turned up to it. A planet's moons are buttons in its panel, and every star and memecoin is reached through search and the tables.",
   },

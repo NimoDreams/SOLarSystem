@@ -1,4 +1,4 @@
-import { buildRules, keys, type ArrivalEvent, type TableRow } from '@solarsystem/shared';
+import { buildRules, FACTORIES, keys, type ArrivalEvent, type TableRow } from '@solarsystem/shared';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -179,7 +179,7 @@ describe('SkyView', () => {
     expect(calls.models).toHaveLength(1);
     expect(calls.models[0]!.planets.length).toBe(SAMPLE.companies!.filter((c) => c.kind === 'planet').length);
     expect(calls.cameras.at(-1)).toEqual({ az: 0, tilt: 0, zoom: 1 });
-    expect(calls.selections.at(-1)).toEqual({ planet: null, coin: null, star: null, constellation: null, hover: null });
+    expect(calls.selections.at(-1)).toEqual({ planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null });
 
     sizeHost(1200, 700);
     expect(calls.sizes.at(-1)!.vp).toEqual({ w: 1200, h: 700, scale: 0.75 });
@@ -328,10 +328,10 @@ describe('SkyView', () => {
     expect(planets).toBeGreaterThan(1);
     expect(stars).toBeGreaterThan(1000);
     const sky = screen.getByRole('application');
-    expect(sky.getAttribute('aria-label')).toBe(`The sky: ${planets} planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first. Search and the tables reach everything else.`);
+    expect(sky.getAttribute('aria-label')).toBe(`The sky: ${planets} planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.`);
     // One of each is not "1 planets".
     store.update({ companies: [SAMPLE.companies!.find((c) => c.kind === 'planet')!, SAMPLE.companies!.find((c) => c.kind === 'star')!] });
-    expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first. Search and the tables reach everything else.');
+    expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.');
   });
 
   it('puts no text from the data into the page: the host has no children of its own', () => {
@@ -409,6 +409,62 @@ describe('SkyView: turning, picking and the URL', () => {
     expect(camera(calls).az).toBeCloseTo(want.az, 3);
     expect(camera(calls).zoom).toBeCloseTo(want.zoom, 3);
     expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id, coin: null, star: null });
+  });
+
+  /** A launchpad that a click at its centre picks, from the camera given. */
+  function clickablePad(m: SkyModel, cam: Camera): { dex: string; name: string; x: number; y: number } {
+    for (const f of m.factories) {
+      const at = project(f.dir, cam, VP);
+      if (at === null || at.x < 40 || at.x > 1560 || at.y < 40 || at.y > 860) continue;
+      const hit = pick(m, cam, VP, at.x, at.y, null, 0);
+      if (hit?.kind === 'launchpad') return { dex: hit.dex, name: f.name, x: at.x, y: at.y };
+    }
+    throw new Error('no clickable launchpad');
+  }
+
+  it('a launchpad is hovered with a tip and clicked open: the URL names it in one entry, the planet closes, the camera stays', () => {
+    const { calls, sky, model } = setup();
+    const pad = clickablePad(model, camera(calls));
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: pad.x, clientY: pad.y });
+    runFrame();
+    expect(calls.selections.at(-1)!.hover).toEqual({ kind: 'launchpad', dex: pad.dex });
+    const tip = document.querySelector('.sky-tip')!;
+    expect(tip.querySelector('.sky-tip-title')!.textContent).toBe(pad.name);
+    expect(tip.querySelector('.sky-tip-sub')!.textContent).toBe('Launchpad');
+    act(() => {
+      window.history.pushState(null, '', `/?company=${encodeURIComponent(hottest(model).id)}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      window.history.pushState(null, '', '/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    settle();
+    const before = camera(calls);
+    const again = clickablePad(model, before);
+    const pushes = vi.spyOn(window.history, 'pushState');
+    click(sky, again.x, again.y);
+    expect(pushes).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe(`?launchpad=${again.dex}`);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: null, star: null, constellation: null, launchpad: again.dex });
+    settle();
+    expect(camera(calls)).toEqual(before);
+    // Esc closes it, as a constellation with nothing in it.
+    fireEvent.keyDown(sky, { key: 'Escape' });
+    expect(window.location.search).toBe('');
+    expect(calls.selections.at(-1)!.launchpad).toBeNull();
+  });
+
+  it('a launchpad in the URL from elsewhere is selected; a company there instead closes it', () => {
+    const { calls, model } = setup();
+    act(() => {
+      window.history.pushState(null, '', '/?launchpad=stonkfun');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(calls.selections.at(-1)).toMatchObject({ launchpad: 'stonkfun', planet: null });
+    act(() => {
+      window.history.pushState(null, '', `/?company=${encodeURIComponent(hottest(model).id)}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(calls.selections.at(-1)).toMatchObject({ launchpad: null, planet: hottest(model).id });
   });
 
   it('a moon click sets coin; a click on empty sky steps back and clears both in one entry', () => {
@@ -539,15 +595,51 @@ describe('SkyView: turning, picking and the URL', () => {
       expect(search().get('company')).toBe(order[1]!.id);
       page(sky, 'PageUp');
       expect(search().get('company')).toBe(order[0]!.id);
+      // Before the hottest planet are the five launchpads, which a Page key only puts in focus; before them the last planet.
+      for (let i = 0; i < FACTORIES.length; i++) page(sky, 'PageUp');
+      expect(search().get('company')).toBe(order[0]!.id);
       page(sky, 'PageUp');
+      expect(search().get('company')).toBe(order.at(-1)!.id);
+      for (let i = 0; i < FACTORIES.length; i++) page(sky, 'PageDown');
       expect(search().get('company')).toBe(order.at(-1)!.id);
       page(sky, 'PageDown');
       expect(search().get('company')).toBe(order[0]!.id);
-      // From nothing, Page Up wraps to the last.
+      // From nothing, Page Up wraps to the last stop: the last launchpad, in focus; then the last planet.
       fireEvent.keyDown(sky, { key: 'Escape' });
       expect(window.location.search).toBe('');
       page(sky, 'PageUp');
+      expect(window.location.search).toBe('');
+      for (let i = 1; i < FACTORIES.length; i++) page(sky, 'PageUp');
+      page(sky, 'PageUp');
       expect(search().get('company')).toBe(order.at(-1)!.id);
+    });
+
+    it('Page Down past the last planet reaches the five launchpads in order; Enter opens the one in focus', () => {
+      const { calls, sky, model } = setup();
+      const order = byHeat(model);
+      act(() => {
+        window.history.pushState(null, '', `/?company=${encodeURIComponent(order.at(-1)!.id)}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      FACTORIES.forEach((f, i) => {
+        page(sky, 'PageDown');
+        expect(calls.selections.at(-1)!.hover).toEqual({ kind: 'launchpad', dex: f.dex });
+        expect(live().textContent).toBe(`${f.name}, launchpad ${i + 1} of 5. Enter opens it.`);
+      });
+      // Only in focus: the planet is still what the URL holds.
+      expect(search().get('company')).toBe(order.at(-1)!.id);
+      page(sky, 'PageUp');
+      expect(fireEvent.keyDown(sky, { key: 'Enter' })).toBe(false);
+      expect(window.location.search).toBe(`?launchpad=${FACTORIES[3]!.dex}`);
+      expect(calls.selections.at(-1)).toMatchObject({ planet: null, launchpad: FACTORIES[3]!.dex });
+      // From an open launchpad the Page keys go on from it.
+      page(sky, 'PageDown');
+      expect(calls.selections.at(-1)!.hover).toEqual({ kind: 'launchpad', dex: FACTORIES[4]!.dex });
+      page(sky, 'PageDown');
+      expect(search().get('company')).toBe(order[0]!.id);
+      // Enter with no launchpad in focus does nothing.
+      expect(fireEvent.keyDown(sky, { key: 'Enter' })).toBe(true);
+      expect(search().get('company')).toBe(order[0]!.id);
     });
 
     it('a Page key from a star or a coin goes to the planets: a coin\'s planet steps on from itself', () => {
@@ -600,9 +692,8 @@ describe('SkyView: turning, picking and the URL', () => {
       page(sky, 'PageDown');
       const second = order[1]!;
       expect(region.textContent).toBe(`${planetLabel(second.ticker, second.name)}, heat rank 2 of ${ranked}`);
-      // An unranked planet says so.
-      page(sky, 'PageUp');
-      page(sky, 'PageUp');
+      // An unranked planet says so (back past the hottest and the five launchpads).
+      for (let i = 0; i < FACTORIES.length + 2; i++) page(sky, 'PageUp');
       const last = order.at(-1)!;
       expect(region.textContent).toBe(`${planetLabel(last.ticker, last.name)}, no heat rank`);
     });
@@ -612,7 +703,7 @@ describe('SkyView: turning, picking and the URL', () => {
       expect(sky.getAttribute('role')).toBe('application');
       expect(sky.getAttribute('aria-roledescription')).toBe('sky map');
       expect(sky.getAttribute('aria-label')).toBe(
-        `The sky: ${model.planets.length} planets, ${model.stars.length.toLocaleString('en-US')} stars. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first. Search and the tables reach everything else.`,
+        `The sky: ${model.planets.length} planets, ${model.stars.length.toLocaleString('en-US')} stars. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.`,
       );
     });
 
@@ -1311,6 +1402,39 @@ describe('SkyView: replaying', () => {
   const search = (): URLSearchParams => new URLSearchParams(window.location.search);
   const poll = (store: ReturnType<typeof fakeStore>, sec: number, arrivals: ArrivalEvent[]) => store.update({ meta: { ...META, generatedAt: sec }, arrivals });
 
+  it('during a replay a launchpad is not a control: not hovered, not clicked, not opened from the URL or the Page keys', () => {
+    const { calls, go } = setup();
+    const sky = screen.getByRole('application');
+    go({ type: 'seek', t: L - H });
+    runFrame();
+    const m = calls.models.at(-1)!;
+    const cam = calls.cameras.at(-1)!;
+    const VP: Viewport = { w: 1600, h: 900, scale: 1 };
+    const f = m.factories.find((x) => {
+      const at = project(x.dir, cam, VP);
+      return at !== null && at.x > 40 && at.x < 1560 && at.y > 40 && at.y < 860 && pick(m, cam, VP, at.x, at.y, null, 0)?.kind === 'launchpad';
+    })!;
+    const at = project(f.dir, cam, VP)!;
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    runFrame();
+    expect(calls.selections.at(-1)?.hover?.kind).not.toBe('launchpad');
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    expect(search().get('launchpad')).toBeNull();
+    act(() => {
+      window.history.pushState(null, '', '/?launchpad=pump-fun');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    runFrame();
+    expect(calls.selections.at(-1)?.launchpad ?? null).toBeNull();
+    expect(sky.getAttribute('aria-label')).not.toContain('launchpad');
+    // The Page keys step through the planets alone: Page Up from the hottest is the last planet.
+    const planets = m.planets.length;
+    for (let i = 0; i < planets + 1; i++) fireEvent.keyDown(sky, { key: 'PageDown' });
+    expect(calls.selections.at(-1)?.hover?.kind).not.toBe('launchpad');
+    expect(search().get('company')).not.toBeNull();
+  });
+
   it('gives the renderer the replayed model and plays the replayed launch, once', () => {
     const { calls, store, go } = setup();
     const live = calls.models.at(-1)!;
@@ -1509,7 +1633,10 @@ describe('SkyView: replaying', () => {
     const live = sky.getAttribute('aria-label')!;
     expect(live).not.toContain('Replaying');
     go({ type: 'seek', t: L - H });
-    expect(sky.getAttribute('aria-label')).toBe(live.replace(' stars. ', ` stars. Replaying ${hourText(L - H)}. `));
+    // During a replay no launchpad can be opened, so the label names none.
+    const launchpads = ', then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus.';
+    expect(live).toContain(launchpads);
+    expect(sky.getAttribute('aria-label')).toBe(live.replace(' stars. ', ` stars. Replaying ${hourText(L - H)}. `).replace(launchpads, '.'));
     expect(hourText(L - H)).toMatch(/^\d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:00 UTC$/);
     go({ type: 'live' });
     expect(sky.getAttribute('aria-label')).toBe(live);

@@ -20,7 +20,7 @@ export interface ControllerState {
 
 export type ControllerKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Escape';
 
-const NOTHING: Selection = { planet: null, coin: null, star: null, constellation: null, hover: null };
+const NOTHING: Selection = { planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null };
 /** A release carries the last move on for this many moves' worth, easing out. */
 const RELEASE_CARRY = 4;
 /** Closer than this to the target in every field, the camera is there. */
@@ -87,6 +87,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
 
   const planetOf = (id: string): SkyPlanet | undefined => model?.planets.find((p) => p.id === id);
   const starOf = (id: string) => model?.stars.find((s) => s.id === id);
+  const launchpadOf = (dex: string | null) => (dex === null ? undefined : model?.factories.find((f) => f.dex === dex));
   const constellationOf = (id: string | null): SkyConstellation | undefined =>
     id === null ? undefined : model?.constellations.find((c) => c.id === id);
   /** The constellation `id` when the model has it and the star `star` is one of its seated stars. */
@@ -188,6 +189,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     if (h.kind === 'planet') return planetOf(h.id) !== undefined;
     if (h.kind === 'star') return starOf(h.id) !== undefined;
     if (h.kind === 'constellation') return constellationOf(h.id) !== undefined;
+    if (h.kind === 'launchpad') return launchpadOf(h.dex) !== undefined;
     const p = planetOf(h.companyId);
     return p !== undefined && (h.kind === 'moon' ? p.moons.some((m) => m.mint === h.mint) : p.pieces.mints.includes(h.mint));
   }
@@ -209,7 +211,10 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       const star = starOf(company);
       if (planet !== undefined) {
         const coin = coinOn(planet, s.coin ?? held);
-        selection = s.planet === planet.id && s.coin === coin && s.star === null && s.hover === hover ? s : { planet: planet.id, coin, star: null, constellation: null, hover };
+        selection =
+          s.planet === planet.id && s.coin === coin && s.star === null && s.hover === hover
+            ? s
+            : { planet: planet.id, coin, star: null, constellation: null, launchpad: null, hover };
         if (focusOn === planet.id) refocus(planet);
       } else if (star !== undefined) {
         // The company is still there, now as a star: it stays selected, and its coin goes. Its constellation stays
@@ -219,7 +224,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         selection =
           s.planet === null && s.coin === null && s.star === star.id && s.constellation === lit && s.hover === hover
             ? s
-            : { planet: null, coin: null, star: star.id, constellation: lit, hover };
+            : { ...NOTHING, star: star.id, constellation: lit, hover };
       } else if (constellationOf(s.constellation) !== undefined) {
         // A member star gone from the data: its constellation stays selected, and the camera stays where it is.
         held = null;
@@ -228,6 +233,11 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         selection = { ...selection, hover };
         stepBack();
       }
+    } else if (s.launchpad !== null) {
+      if (launchpadOf(s.launchpad) === undefined) {
+        selection = { ...selection, hover };
+        stepBack();
+      } else if (s.hover !== hover) selection = { ...s, hover };
     } else if (s.constellation !== null) {
       if (constellationOf(s.constellation) === undefined) {
         selection = { ...selection, hover };
@@ -248,12 +258,26 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
 
   /**
    * Selects a company (a planet or a star) and its coin, or a constellation, or one of a constellation's stars with
-   * the constellation kept lit (call 6). A constellation with a company that is not one of its stars is not kept: the
-   * company wins. With `turn`, the camera turns to what is selected; a star of the constellation already selected
-   * leaves the camera where it is.
+   * the constellation kept lit (call 6), or a launchpad. A constellation with a company that is not one of its stars is
+   * not kept: the company wins; a company or a constellation wins over a launchpad. With `turn`, the camera turns to
+   * what is selected; a star of the constellation already selected leaves the camera where it is, and so does a
+   * launchpad (round-two design, 4: opening one only opens its card).
    */
-  function select(what: { company: string | null; coin: string | null; constellation?: string | null }, so: { turn: boolean }): void {
+  function select(
+    what: { company: string | null; coin: string | null; constellation?: string | null; launchpad?: string | null },
+    so: { turn: boolean },
+  ): void {
     const wanted = what.constellation ?? null;
+    if (what.company === null && wanted === null && (what.launchpad ?? null) !== null) {
+      const pad = launchpadOf(what.launchpad ?? null);
+      if (pad === undefined) {
+        stepBack();
+        return;
+      }
+      held = null;
+      selection = { ...NOTHING, launchpad: pad.dex, hover: selection.hover };
+      return;
+    }
     if (what.company === null) {
       const c = constellationOf(wanted);
       if (c === undefined) {
@@ -270,7 +294,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       // A coin that is not one of the planet's bodies this minute (a faded coin from the tables) has nothing to ring;
       // while replaying it is held, to be ringed when a later moment has it.
       const coin = coinOn(planet, what.coin);
-      selection = { planet: planet.id, coin, star: null, constellation: null, hover: selection.hover };
+      selection = { ...NOTHING, planet: planet.id, coin, hover: selection.hover };
       if (so.turn) focus(planet);
       return;
     }
@@ -279,7 +303,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     if (star !== undefined) {
       const c = memberOf(wanted, star.id);
       const wasLit = c !== undefined && selection.constellation === c.id;
-      selection = { planet: null, coin: null, star: star.id, constellation: c?.id ?? null, hover: selection.hover };
+      selection = { ...NOTHING, star: star.id, constellation: c?.id ?? null, hover: selection.hover };
       if (!so.turn || wasLit) return;
       if (c !== undefined) aimAt(c);
       else aim({ az: star.dir.az, tilt: star.dir.el, zoom: landing.zoom });
@@ -416,7 +440,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     key(k: ControllerKey): void {
       if (k === 'Escape') {
         // One level at a time: an open coin closes first, keeping its planet and the camera; then the company goes,
-        // keeping a constellation it is a star of and the camera; then the constellation.
+        // keeping a constellation it is a star of and the camera; then the constellation, or a launchpad.
         if (selection.coin !== null || held !== null) {
           selection = { ...selection, coin: null };
           held = null;

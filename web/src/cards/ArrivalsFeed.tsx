@@ -14,6 +14,7 @@ import { useNow } from '../state/now.js';
 import { planetLabel } from '../table/columns.js';
 import { useDisclosure } from './disclosure.js';
 import { SOURCE, sourceLine } from './Figure.js';
+import { LaunchpadName } from './LaunchpadName.js';
 import { disclosureButton, Popover } from './Popover.js';
 import './cards.css';
 
@@ -104,7 +105,16 @@ const FeedRow = memo(function FeedRow(p: { e: ArrivalEvent; planet: string; isNe
   const why = explainEvent(e, p.rules, { origin: e.originDex, inForce: p.inForce });
   // The age, with the full moment in UTC as its title.
   const ago = <span title={when(e.at)}>{`${age(e.at, p.now)} ago`}</span>;
-  const second = e.kind === 'launch' ? <>{`${e.originDex ?? 'origin not available'}, `}{ago}</> : ago;
+  const second =
+    e.kind === 'launch' ? (
+      <>
+        {e.originDex === null ? 'origin not available' : <LaunchpadName dex={e.originDex} />}
+        {', '}
+        {ago}
+      </>
+    ) : (
+      ago
+    );
   const rule = why.ruleIds[0];
   const section = rule !== undefined ? ruleSection(rule) : HOW_SECTION.get(e.kind);
   const onWhy = (ev: MouseEvent): void => {

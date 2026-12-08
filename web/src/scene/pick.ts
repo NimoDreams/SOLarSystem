@@ -2,6 +2,7 @@
 // with (`planetOnScreen`, `moonPosition`, `piecePosition`), at the same scene time, so a pick lands on what is drawn.
 import { SCENE } from './legend.js';
 import { piecePosition } from './sky/belt.js';
+import { launchpadSize } from './sky/launchpadIcon.js';
 import { moonPosition } from './sky/moons.js';
 import { planetOnScreen, project } from './sky/project.js';
 import { outerRingRadius } from './sky/rings.js';
@@ -45,7 +46,7 @@ function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: numbe
 /**
  * What is under the screen point (x, y), in this order: a moon of the selected planet, an asteroid or dust piece of
  * the selected planet (the nearest within `pickPiecePx`), a planet (inside its outermost ring; the one drawn on top
- * when they overlap), a star (the nearest within `pickStarPx`), a constellation (the nearest line within
+ * when they overlap), a launchpad (inside its drawn box, sized as the overlay sizes it, and `pickStarPx` round it), a star (the nearest within `pickStarPx`), a constellation (the nearest line within
  * `pickLinePx`). Belts of other planets are not pickable. `timeSec` is
  * the time the renderer's last frame was drawn at.
  */
@@ -63,6 +64,13 @@ export function pick(m: SkyModel, cam: Camera, vp: Viewport, x: number, y: numbe
     const p = m.planets[i]!;
     const at = planetOnScreen(p.place.dir, cam, vp);
     if (at !== null && Math.hypot(at.x - x, at.y - y) <= outerRingRadius(p) * at.px) return { kind: 'planet', id: p.id };
+  }
+
+  for (const f of m.factories) {
+    const at = planetOnScreen(f.dir, cam, vp);
+    if (at === null) continue;
+    const reach = launchpadSize(at.px) / 2 + SCENE.pickStarPx * vp.scale;
+    if (Math.abs(at.x - x) <= reach && Math.abs(at.y - y) <= reach) return { kind: 'launchpad', dex: f.dex };
   }
 
   let star: string | null = null;

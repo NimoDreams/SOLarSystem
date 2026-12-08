@@ -104,8 +104,8 @@ function useSkyComponent(loadSky: () => Promise<SkyComponent>, onLost: () => voi
  */
 function TablesOnly({ notice, strip }: { notice: string | null; strip?: ReactNode }) {
   const { view } = useView();
-  // A company's panel or a constellation's is open.
-  const panel = view.company !== null || view.constellation !== null;
+  // A company's panel, a constellation's or a launchpad's is open.
+  const panel = view.company !== null || view.constellation !== null || view.launchpad !== null;
   // Under 900 px an open panel covers the feed and the tables: they are inert behind it.
   const covered = useMediaQuery(NARROW, false) && panel;
   // The How it works page covers the whole app, which is inert behind it.

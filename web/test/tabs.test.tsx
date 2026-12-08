@@ -182,6 +182,19 @@ describe('the tabs over fixtures', () => {
     expect(cell.getAttribute('title')).toBe('Moony');
   });
 
+  it("the Origin column names one of the five launchpads as a control of its own, which opens the launchpad and not the row", () => {
+    at('?tab=moons');
+    page(fakeStore(ready));
+    const r = bodyRows()[0]!;
+    const button = within(r).getByRole('button', { name: 'pump-fun' });
+    fireEvent.keyDown(button, { key: 'Enter' });
+    expect(query('coin')).toBeNull();
+    fireEvent.click(button);
+    expect(query('launchpad')).toBe('pump-fun');
+    expect(query('company')).toBeNull();
+    expect(query('coin')).toBeNull();
+  });
+
   it('before the first data it says it is loading', () => {
     page(fakeStore({}));
     expect(screen.getByText('Loading the latest data.')).toBeTruthy();

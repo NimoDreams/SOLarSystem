@@ -7,9 +7,9 @@ import { SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
 import { piecePoint, piecePosition } from '../sky/belt.js';
 import { coinName, placeMoonNames, placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../sky/labels.js';
-import { strokeLaunchpad } from '../sky/launchpadIcon.js';
+import { launchpadSize, strokeLaunchpad } from '../sky/launchpadIcon.js';
 import { moonPosition } from '../sky/moons.js';
-import { planetScale, project } from '../sky/project.js';
+import { planetOnScreen, project } from '../sky/project.js';
 import type { Camera, Selection, SkyConstellation, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
 import { globeExtent } from './globe.js';
 
@@ -28,8 +28,9 @@ const LABEL_GAP = 7;
 const SUB_STYLE = ink(0.62);
 const LAUNCHPAD_NAME_STYLE = ink(0.78);
 /** A launchpad's square box, its line width at the reference size, and the gap from the box to its name, in reference px. */
-const LAUNCHPAD_SIZE = 34;
 const LAUNCHPAD_LINE = 1.1;
+/** The hover and focus ring round a launchpad, in halves of its box: clear of the drawing's corners. */
+const LAUNCHPAD_RING = 1.3;
 const LAUNCHPAD_NAME_GAP = 4;
 const STAR_RING = 9;
 /** The double frame (visual direction 5.1): inset in reference px, and line width in css px. */
@@ -560,17 +561,22 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
 
   /**
    * The launchpads (round-two design, goal 4): each a rocket on its pad in ink, its square box LAUNCHPAD_SIZE
-   * reference px wide centred on its place (where a launch's flight starts), its name below in italic.
+   * reference px wide centred on its place (where a launch's flight starts), its name below in italic; a ring round
+   * the hovered one and the open one, as a star has.
    */
   function drawFactories(ctx: CanvasRenderingContext2D, s: OverlayScene): void {
+    const hover = s.selection.hover?.kind === 'launchpad' ? s.selection.hover.dex : null;
     for (const f of s.model.factories) {
-      const at = project(f.dir, s.cam, s.vp);
+      const at = planetOnScreen(f.dir, s.cam, s.vp);
       if (at === null) continue;
-      const px = s.vp.scale * planetScale(s.cam.zoom, at.z);
-      const size = LAUNCHPAD_SIZE * px;
+      const px = at.px;
+      const size = launchpadSize(px);
       const half = size / 2;
       if (at.x < -half - 60 * px || at.x > s.vp.w + half + 60 * px || at.y < -half - 40 * px || at.y > s.vp.h + half + 40 * px) continue;
       strokeLaunchpad(ctx, at.x, at.y + half, size, PALETTE['--ink'], LAUNCHPAD_LINE * px * s.cam.zoom ** -0.6);
+      // As a star's: a thin ink ring while hovered (or in focus from the keyboard), the focus ring while open.
+      const chosen = s.selection.launchpad === f.dex;
+      if (chosen || hover === f.dex) ring(ctx, at.x, at.y, half * LAUNCHPAD_RING, chosen ? PALETTE['--focus'] : PALETTE['--ink'], (chosen ? 1.2 : ORBIT_WIDTH) * s.vp.scale);
       if (!s.fonts) continue;
       const tsize = tx(TYPE['--size-sub-label'] * px * s.cam.zoom ** -0.75);
       ctx.font = italic(tsize);

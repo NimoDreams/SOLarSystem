@@ -180,7 +180,7 @@ export const createRenderer: RendererFactory = (host, o) => {
   /** The model drawn before this one: where a promoted coin's belt piece, or a demoted coin's moon, was. */
   let previous: SkyModel | null = null;
   let cam: Camera = { az: 0, tilt: 0, zoom: 1 };
-  let selection: Selection = { planet: null, coin: null, star: null, constellation: null, hover: null };
+  let selection: Selection = { planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null };
   let vp: Viewport | null = null;
   let dpr = 1;
   let drawn: Drawn[] = [];
@@ -474,7 +474,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       changed = true;
     },
     setSelection(s) {
-      selection = { planet: s.planet, coin: s.coin, star: s.star, constellation: s.constellation, hover: s.hover };
+      selection = { planet: s.planet, coin: s.coin, star: s.star, constellation: s.constellation, launchpad: s.launchpad, hover: s.hover };
       changed = true;
     },
     resize(view, ratio) {
