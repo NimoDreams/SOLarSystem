@@ -107,6 +107,11 @@ export const SCENE = {
   pickMoonPx: 4,
   pickPiecePx: 5,
   pickStarPx: 9,
+  // While the wide sky turns faster than fromDegPerSec, a veil in the paper colour dims its edges (round-two design,
+  // 1): an ellipse clear inside `inner` and full at `outer`, in units of the half-width and half-height, at most
+  // `alpha` opaque. Its level rises at riseRate a second and falls away at fallRate a second. None on the strip and
+  // none under reduced motion.
+  calm: { inner: 0.55, outer: 1.05, alpha: 0.75, fromDegPerSec: 2, riseRate: 14, fallRate: 3 },
   // Constellations (visual direction 5.7): the zoom a selected one turns to; a vertex star's core and glow radius in
   // css px; line opacity at rest (breathing between the two over lineBreatheSec) and on hover; the ease of hover in
   // seconds; the name's opacity at rest; how near the pointer must be to a line, in css px.
@@ -133,7 +138,11 @@ export const SURGING_WORD = 'surging';
 
 /** The shape of SCENE with its values widened, so a legend text can be built from other values to test it. */
 export type SceneValues = {
-  readonly [K in keyof typeof SCENE]: (typeof SCENE)[K] extends ReadonlyArray<number> ? ReadonlyArray<number> : number;
+  readonly [K in keyof typeof SCENE]: (typeof SCENE)[K] extends ReadonlyArray<number>
+    ? ReadonlyArray<number>
+    : (typeof SCENE)[K] extends number
+      ? number
+      : { readonly [J in keyof (typeof SCENE)[K]]: number };
 };
 
 type Rules = Record<RuleId, Rule>;
@@ -324,7 +333,9 @@ export const LEGEND: ReadonlyArray<{
     text: (s = SCENE, r = RULES) =>
       `Faded memecoins, quiet for more than ${r.fadeAfterDays.value} days, are not drawn. They stay in the tables, and one that trades again returns to its belt. ` +
       'The sky goes all the way round you: the planets behind you, with their memecoins, are still there, a turn away. ' +
-      `In the opening view about ${viewAcrossDeg(s.focalRef)} degrees of it show from side to side (more on a very wide window), drawn as a stereographic map: the edges of the view are stretched only a little, so they keep close pace with the middle while the sky turns.`,
+      `In the opening view about ${viewAcrossDeg(s.focalRef)} degrees of it show from side to side (more on a very wide window), drawn as a stereographic map: the edges of the view are stretched only a little, so they keep close pace with the middle while the sky turns. ` +
+      `While the wide sky turns faster than ${s.calm.fromDegPerSec} degrees a second, by hand or to a selection or a search, its edges fade softly toward the paper, from about ${pct(s.calm.inner)} of the way from the middle to each side, by at most ${pct(s.calm.alpha)}, and clear again once it stops; ` +
+      'the sky strip on a small screen does not fade, and with reduced motion turned on nothing does.',
   },
   {
     id: 'keys',
