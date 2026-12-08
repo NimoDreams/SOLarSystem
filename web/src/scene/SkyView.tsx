@@ -24,7 +24,7 @@ import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
 import { AT_REST } from './sky/stance.js';
-import { MOONS_LABEL, moonsTarget, repeatBodies, repeatMoons, STRESS_LABEL, stressTarget } from './stress.js';
+import { moonsTarget, repeatBodies, repeatMoons, stressTarget, testSceneNote } from './stress.js';
 import type { BeltPieces, Camera, Dir, Highlight, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from './types.js';
 import { ZoomRule } from './ZoomRule.js';
 import '../cards/cards.css';
@@ -971,6 +971,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     set(v.coin === null ? { company: null } : { coin: null });
   };
 
+  // Dev only: said on the page by the compass (wide) or under the strip (compact), exactly once.
+  const note = import.meta.env.DEV ? testSceneNote(stress, replay !== null ? replayLabel(replay) : null, crowded) : null;
   const replayed = sky.replaying && sky.nowSec !== null ? ` Replaying ${hourText(sky.nowSec)}.` : '';
   const label =
     `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}.${replayed} ` +
@@ -1036,13 +1038,11 @@ export function SkyView(p: SkyViewProps): JSX.Element {
           selectConstellation={selectConstellation}
           selectedConstellation={view.constellation}
           foot={FEATURES.replay ? <Scrubber /> : null}
-          note={
-            import.meta.env.DEV
-              ? [stress !== null ? STRESS_LABEL : replay !== null ? replayLabel(replay) : null, crowded !== null ? MOONS_LABEL : null].filter((l) => l !== null).join('; ') || null
-              : null
-          }
+          note={note}
         />
       )}
+      {/* The strip has no compass to carry the note, so a test scene says it is on here, at every size. */}
+      {compact && note !== null && <p className="notice">{note}</p>}
     </div>
   );
 }

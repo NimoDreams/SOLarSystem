@@ -1,7 +1,7 @@
 import { buildRules, type Body } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
 import { companyViews } from '../../src/data/merge.js';
-import { MOONS_LABEL, moonsTarget, repeatBodies, repeatMoons, stressTarget } from '../../src/scene/stress.js';
+import { MOONS_LABEL, moonsTarget, repeatBodies, repeatMoons, STRESS_LABEL, stressTarget, testSceneNote } from '../../src/scene/stress.js';
 import { addr, body, company, meta, planetEntry, system } from '../data-fixtures.js';
 
 const views = (bodies: Body[][]) =>
@@ -58,5 +58,26 @@ describe('the dev-only crowded moons switch', () => {
     expect(moonsOf(nine[0]!)).toHaveLength(9);
     expect(new Set((nine[0]!.planet?.bodies ?? []).map((b) => b[0])).size).toBe(nine[0]!.planet?.bodies.length);
     expect(moonsOf(nine[2]!)).toHaveLength(9);
+  });
+});
+
+describe('the dev-only test scene note', () => {
+  it('is null when no test scene is on', () => {
+    expect(testSceneNote(null, null, null)).toBeNull();
+  });
+
+  it('names each scene alone', () => {
+    expect(testSceneNote(100, null, null)).toBe(STRESS_LABEL);
+    expect(testSceneNote(null, 'Replay label', null)).toBe('Replay label');
+    expect(testSceneNote(null, null, 12)).toBe(MOONS_LABEL);
+  });
+
+  it('joins the stress or replay label with the moons label', () => {
+    expect(testSceneNote(100, null, 12)).toBe(`${STRESS_LABEL}; ${MOONS_LABEL}`);
+    expect(testSceneNote(null, 'Replay label', 12)).toBe(`Replay label; ${MOONS_LABEL}`);
+  });
+
+  it('lets the stress label win over the replay label', () => {
+    expect(testSceneNote(100, 'Replay label', null)).toBe(STRESS_LABEL);
   });
 });
