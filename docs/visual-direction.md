@@ -292,12 +292,13 @@ Lines: each outline is closed. Upper block: 0–1, 1–2, 2–3, 3–4, 4–5, 5
 
 The name label sits to the right of the shape, level with the centre and past every vertex ticker, as for Solana.
 
-### 5.8 Factories
+### 5.8 Launchpads
 
 One per launchpad: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora.
 
-- A small line-drawn factory glyph about 34 px wide: saw-tooth roof, one chimney, vertical wall hatching, ink outline on paper fill. Name in italic below.
-- **Launch trace (approved):** each new token leaves its factory as a bright gold point with a soft glow and flies an arc to the outer edge of its planet's belt in about 2.5 seconds, easing out. A dashed gold line (3 on, 4 off) draws behind it. On arrival a thin gold ring expands from the landing point while the trace fades over about 1.8 seconds.
+- A small line drawing of a rocket on its pad, in a square box 34 px wide, in ink lines with round caps and joins and no fill: a slender finned rocket on the left with a round window, a pointed nose and a nozzle; a lattice tower on the right (two uprights, thin rungs and a thin zigzag brace, a mast with a crossbar) with two arms to the rocket; a platform on three short legs over a ground line. The box is centred on the launchpad's place, and a launch's flight starts there, beside the rocket's flank between the two arms. Name in italic below. The geometry is in the appendix of `docs/superpowers/specs/2026-12-08-polish-round-two-design.md` and in `web/src/scene/sky/launchpadIcon.ts`.
+- *Note, 8 Dec 2026 (polish round two):* until round two each launchpad was drawn as a small factory (saw-tooth roof, one chimney, vertical wall hatching, ink outline on paper fill, 34 px wide) and the site called them "factories" or "asteroid factories". The owner approved the rocket pad drawing on 8 Dec 2026, and the site now calls them launchpads ("rocket launchpad" where the glossary introduces them). Names inside the code still say factory.
+- **Launch trace (approved):** each new token leaves its launchpad as a bright gold point with a soft glow and flies an arc to the outer edge of its planet's belt in about 2.5 seconds, easing out. A dashed gold line (3 on, 4 off) draws behind it. On arrival a thin gold ring expands from the landing point while the trace fades over about 1.8 seconds.
 - If the target planet is off screen, still draw the part of the trace that is in view.
 
 ## 6. Camera and interaction

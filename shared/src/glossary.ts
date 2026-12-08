@@ -99,13 +99,13 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     id: 'factory',
-    title: 'Asteroid factory',
+    title: 'Rocket launchpad',
     shownIn: 'sky',
     ruleIds: [],
     text: () =>
-      'A factory is a launchpad, drawn as a structure that fires each new memecoin toward its planet. ' +
+      'A launchpad is where memecoins are made, drawn as a rocket on its pad that fires each new memecoin toward its planet. ' +
       `There are ${FACTORIES.length}: ${inWords(FACTORIES.map((f) => f.dex))}. ` +
-      'A memecoin from any other origin has no factory and appears at the outer edge of its belt. Factories fire on first launch only.',
+      'A memecoin from any other origin has no launchpad in the sky and appears at the outer edge of its belt. Launchpads fire on first launch only.',
   },
   {
     id: 'constellation',

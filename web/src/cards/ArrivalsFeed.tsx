@@ -88,8 +88,8 @@ function whyAbout(e: ArrivalEvent, planet: string): string {
 }
 
 /**
- * Where How it works explains an event that names no rule: a launch at the factories, a new planet at what a planet
- * is. A body section is typed by the glossary's ids; the sky's legend ids are plain strings, so that one is not.
+ * Where How it works explains an event that names no rule: a launch at the launchpads (the legend's 'factories'), a
+ * new planet at what a planet is. A body section is typed by the glossary's ids; the sky's legend ids are plain strings, so that one is not.
  */
 const HOW_SECTION: ReadonlyMap<string, `body-${GlossaryEntry['id']}` | 'sky-factories'> = new Map<string, `body-${GlossaryEntry['id']}` | 'sky-factories'>([
   ['launch', 'sky-factories'],

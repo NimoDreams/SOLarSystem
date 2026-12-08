@@ -171,6 +171,29 @@ describe('the How it works page', () => {
     expect(text(page())).not.toMatch(/quota|budget|rate limit|calls? (a|per|each) day|\d[\d,]* calls|cost/i);
   });
 
+  it('calls the launchpads launchpads: "factory" appears nowhere a reader sees, in the glossary, the legend or the page', () => {
+    const rules = buildRules(meta().rules);
+    const factory = /factor/i;
+    for (const g of GLOSSARY) {
+      expect(g.title, g.id).not.toMatch(factory);
+      expect(g.text(rules), g.id).not.toMatch(factory);
+    }
+    for (const e of LEGEND) {
+      expect(e.title, e.id).not.toMatch(factory);
+      expect(e.text(SCENE, rules), e.id).not.toMatch(factory);
+    }
+    expect(GLOSSARY.find((g) => g.id === 'factory')?.title).toBe('Rocket launchpad');
+    expect(LEGEND.find((e) => e.id === 'factories')?.title).toBe('Launchpads and launches');
+    at('?how=');
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ sky: true, constellations: true, replay: true }} />);
+    expect(text(page())).not.toMatch(factory);
+    expect(text(page())).toContain('Rocket launchpad');
+    for (const el of page().querySelectorAll('[aria-label], [title]')) {
+      expect(el.getAttribute('aria-label') ?? '').not.toMatch(factory);
+      expect(el.getAttribute('title') ?? '').not.toMatch(factory);
+    }
+  });
+
   it('with constellations on: the "Constellations" legend entry, the glossary entry and its known limit', () => {
     at('?how=');
     renderWith(fakeStore(dataFrom({ companies: [company()] })), <HowItWorks features={{ ...FEATURES, sky: true, constellations: true, replay: false }} />);

@@ -1,13 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
 import { PALETTE, TYPE } from '../../src/scene/palette.js';
 import { globeExtent } from '../../src/scene/render/globe.js';
 import { createOverlay, textPx, VEIL, type OverlayScene } from '../../src/scene/render/overlay.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import type { Box } from '../../src/scene/sky/labels.js';
+import { strokeLaunchpad } from '../../src/scene/sky/launchpadIcon.js';
+import { factoryDirs } from '../../src/scene/sky/layout.js';
 import { project } from '../../src/scene/sky/project.js';
 import type { Camera, Hit, Selection, SkyConstellation, Viewport } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
+
+// The launchpads are drawn by the real strokeLaunchpad, watched.
+vi.mock('../../src/scene/sky/launchpadIcon.js', async (actual) => {
+  const m = await actual<typeof import('../../src/scene/sky/launchpadIcon.js')>();
+  return { ...m, strokeLaunchpad: vi.fn(m.strokeLaunchpad) };
+});
 
 const VP: Viewport = { w: 1600, h: 900, scale: 1 };
 const CAM: Camera = { az: 10, tilt: 20, zoom: 1 };
@@ -35,6 +43,7 @@ function recorder(o: { perPx?: boolean } = {}) {
   const calls: Array<{ kind: 'fill' | 'stroke'; text: string; colour: string }> = [];
   const ops: Op[] = [];
   const rects: Array<{ colour: string; width: number }> = [];
+  const lines: Array<[number, number]> = [];
   const state = { globalAlpha: 1, globalCompositeOperation: 'source-over', strokeStyle: '', fillStyle: '', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '', textAlign: 'start', textBaseline: 'alphabetic' };
   const saved: Array<typeof state> = [];
   const ctx = new Proxy(state as Record<string, unknown>, {
@@ -49,6 +58,7 @@ function recorder(o: { perPx?: boolean } = {}) {
           ops.push({ op: 'stroke', alpha: state.globalAlpha });
           strokes.push({ alpha: state.globalAlpha, colour: state.strokeStyle, blur: state.shadowBlur, width: state.lineWidth });
         };
+      if (key === 'moveTo' || key === 'lineTo') return (x: number, y: number) => lines.push([x, y]);
       if (key === 'strokeRect') return () => rects.push({ colour: state.strokeStyle, width: state.lineWidth });
       if (key === 'fillText')
         return (text: string, x: number, y: number) => {
@@ -65,7 +75,7 @@ function recorder(o: { perPx?: boolean } = {}) {
       return true;
     },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, strokes, texts, calls, ops, rects, gold: () => strokes.filter((s) => s.colour === PALETTE['--gold']) };
+  return { ctx, strokes, texts, calls, ops, rects, lines, gold: () => strokes.filter((s) => s.colour === PALETTE['--gold']) };
 }
 
 function scene(c: SkyConstellation[], o: { selection?: Partial<Selection>; timeSec?: number; cam?: Camera; fonts?: boolean } = {}): OverlayScene {
@@ -664,5 +674,56 @@ describe('a selected planet\u2019s moon names keep off its notes and label (poli
       expect(drawn).toContain('SEL');
       for (const gone of [...MOONS, ...ISSUERS, 'new arrivals', 'oldest']) expect(drawn, gone).not.toContain(gone);
     }
+  });
+});
+
+describe('the launchpads are rocket pads (round-two design, goal 4)', () => {
+  const stroked = vi.mocked(strokeLaunchpad);
+  beforeEach(() => {
+    stroked.mockClear();
+  });
+  /** The old factory's saw-tooth roof and chimney, in its own 34 x 26 units. */
+  const SAW_TOOTH: Array<[number, number]> = [[0, 7], [8, 13], [8, 7], [16, 13], [16, 7], [24, 13], [26, 0], [31, 0], [31, 13], [34, 13]];
+
+  it('strokes each of the five with strokeLaunchpad, 34 reference px wide in ink, centred on its place, with its name below', () => {
+    const pads = factoryDirs();
+    expect(pads).toHaveLength(5);
+    for (const f of pads) {
+      stroked.mockClear();
+      const cam: Camera = { az: f.dir.az, tilt: f.dir.el, zoom: 1 };
+      const r = recorder();
+      createOverlay().draw(r.ctx, { ...scene([], { cam }), model: { ...model([], [], []), factories: pads } });
+      const at = project(f.dir, cam, VP)!;
+      const call = stroked.mock.calls.find(([, x]) => Math.abs(x - at.x) < 1e-6);
+      expect(call, f.dex).toBeDefined();
+      const [, x, y, size, colour] = call!;
+      expect(x).toBeCloseTo(at.x, 6);
+      expect(size).toBeCloseTo(34, 6);
+      // The square box is centred on the launchpad's place: it stands half its size below.
+      expect(y).toBeCloseTo(at.y + 17, 6);
+      expect(colour).toBe(PALETTE['--ink']);
+      const name = r.texts.find((t) => t.text === f.name);
+      expect(name, f.name).toBeDefined();
+      expect(name!.x).toBeCloseTo(at.x, 6);
+      expect(name!.baseline).toBe('top');
+      expect(name!.y).toBeGreaterThan(y);
+      expect(r.lines.some(([a, b]) => SAW_TOOTH.some(([p, q]) => p === a && q === b)), 'saw-tooth').toBe(false);
+    }
+  });
+
+  it('scales with the view: 34 reference px times the scale at its place', () => {
+    const f = factoryDirs()[0]!;
+    const cam: Camera = { az: f.dir.az, tilt: f.dir.el, zoom: 2 };
+    const vp: Viewport = { w: 1280, h: 720, scale: 0.8 };
+    createOverlay().draw(recorder().ctx, { ...scene([], { cam }), vp, model: { ...model([], [], []), factories: [f] } });
+    expect(stroked.mock.calls).toHaveLength(1);
+    expect(stroked.mock.calls[0]![3]).toBeCloseTo(34 * 0.8 * 2, 6);
+  });
+
+  it('draws none behind the viewer', () => {
+    const f = factoryDirs()[0]!;
+    const cam: Camera = { az: f.dir.az + 180, tilt: 0, zoom: 1 };
+    createOverlay().draw(recorder().ctx, { ...scene([], { cam }), model: { ...model([], [], []), factories: [f] } });
+    expect(stroked.mock.calls).toHaveLength(0);
   });
 });
