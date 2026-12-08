@@ -33,6 +33,7 @@ attribute float aSize;
 attribute float aAlpha;
 attribute float aKind;
 attribute float aGlow;
+attribute float aLit; // 1, or SCENE.highlightDim when a launchpad is open and the piece is not one of its coins
 varying vec3 vColour;
 
 void main() {
@@ -64,7 +65,7 @@ void main() {
   gl_PointSize = max(size, 1.0);
   vColour = colour * (aAlpha * min(1.0, size * size));
 #endif
-  vColour *= uFade;
+  vColour *= uFade * aLit;
 }
 `;
 
@@ -92,6 +93,11 @@ export interface Belt {
   show(visible: boolean): void;
   /** How much of its light shows: 1, or less under a veil. */
   fade(k: number): void;
+  /**
+   * The open launchpad's coins (null: none open): a piece whose mint is not among them is drawn at SCENE.highlightDim
+   * of its brightness. Called when the highlight or the model changes, never per frame; the same answer uploads nothing.
+   */
+  light(mints: ReadonlySet<string> | null): void;
   dispose(): void;
 }
 
@@ -132,6 +138,10 @@ export function createBelts(sprite: Texture): Belts {
       geometry.setAttribute('aAlpha', new BufferAttribute(p.pieces.alpha, 1));
       geometry.setAttribute('aKind', new BufferAttribute(p.pieces.kind, 1));
       geometry.setAttribute('aGlow', new BufferAttribute(p.pieces.glow, 1));
+      // Every piece is one memecoin with its own mint (dust too), so each is lit or dimmed by its own mint.
+      const lit = new Float32Array(n).fill(1);
+      const litAttribute = new BufferAttribute(lit, 1);
+      geometry.setAttribute('aLit', litAttribute);
       // No `position` attribute: the count is said outright.
       geometry.setDrawRange(0, n);
 
@@ -169,6 +179,18 @@ export function createBelts(sprite: Texture): Belts {
         },
         fade(k) {
           planet['uFade']!.value = k;
+        },
+        light(mints) {
+          let moved = false;
+          // As the array stores it, so the same answer compares equal and uploads nothing.
+          const dimmed = Math.fround(SCENE.highlightDim);
+          for (let i = 0; i < n; i++) {
+            const v = mints === null || mints.has(p.pieces.mints[i]!) ? 1 : dimmed;
+            if (lit[i] === v) continue;
+            lit[i] = v;
+            moved = true;
+          }
+          if (moved) litAttribute.needsUpdate = true;
         },
         show(visible) {
           objects[0].visible = visible;

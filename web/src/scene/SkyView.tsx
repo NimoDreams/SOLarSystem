@@ -1,6 +1,7 @@
 import { FACTORIES } from '@solarsystem/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react';
 import { closeOpenDisclosure } from '../cards/disclosure.js';
+import { launchpadSummaryOf } from '../cards/launchpad.js';
 import { CONSTELLATIONS } from '../constellations/defs.js';
 import { issuerName } from '../cards/IssuerChip.js';
 import { useData, useStore } from '../data/store.js';
@@ -23,7 +24,7 @@ import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
 import { repeatBodies, STRESS_LABEL, stressTarget } from './stress.js';
-import type { BeltPieces, Camera, Dir, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from './types.js';
+import type { BeltPieces, Camera, Dir, Highlight, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from './types.js';
 import '../cards/cards.css';
 import './scene.css';
 
@@ -205,8 +206,10 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     clock: number;
     /** The selection the renderer has; a new one is handed over at the next frame. */
     shown: Selection | null;
+    /** The open launchpad's highlight, handed to every renderer made. */
+    highlight: Highlight | null;
     push(): void;
-  }>({ renderer: null, vp: null, model, drawn: null, reported: null, time: 0, clock: 0, shown: null, push: () => {} });
+  }>({ renderer: null, vp: null, model, drawn: null, reported: null, time: 0, clock: 0, shown: null, highlight: null, push: () => {} });
   // The URL selection the sky last applied or wrote, and whether its company was missing from the model then.
   // `stale` is the selection the URL held before a clear the sky wrote itself: a render that still shows it is not
   // a selection from elsewhere, and must not turn the camera.
@@ -221,6 +224,15 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const launchpad = replaying ? null : view.launchpad;
   const latestPad = useRef(launchpad);
   latestPad.current = launchpad;
+  // The open launchpad's highlight (round-two design, 4): only once its figures are in (the tables ready), and never in a
+  // replay (`launchpad` is null then). Selecting anything else closes the launchpad in the URL, which ends it. The
+  // summary is the card's own, summed once for both (launchpadSummaryOf), and only when one of these changes.
+  const { coins: tableCoins, companies: tableCompanies, tablesState } = data;
+  const highlight = useMemo((): Highlight | null => {
+    if (launchpad === null || tablesState !== 'ready') return null;
+    const s = launchpadSummaryOf(launchpad, tableCoins, tableCompanies);
+    return s === null ? null : { dex: s.dex, counts: s.counts, mints: s.mints };
+  }, [launchpad, tablesState, tableCoins, tableCompanies]);
   // The coin whose life is on the ruler: it stays ringed with its card closed (see ringedCoin).
   const life = useReplayLife();
   const lifeNow = useRef(life);
@@ -365,6 +377,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       }
       state.shown = null;
       state.drawn = null;
+      state.renderer.setHighlight(state.highlight);
       if (state.vp !== null) state.renderer.resize(state.vp, pixelRatio());
       state.push();
       sync();
@@ -399,6 +412,16 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       state.push = () => {};
     };
   }, [createRenderer, still, controller, compact]);
+
+  useEffect(() => {
+    // Every renderer made is handed the highlight as it starts; this hands over a change.
+    const state = live.current;
+    if (state.highlight === highlight) return;
+    state.highlight = highlight;
+    state.renderer?.setHighlight(highlight);
+  }, [highlight]);
+  // The compass's dots of planets with none of the open launchpad's coins, dimmed as the sky dims them.
+  const dimmed = useMemo(() => (highlight === null ? undefined : new Set(dots.filter((d) => !highlight.counts.has(d.id)).map((d) => d.id))), [highlight, dots]);
 
   // A new model is offered to the controller, which shows its content at once and its layout on the beat, and the
   // renderer draws what the controller shows. What the controller had to let go of (a company gone from the data, a
@@ -921,6 +944,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         <Compass
           planets={dots}
           selected={view.company}
+          dimmed={dimmed}
           turnTo={turnTo}
           follow={follow}
           pings={pings}

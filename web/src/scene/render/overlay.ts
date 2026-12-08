@@ -1,7 +1,7 @@
 // The over layer, drawn with the 2D canvas above the WebGL scene: moon orbits and moons (visual direction 5.3),
 // constellation lines, names and vertex tickers (5.7), planet labels (5.2), launchpads (5.8), hover and selection rings, the focused planet's moon names and leader-line
-// notes (6.1), and the double frame (5.1). Every text from the published files passes through `sceneLabel` and is
-// drawn with `fillText`.
+// notes (6.1), the open launchpad's highlight (round-two design, 4), and the double frame (5.1). Every text from the
+// published files passes through `sceneLabel` and is drawn with `fillText`.
 import { count } from '../../format.js';
 import { SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
@@ -10,7 +10,7 @@ import { coinName, placeMoonNames, placeTickers, planetLabel, sceneLabel, visibl
 import { launchpadSize, strokeLaunchpad } from '../sky/launchpadIcon.js';
 import { moonPosition } from '../sky/moons.js';
 import { planetOnScreen, project } from '../sky/project.js';
-import type { Camera, Selection, SkyConstellation, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
+import type { Camera, Highlight, Selection, SkyConstellation, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
 import { globeExtent } from './globe.js';
 
 const TAU = 2 * Math.PI;
@@ -84,9 +84,22 @@ export interface OverlayScene {
   timeSec: number;
   /** False until the page's faces have loaded: no text is drawn in a fallback face. */
   fonts: boolean;
-  /** True when the model, camera, size or selection changed since the last draw: the label layout is worked out again. */
+  /** True when the model, camera, size, selection or highlight changed since the last draw: the label layout is worked out again. */
   changed: boolean;
+  /** The open launchpad's highlight; none (or absent) draws the sky as usual. */
+  highlight?: Highlight | null;
 }
+
+/**
+ * The line an open launchpad's planet carries under its label: how many of the launchpad's coins it has in the sky
+ * now, the number the launchpad card's planet rows show. Worded so it does not read as a lifetime total.
+ */
+export const highlightCountText = (n: number): string => `${count(n)} from this launchpad now`;
+
+/** A planet's brightness under the highlight: SCENE.highlightDim when one is open and the planet has none of its coins, else 1. */
+const planetLight = (h: Highlight | null | undefined, id: string): number => (h != null && !h.counts.has(id) ? SCENE.highlightDim : 1);
+/** A moon's or belt body's brightness under the highlight: SCENE.highlightDim when one is open and the coin is not one of its. */
+const coinLight = (h: Highlight | null | undefined, mint: string): number => (h != null && !h.mints.has(mint) ? SCENE.highlightDim : 1);
 
 interface LabelText {
   ticker: string;
@@ -109,6 +122,8 @@ interface LabelBox {
   index: number;
   size: number;
   subSize: number;
+  /** The open launchpad's count line (`highlightCountText`), '' when the planet carries none. */
+  count: string;
 }
 
 /** A text size floored at `minPx` (0: no floor): the strip's names stay readable on a phone (call 10). */
@@ -226,8 +241,9 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   }
 
   /**
-   * The planet's moons on their orbits, with the selected planet's rings round its hovered or chosen moon. A moon for
-   * which `hidden` is true (its centre behind another planet's globe) is not drawn. The names are `drawMoonNames`'.
+   * The planet's moons on their orbits, at `alpha` (and dimmed under a highlight when not the launchpad's), with the
+   * selected planet's rings round its hovered or chosen moon. A moon for which `hidden` is true (its centre behind
+   * another planet's globe) is not drawn. The names are `drawMoonNames`'.
    */
   function drawMoonBodies(
     ctx: CanvasRenderingContext2D,
@@ -238,6 +254,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     px: number,
     hair: number,
     hidden: (mx: number, my: number) => boolean,
+    alpha: number,
   ): void {
     const unit = p.place.radius * px;
     const focused = s.selection.planet === p.id;
@@ -246,6 +263,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const mx = x + at.x * unit;
       const my = y + at.y * unit;
       if (hidden(mx, my)) continue;
+      // A moon that is not one of the open launchpad's coins is dimmed, by brightness alone.
+      ctx.globalAlpha = alpha * coinLight(s.highlight, m.mint);
       const r = m.radius * px;
       ctx.fillStyle = PALETTE['--paper'];
       ctx.beginPath();
@@ -511,16 +530,25 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const size = tx((p.place.radius > SCENE.bigPlanetRadius ? TYPE['--size-planet-label'] : TYPE['--size-planet-label-small']) * px * shrink);
       const subSize = tx(TYPE['--size-sub-label'] * px * shrink);
       const sub = hasSub(text);
-      const w = Math.max((text.tickerWidth * size) / MEASURE_PX, sub ? (text.subWidth * subSize) / MEASURE_PX : 0);
-      const h = (text.ticker === '' ? 0 : size * 1.3) + (sub ? subSize * 1.3 : 0);
+      // An open launchpad's planet carries its count as one more line of the label, so the label rules place it.
+      const n = s.highlight?.counts.get(p.id);
+      const countLine = n === undefined ? '' : highlightCountText(n);
+      let countWidth = 0;
+      if (countLine !== '') {
+        ctx.font = italic(subSize);
+        countWidth = ctx.measureText(countLine).width;
+      }
+      const w = Math.max((text.tickerWidth * size) / MEASURE_PX, sub ? (text.subWidth * subSize) / MEASURE_PX : 0, countWidth);
+      const h = (text.ticker === '' ? 0 : size * 1.3) + (sub ? subSize * 1.3 : 0) + (countLine === '' ? 0 : subSize * 1.3);
       // Below the belt's lowest point, and never on the globe's own rings.
       const top = s.placed.y[i]! + Math.max(beltDrop(p) * p.place.radius, globeExtent(p)) * drawnPx + LABEL_GAP * px * shrink;
-      boxes.push({ id: p.id, x: s.placed.x[i]! - w / 2, y: top, w, h, radius: p.place.radius, index: i, size, subSize });
+      boxes.push({ id: p.id, x: s.placed.x[i]! - w / 2, y: top, w, h, radius: p.place.radius, index: i, size, subSize, count: countLine });
     });
     always.clear();
     if (s.selection.planet !== null) always.add(s.selection.planet);
     if (s.selection.hover?.kind === 'planet') always.add(s.selection.hover.id);
-    shown = visibleLabels(boxes, always);
+    // The open launchpad's planets are placed before the rest: their counts are what the highlight is for.
+    shown = visibleLabels(boxes, always, s.highlight?.counts ?? null);
   }
 
   function drawLabels(ctx: CanvasRenderingContext2D, s: OverlayScene): void {
@@ -531,7 +559,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const text = textOf(ctx, s.model.planets[b.index]!);
       const cx = b.x + b.w / 2;
       let y = b.y;
-      ctx.globalAlpha = s.selection.planet !== null && s.selection.planet !== b.id ? 1 - VEIL : 1;
+      // Veiled when another planet is selected; dimmed when a launchpad is open and the planet has none of its coins.
+      ctx.globalAlpha = (s.selection.planet !== null && s.selection.planet !== b.id ? 1 - VEIL : 1) * planetLight(s.highlight, b.id);
       // The selected planet's label has the paper halo, so it reads when one of its moons passes behind it.
       const halo = s.selection.planet === b.id ? s.vp.scale : 0;
       if (text.ticker !== '') {
@@ -543,18 +572,23 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         setTracking(ctx, 0);
         y += b.size * 1.3;
       }
-      if (!hasSub(text)) continue;
-      ctx.font = italic(b.subSize);
-      if (text.surge === '') {
-        labelText(ctx, text.sub, cx, y, SUB_STYLE, halo);
-        continue;
+      if (hasSub(text)) {
+        ctx.font = italic(b.subSize);
+        if (text.surge === '') labelText(ctx, text.sub, cx, y, SUB_STYLE, halo);
+        else {
+          // "surging" in gold, then the count: the line is centred as one.
+          const left = cx - (text.subWidth * b.subSize) / MEASURE_PX / 2;
+          ctx.textAlign = 'left';
+          labelText(ctx, text.surge, left, y, PALETTE['--gold'], halo);
+          labelText(ctx, text.sub, left + (text.surgeWidth * b.subSize) / MEASURE_PX, y, SUB_STYLE, halo);
+          ctx.textAlign = 'center';
+        }
+        y += b.subSize * 1.3;
       }
-      // "surging" in gold, then the count: the line is centred as one.
-      const left = cx - (text.subWidth * b.subSize) / MEASURE_PX / 2;
-      ctx.textAlign = 'left';
-      labelText(ctx, text.surge, left, y, PALETTE['--gold'], halo);
-      labelText(ctx, text.sub, left + (text.surgeWidth * b.subSize) / MEASURE_PX, y, SUB_STYLE, halo);
-      ctx.textAlign = 'center';
+      if (b.count === '') continue;
+      // The open launchpad's count, at full ink: a bright planet's label is never dimmed.
+      ctx.font = italic(b.subSize);
+      labelText(ctx, b.count, cx, y, PALETTE['--ink'], halo);
     }
     ctx.globalAlpha = 1;
   }
@@ -562,7 +596,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   /**
    * The launchpads (round-two design, goal 4): each a rocket on its pad in ink, its square box LAUNCHPAD_SIZE
    * reference px wide centred on its place (where a launch's flight starts), its name below in italic; a ring round
-   * the hovered one and the open one, as a star has.
+   * the hovered one and the open one, as a star has. The highlighted one is stroked in gold, never alone: it is the
+   * open one, which carries the focus ring.
    */
   function drawFactories(ctx: CanvasRenderingContext2D, s: OverlayScene): void {
     const hover = s.selection.hover?.kind === 'launchpad' ? s.selection.hover.dex : null;
@@ -573,7 +608,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const size = launchpadSize(px);
       const half = size / 2;
       if (at.x < -half - 60 * px || at.x > s.vp.w + half + 60 * px || at.y < -half - 40 * px || at.y > s.vp.h + half + 40 * px) continue;
-      strokeLaunchpad(ctx, at.x, at.y + half, size, PALETTE['--ink'], LAUNCHPAD_LINE * px * s.cam.zoom ** -0.6);
+      const colour = s.highlight?.dex === f.dex ? PALETTE['--gold'] : PALETTE['--ink'];
+      strokeLaunchpad(ctx, at.x, at.y + half, size, colour, LAUNCHPAD_LINE * px * s.cam.zoom ** -0.6);
       // As a star's: a thin ink ring while hovered (or in focus from the keyboard), the focus ring while open.
       const chosen = s.selection.launchpad === f.dex;
       if (chosen || hover === f.dex) ring(ctx, at.x, at.y, half * LAUNCHPAD_RING, chosen ? PALETTE['--focus'] : PALETTE['--ink'], (chosen ? 1.2 : ORBIT_WIDTH) * s.vp.scale);
@@ -631,7 +667,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         if (placed.seen[i] !== 1 || i === chosen || p.moons.length === 0) continue;
         // Mid-glide the planet is drawn at the size it has reached.
         const px = placed.px[i]! * placed.k[i]!;
-        ctx.globalAlpha = veil;
+        ctx.globalAlpha = veil * planetLight(s.highlight, p.id);
         drawOrbits(ctx, s, p, placed.x[i]!, placed.y[i]!, px, px * hairOfZoom);
       }
       ctx.globalAlpha = 1;
@@ -643,7 +679,11 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       if (chosen >= 0 && placed.seen[chosen] === 1) {
         const p = model.planets[chosen]!;
         const px = placed.px[chosen]! * placed.k[chosen]!;
-        if (p.moons.length > 0) drawOrbits(ctx, s, p, placed.x[chosen]!, placed.y[chosen]!, px, px * hairOfZoom);
+        if (p.moons.length > 0) {
+          ctx.globalAlpha = planetLight(s.highlight, p.id);
+          drawOrbits(ctx, s, p, placed.x[chosen]!, placed.y[chosen]!, px, px * hairOfZoom);
+          ctx.globalAlpha = 1;
+        }
         clearDisc(ctx, placed.x[chosen]!, placed.y[chosen]!, cleared[chosen]!);
       }
       frame = s;
@@ -655,8 +695,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         const px = placed.px[i]! * placed.k[i]!;
         const hair = px * hairOfZoom;
         owner = i;
-        ctx.globalAlpha = chosen === i ? 1 : veil;
-        if (p.moons.length > 0) drawMoonBodies(ctx, s, p, x, y, px, hair, hidden);
+        if (p.moons.length > 0) drawMoonBodies(ctx, s, p, x, y, px, hair, hidden, chosen === i ? 1 : veil);
         ctx.globalAlpha = 1;
         if (chosen === i) drawPieceRings(ctx, s, p, x, y, px, hair);
         if (s.selection.hover?.kind === 'planet' && s.selection.hover.id === p.id && chosen !== i) {

@@ -71,3 +71,17 @@ export function launchpadSummary(dex: string, coins: ReadonlyArray<CoinView>, co
     counts,
   };
 }
+
+/** The last summary `launchpadSummaryOf` made, with what it was made from. */
+let last: { dex: string; coins: ReadonlyArray<CoinView>; companies: ReadonlyArray<CompanyView>; summary: LaunchpadSummary | null } | null = null;
+
+/**
+ * `launchpadSummary`, remembered for the last inputs: the card and the sky's highlight ask for the same launchpad
+ * from the same arrays, and it is summed once for both. New arrays (a poll) or another launchpad sum it again.
+ */
+export function launchpadSummaryOf(dex: string, coins: ReadonlyArray<CoinView>, companies: ReadonlyArray<CompanyView>): LaunchpadSummary | null {
+  if (last !== null && last.dex === dex && last.coins === coins && last.companies === companies) return last.summary;
+  const summary = launchpadSummary(dex, coins, companies);
+  last = { dex, coins, companies, summary };
+  return summary;
+}

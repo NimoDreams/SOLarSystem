@@ -135,6 +135,9 @@ export const SCENE = {
   // text it draws, in css px (a name scaled with a phone's viewport would be about 5 px tall).
   stripZoom: 2.6,
   stripTextMinPx: 10,
+  // While a launchpad's card is open (round-two design, 4), every planet without its coins, and every moon and belt
+  // body that is not one of them, is drawn at this share of its brightness: by brightness, never by hue.
+  highlightDim: 0.3,
 } as const;
 
 /** The word a surging planet carries, in gold: under its name in the sky and beside its heat rank in its panel. */
@@ -328,6 +331,7 @@ export const LEGEND: ReadonlyArray<{
       'A memecoin from a launchpad not drawn in the sky appears with the ring alone. ' +
       "Clicking a launchpad, or its name on a memecoin's card, in the feed or in the tables, opens its card: how many of its coins are moons and belt asteroids in the sky now, their combined daily volume and liquidity, the planets with most of them and its biggest coins. " +
       'It counts only coins that reference a stock and are in the sky now (not faded, on a planet), not everything the launchpad has ever launched, and it opens only on the live sky, not during a replay. ' +
+      `While its card is open, and once its figures have loaded, the planets with its coins stay bright and each carries how many it has in the sky now; every other planet, and every moon and belt body that is not one of its coins, is drawn at ${pct(s.highlightDim)} of its brightness. Nothing moves, and the stars and constellations are drawn as usual. ` +
       `At most ${s.maxFlights} flights are shown at once: in a burst, the rest land with the ring alone. ` +
       'With reduced motion turned on, every launch shows its ring without the flight. ' +
       "Every launch also sends a gold ring out from its planet's dot on the compass as it lands. " +
