@@ -4,6 +4,7 @@ import { ArrivalsFeed } from './cards/ArrivalsFeed.js';
 import { closeOpenDisclosure } from './cards/disclosure.js';
 import { SidePanel } from './cards/SidePanel.js';
 import { useData } from './data/store.js';
+import { testSceneNoteFor } from './scene/stress.js';
 import { HowItWorks } from './how/HowItWorks.js';
 import { HowLink } from './how/HowLink.js';
 import { SearchBox } from './search/SearchBox.js';
@@ -154,7 +155,9 @@ function SkyStrip({ loadSky, onLost }: { loadSky: () => Promise<SkyComponent>; o
  * workspace. No feed, compass or scrubber over the sky; no coin's life replay.
  */
 function StripPage({ loadSky, onLost }: { loadSky: () => Promise<SkyComponent>; onLost: () => void }) {
-  return <TablesOnly notice={null} strip={<SkyStrip loadSky={loadSky} onLost={onLost} />} />;
+  // Dev only: the strip has no compass to say a test scene is on, so the page does, above the strip in normal flow.
+  const note = import.meta.env.DEV ? testSceneNoteFor(window.location.search) : null;
+  return <TablesOnly notice={note} strip={<SkyStrip loadSky={loadSky} onLost={onLost} />} />;
 }
 
 /**

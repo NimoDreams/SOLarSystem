@@ -1,7 +1,7 @@
 import { buildRules, type Body } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
 import { companyViews } from '../../src/data/merge.js';
-import { MOONS_LABEL, moonsTarget, repeatBodies, repeatMoons, STRESS_LABEL, stressTarget, testSceneNote } from '../../src/scene/stress.js';
+import { MOONS_LABEL, moonsTarget, repeatBodies, repeatMoons, STRESS_LABEL, stressTarget, testSceneNote, testSceneNoteFor } from '../../src/scene/stress.js';
 import { addr, body, company, meta, planetEntry, system } from '../data-fixtures.js';
 
 const views = (bodies: Body[][]) =>
@@ -79,5 +79,13 @@ describe('the dev-only test scene note', () => {
 
   it('lets the stress label win over the replay label', () => {
     expect(testSceneNote(100, 'Replay label', null)).toBe(STRESS_LABEL);
+  });
+});
+
+describe('the test scene note read from the address', () => {
+  it('is null for none and names the scenes that are on', () => {
+    expect(testSceneNoteFor('')).toBeNull();
+    expect(testSceneNoteFor('?moons=14')).toBe(MOONS_LABEL);
+    expect(testSceneNoteFor('?stress=100&moons=14')).toBe(`${STRESS_LABEL}; ${MOONS_LABEL}`);
   });
 });

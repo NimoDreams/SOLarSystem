@@ -322,6 +322,23 @@ describe('the page under 900 px with WebGL: the sky as a strip (call 10, Review 
   }
   const strip = (): HTMLElement | null => document.querySelector<HTMLElement>('.sky-strip');
 
+  it('dev test scene: the strip page says it is on once, in flow above the strip (never inside the sky)', async () => {
+    window.history.replaceState(null, '', '/?moons=14');
+    await stripPage();
+    const notes = screen.getAllByText('Test scene: sample moons repeated');
+    expect(notes).toHaveLength(1);
+    const note = notes[0]!;
+    expect(note.closest('.sky-view')).toBeNull();
+    expect(note.compareDocumentPosition(strip()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('no test scene: the strip page has no note', async () => {
+    window.history.replaceState(null, '', '/');
+    await stripPage();
+    expect(document.querySelector('.notice')).toBeNull();
+  });
+
   it('under 900 px with WebGL it shows the tables page with the sky strip above, and no compass, scrubber or feed over the sky', async () => {
     const { calls, loadSky, webgl } = await stripPage();
     expect(webgl).toHaveBeenCalledTimes(1);

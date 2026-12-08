@@ -971,7 +971,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     set(v.coin === null ? { company: null } : { coin: null });
   };
 
-  // Dev only: said on the page by the compass (wide) or under the strip (compact), exactly once.
+  // Dev only: said on the page by the compass; the strip has none, and the tables page says it there (App.tsx).
   const note = import.meta.env.DEV ? testSceneNote(stress, replay !== null ? replayLabel(replay) : null, crowded) : null;
   const replayed = sky.replaying && sky.nowSec !== null ? ` Replaying ${hourText(sky.nowSec)}.` : '';
   const label =
@@ -1041,8 +1041,6 @@ export function SkyView(p: SkyViewProps): JSX.Element {
           note={note}
         />
       )}
-      {/* The strip has no compass to carry the note, so a test scene says it is on here, at every size. */}
-      {compact && note !== null && <p className="notice">{note}</p>}
     </div>
   );
 }
