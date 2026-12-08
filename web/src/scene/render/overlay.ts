@@ -11,6 +11,7 @@ import { coinName, placeMoonNames, placeTickers, planetLabel, sceneLabel, visibl
 import { launchpadSize, strokeLaunchpad } from '../sky/launchpadIcon.js';
 import { moonPosition } from '../sky/moons.js';
 import { planetOnScreen, project } from '../sky/project.js';
+import { cutOrder, insideEdge, systemEdge, type SystemEdge } from '../sky/reach.js';
 import { AT_REST, outermostOrbit, type Stance } from '../sky/stance.js';
 import type { Camera, Highlight, Selection, SkyConstellation, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
 import { globeExtent } from './globe.js';
@@ -184,26 +185,73 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   let shown = new Set<string>();
   const always = new Set<string>();
   /**
-   * This frame's scene, the planet whose moons are being drawn, and the radius in css px of each planet's cleared disc
-   * (0: not seen), by the model's index: what `hidden` reads, so it is one function and nothing is made per planet.
+   * This frame's scene, the planet whose moons are being drawn, the selected planet's index (-1: none), and the radius
+   * in css px of each planet's cleared disc (0: not seen), by the model's index: what `hidden` reads, so it is one
+   * function and nothing is made per planet.
    */
   let frame: OverlayScene | null = null;
   let owner = -1;
+  let chosenNow = -1;
   let cleared = new Float32Array(0);
-  /** True when a moon of planet `owner`, centred here, is behind another seen planet's cleared disc and its planet is not selected. */
+  /**
+   * The cut (orbit cut and cap design, "Cut"): the model's planets in the order they give way (`cutOrder`), worked out
+   * again only for a new list of planets; each planet's place in that order; and each seen planet's system edge on
+   * screen (`hasEdge` 1 when it has one), worked out again when the scene changed. All kept and reused: a frame makes
+   * nothing.
+   */
+  let order: Int32Array = new Int32Array(0);
+  let rank = new Int32Array(0);
+  let orderOf: ReadonlyArray<SkyPlanet> | null = null;
+  const edges: SystemEdge[] = [];
+  let hasEdge = new Uint8Array(0);
+  let edgesOf: ReadonlyArray<SkyPlanet> | null = null;
+  /**
+   * True when a moon of planet `owner`, centred here, is not drawn: its planet is not selected, and the point is behind
+   * another seen planet's cleared disc, inside the edge of a seen planet that comes after `owner` in the cut order (a
+   * system kept whole), or inside the selected planet's edge (its neighbours' lines are cleared there).
+   */
   const hidden = (mx: number, my: number): boolean => {
     if (frame === null) return false;
-    const { model, placed, selection } = frame;
-    if (selection.planet === model.planets[owner]?.id) return false;
+    const { model, placed } = frame;
+    if (chosenNow === owner) return false;
     for (let j = 0; j < model.planets.length; j++) {
+      if (j === owner) continue;
       const r = cleared[j]!;
-      if (j === owner || !(r > 0)) continue;
-      const dx = mx - placed.x[j]!;
-      const dy = my - placed.y[j]!;
-      if (dx * dx + dy * dy < r * r) return true;
+      if (r > 0) {
+        const dx = mx - placed.x[j]!;
+        const dy = my - placed.y[j]!;
+        if (dx * dx + dy * dy < r * r) return true;
+      }
+      if (hasEdge[j] === 1 && (rank[j]! > rank[owner]! || j === chosenNow) && insideEdge(edges[j]!, mx, my)) return true;
     }
     return false;
   };
+
+  /**
+   * The cut order for the model's planets (when they are a new list) and each seen planet's system edge (when the scene
+   * changed or the planets are new): its outermost orbit as drawn, at its size mid-glide, with the SCENE.orbitClear
+   * margin of its globe clearing.
+   */
+  function prepareCut(s: OverlayScene): void {
+    const { model, placed } = s;
+    const n = model.planets.length;
+    if (orderOf !== model.planets) {
+      order = cutOrder(model.planets, order);
+      if (rank.length < n) rank = new Int32Array(n);
+      for (let k = 0; k < n; k++) rank[order[k]!] = k;
+      orderOf = model.planets;
+    }
+    if (!s.changed && edgesOf === model.planets) return;
+    if (hasEdge.length < n) hasEdge = new Uint8Array(n);
+    while (edges.length < n) edges.push({ x: 0, y: 0, a: 0, b: 0, tilt: 0 });
+    for (let i = 0; i < n; i++) {
+      hasEdge[i] = 0;
+      if (placed.seen[i] !== 1) continue;
+      const px = placed.px[i]! * placed.k[i]!;
+      if (systemEdge(model.planets[i]!, placed.x[i]!, placed.y[i]!, px, SCENE.orbitClear * px, edges[i]!) !== null) hasEdge[i] = 1;
+    }
+    edgesOf = model.planets;
+  }
 
   function textOf(ctx: CanvasRenderingContext2D, p: SkyPlanet): LabelText {
     const known = texts.get(p);
@@ -702,19 +750,28 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const { model, placed, vp } = s;
       const hairOfZoom = s.cam.zoom ** -0.6;
 
-      // Moon orbits pass behind every planet (polish design, goals 1 and 2). First every orbit but the selected
-      // planet's, veiled when another planet is selected; then each seen planet clears its globe and rings with a
-      // margin; then the selected planet's orbits, whole over its veiled neighbours, and its own globe cleared again;
-      // last the moons, smallest planet first as the globes are drawn.
+      // Moon orbits pass behind every planet (polish design, goals 1 and 2), and where two systems overlap the one
+      // that reaches less far is kept whole (orbit cut and cap design, "Cut"). First every system but the selected
+      // planet's, the widest first: each clears its edge, so the lines of every wider system stop there, then draws
+      // its orbits, veiled when another planet is selected. Then each seen planet clears its globe and rings with a
+      // margin; then the selected planet clears its edge and draws its orbits, whole over its veiled neighbours, and
+      // its own globe is cleared again; last the moons, smallest planet first as the globes are drawn.
       const n = model.planets.length;
       if (cleared.length < n) cleared = new Float32Array(n);
       cleared.fill(0);
+      prepareCut(s);
       const chosen = s.selection.planet === null ? -1 : model.planets.findIndex((p) => p.id === s.selection.planet);
       /** Every planet but the selected one is veiled while a planet is selected. */
       const veil = s.selection.planet === null ? 1 : 1 - VEIL;
-      for (let i = 0; i < n; i++) {
+      // Only the first n entries of the kept order are this model's.
+      for (let k = 0; k < n; k++) {
+        const i = order[k]!;
         const p = model.planets[i]!;
-        if (placed.seen[i] !== 1 || i === chosen || p.moons.length === 0) continue;
+        if (placed.seen[i] !== 1 || i === chosen) continue;
+        // The clearing is at full strength: veil and highlight dim only what is left.
+        ctx.globalAlpha = 1;
+        if (hasEdge[i] === 1) clearEllipse(ctx, edges[i]!);
+        if (p.moons.length === 0) continue;
         // Mid-glide the planet is drawn at the size it has reached.
         const px = placed.px[i]! * placed.k[i]!;
         ctx.globalAlpha = veil * planetLight(s.highlight, p.id);
@@ -729,6 +786,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       if (chosen >= 0 && placed.seen[chosen] === 1) {
         const p = model.planets[chosen]!;
         const px = placed.px[chosen]! * placed.k[chosen]!;
+        if (hasEdge[chosen] === 1) clearEllipse(ctx, edges[chosen]!);
         if (p.moons.length > 0) {
           ctx.globalAlpha = planetLight(s.highlight, p.id);
           drawOrbits(ctx, s, p, placed.x[chosen]!, placed.y[chosen]!, px, px * hairOfZoom);
@@ -737,6 +795,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         clearDisc(ctx, placed.x[chosen]!, placed.y[chosen]!, cleared[chosen]!);
       }
       frame = s;
+      chosenNow = chosen >= 0 && placed.seen[chosen] === 1 ? chosen : -1;
       for (let i = 0; i < n; i++) {
         if (placed.seen[i] !== 1) continue;
         const p = model.planets[i]!;
@@ -753,6 +812,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         }
       }
       frame = null;
+      chosenNow = -1;
       if (chosen >= 0 && placed.seen[chosen] === 1) {
         const px = placed.px[chosen]! * placed.k[chosen]!;
         drawTurnHint(ctx, s, model.planets[chosen]!, placed.x[chosen]!, placed.y[chosen]!, px, px * hairOfZoom);
@@ -796,6 +856,15 @@ function clearDisc(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
   ctx.globalCompositeOperation = 'destination-out';
   ctx.beginPath();
   ctx.arc(x, y, r, 0, TAU);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/** Clears a kept system's edge from the overlay: the lines drawn so far stop there. */
+function clearEllipse(ctx: CanvasRenderingContext2D, e: Readonly<SystemEdge>): void {
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath();
+  ctx.ellipse(e.x, e.y, e.a, e.b, e.tilt, 0, TAU);
   ctx.fill();
   ctx.globalCompositeOperation = 'source-over';
 }

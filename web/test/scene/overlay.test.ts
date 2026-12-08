@@ -5,6 +5,7 @@ import { globeExtent } from '../../src/scene/render/globe.js';
 import { createOverlay, highlightCountText, ORBIT_STYLE, textPx, VEIL, type OverlayScene } from '../../src/scene/render/overlay.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
+import { insideEdge, systemEdge } from '../../src/scene/sky/reach.js';
 import type { Box } from '../../src/scene/sky/labels.js';
 import { strokeLaunchpad } from '../../src/scene/sky/launchpadIcon.js';
 import { factoryDirs } from '../../src/scene/sky/layout.js';
@@ -25,8 +26,11 @@ const NONE: Selection = { planet: null, coin: null, star: null, constellation: n
 /** Three vertices (two seated stars, one empty) and two lines, in front of CAM. */
 const solana = constellation('solana', { az: 10, el: 23 }, [{ az: -4, el: 3 }, { az: 4, el: -3 }, { az: 0, el: 0 }], [[0, 1], [1, 2]], ['a', 'b', null]);
 
+/** A fill that clears the overlay (destination-out). */
+const isClear = (o: Op | undefined): boolean => o?.op === 'fill' && o.composite === 'destination-out';
+
 type Op =
-  | { op: 'ellipse'; x: number; y: number; a: number }
+  | { op: 'ellipse'; x: number; y: number; a: number; b: number; tilt: number }
   | { op: 'arc'; x: number; y: number; r: number }
   | { op: 'fill'; composite: string; alpha: number }
   | { op: 'stroke'; alpha: number };
@@ -51,7 +55,7 @@ function recorder(o: { perPx?: boolean } = {}) {
     get(target, key) {
       if (key === 'save') return () => saved.push({ ...state });
       if (key === 'restore') return () => Object.assign(state, saved.pop());
-      if (key === 'ellipse') return (x: number, y: number, a: number) => ops.push({ op: 'ellipse', x, y, a });
+      if (key === 'ellipse') return (x: number, y: number, a: number, b: number, tilt: number) => ops.push({ op: 'ellipse', x, y, a, b, tilt });
       if (key === 'arc') return (x: number, y: number, r: number) => ops.push({ op: 'arc', x, y, r });
       if (key === 'fill') return () => ops.push({ op: 'fill', composite: state.globalCompositeOperation, alpha: state.globalAlpha });
       if (key === 'stroke')
@@ -380,11 +384,12 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
 
   /**
    * The scene in the model's order (smallest first): `smallAt` places the small planet, `seen` is [small, big], and
-   * `smallPx` and `smallK` are the small planet's css px per reference px and glide size (1 when not given).
+   * `smallPx` and `smallK` are the small planet's css px per reference px and glide size (1 when not given); with
+   * `smallBare` the small planet has no moon, so no system edge of its own: only its globe clears and hides.
    */
-  function pair(o: { selected?: string; smallAt?: { x: number; y: number }; seen?: [number, number]; smallPx?: number; smallK?: number } = {}): OverlayScene {
+  function pair(o: { selected?: string; smallAt?: { x: number; y: number }; seen?: [number, number]; smallPx?: number; smallK?: number; smallBare?: boolean } = {}): OverlayScene {
     const at = o.smallAt ?? { x: 900, y: 400 };
-    const m = model([big, small]);
+    const m = model([big, o.smallBare === true ? { ...small, moons: [] } : small]);
     expect(m.planets.map((p) => p.id)).toEqual(['small', 'big']);
     return {
       model: m,
@@ -409,20 +414,20 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
     createOverlay().draw(r.ctx, sc);
     return r.ops;
   }
-  const isClear = (o: Op): boolean => o.op === 'fill' && o.composite === 'destination-out';
-  /** The radius of the arc traced just before each destination-out fill, in order. */
+  /** The globe disc cleared at each destination-out fill traced with an arc, in order; a system edge's (an ellipse) is left out. */
   function clears(ops: Op[]): Array<{ x: number; y: number; r: number; at: number }> {
     const out: Array<{ x: number; y: number; r: number; at: number }> = [];
     ops.forEach((o, i) => {
       if (!isClear(o)) return;
-      const arc = ops.slice(0, i).findLast((q) => q.op === 'arc');
-      if (arc === undefined || arc.op !== 'arc') throw new Error('a clear with no arc');
-      out.push({ x: arc.x, y: arc.y, r: arc.r, at: i });
+      const path = ops.slice(0, i).findLast((q) => q.op === 'arc' || q.op === 'ellipse');
+      if (path === undefined) throw new Error('a clear with no path');
+      if (path.op === 'arc') out.push({ x: path.x, y: path.y, r: path.r, at: i });
     });
     return out;
   }
+  /** The orbit lines traced at `c`, by index: its ellipses that are not a cleared system edge. */
   const ellipsesOf = (ops: Op[], c: { x: number; y: number }): number[] =>
-    ops.flatMap((o, i) => (o.op === 'ellipse' && o.x === c.x && o.y === c.y ? [i] : []));
+    ops.flatMap((o, i) => (o.op === 'ellipse' && o.x === c.x && o.y === c.y && !isClear(ops[i + 1]!) ? [i] : []));
   /** The alpha of the first stroke at or after index `i`. */
   const strokeAfter = (ops: Op[], i: number): number => {
     const s = ops.slice(i).find((o) => o.op === 'stroke');
@@ -432,9 +437,10 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
 
   it('draws every orbit line before any globe is cleared when nothing is selected', () => {
     const ops = run(pair());
-    const lastEllipse = ops.findLastIndex((o) => o.op === 'ellipse');
-    const firstClear = ops.findIndex(isClear);
-    expect(ops.filter((o) => o.op === 'ellipse')).toHaveLength(4);
+    const lines = [...ellipsesOf(ops, BIG), ...ellipsesOf(ops, { x: 900, y: 400 })];
+    const lastEllipse = Math.max(...lines);
+    const firstClear = clears(ops)[0]!.at;
+    expect(lines).toHaveLength(4);
     expect(lastEllipse).toBeGreaterThanOrEqual(0);
     expect(firstClear).toBeGreaterThanOrEqual(0);
     expect(lastEllipse).toBeLessThan(firstClear);
@@ -465,13 +471,13 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
     const ops = run(pair({ selected: 'big' }));
     const theirs = ellipsesOf(ops, { x: 900, y: 400 });
     expect(theirs).toHaveLength(1);
-    expect(theirs[0]!).toBeLessThan(ops.findIndex(isClear));
+    expect(theirs[0]!).toBeLessThan(clears(ops)[0]!.at);
     expect(strokeAfter(ops, theirs[0]!)).toBeCloseTo(1 - VEIL, 6);
     // And the other way round: the big planet veiled and first when the small one is selected.
     const other = run(pair({ selected: 'small' }));
     const bigs = ellipsesOf(other, BIG);
     expect(bigs).toHaveLength(3);
-    expect(bigs.at(-1)!).toBeLessThan(other.findIndex(isClear));
+    expect(bigs.at(-1)!).toBeLessThan(clears(other)[0]!.at);
     expect(strokeAfter(other, bigs.at(-1)!)).toBeCloseTo(1 - VEIL, 6);
   });
 
@@ -505,8 +511,9 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
     const m = { x: BIG.x + at.x * big.place.radius, y: BIG.y + at.y * big.place.radius };
     const unscaled = globeExtent(small) + SCENE.orbitClear;
     const r = unscaled * 2 * 1.5;
-    // The small planet at 2 css px per reference px, drawn mid-glide at 1.5 times that size (k).
-    const glide = (dx: number): OverlayScene => pair({ smallAt: { x: m.x + dx, y: m.y }, smallPx: 2, smallK: 1.5 });
+    // The small planet at 2 css px per reference px, drawn mid-glide at 1.5 times that size (k). With no moon of its
+    // own it has no system edge, which would hide the moon too: this is the globe's clearing alone.
+    const glide = (dx: number): OverlayScene => pair({ smallAt: { x: m.x + dx, y: m.y }, smallPx: 2, smallK: 1.5, smallBare: true });
     const smallClears = (ops: Op[], dx: number): number[] => clears(ops).filter((q) => q.x === Math.fround(m.x + dx)).map((q) => q.r);
     expect(smallClears(run(glide(r - 0.5)), r - 0.5)).toEqual([r]);
     const arcsAtMoon = (ops: Op[]): number => ops.filter((o) => o.op === 'arc' && Math.abs(o.x - m.x) < 1e-3 && Math.abs(o.y - m.y) < 1e-3).length;
@@ -871,6 +878,19 @@ describe('an open launchpad\u2019s highlight (round-two design, 4): brightness o
     expect(none.calls).toEqual(before.calls);
     expect(stroked.mock.calls.map((c) => c.slice(1))).toEqual(calls);
     expect(before.texts.some((t) => t.text.includes('from this launchpad'))).toBe(false);
+    // The systems do not overlap here, so the cut changes nothing drawn; its clearing ops are added all the same: each
+    // planet's system edge, the wider (lit) first, then the two globe discs in the model's order, all at full strength.
+    const cleared = before.ops.flatMap((o, i) => {
+      if (!isClear(o)) return [];
+      const path = before.ops.slice(0, i).findLast((q) => q.op === 'arc' || q.op === 'ellipse')!;
+      return [{ shape: path.op, x: (path as { x: number }).x, y: (path as { y: number }).y, alpha: (o as { alpha: number }).alpha }];
+    });
+    expect(cleared).toEqual([
+      { shape: 'ellipse', x: 900, y: 400, alpha: 1 },
+      { shape: 'ellipse', x: 300, y: 300, alpha: 1 },
+      { shape: 'arc', x: 300, y: 300, alpha: 1 },
+      { shape: 'arc', x: 900, y: 400, alpha: 1 },
+    ]);
   });
 
   it('with no coins in the sky, every planet dims and none carries a count', () => {
@@ -1002,5 +1022,194 @@ describe('a selected planet held and turned in the hand (round-two design, 5)', 
     }
     const p = piecePosition(tilted.belt, tilted.pieces, 1, 100 - stance.lag, stance.turn);
     expect(r.ops.some((o) => o.op === 'arc' && Math.hypot(o.x - (800 + p.x * 30), o.y - (450 + p.y * 30)) < 1e-6)).toBe(true);
+  });
+});
+
+describe('a smaller neighbour\u2019s system is kept whole (orbit cut and cap design, "Cut")', () => {
+  // The wide planet W (9 moons) at (600, 450) and the small S (1 moon) inside W's outermost orbit, both at 1 css px per
+  // reference px, tilt 0 and squash 0.4. At timeSec 0 W's fifth moon is at the right end of its orbit (phase 0) and S
+  // sits 25 px left of it, so that moon is inside S's edge but clear of S's globe; W's last moon is at the top of its
+  // orbit (phase pi/2), outside S's edge; the others are on the far side (phase about pi). S's moon is at the top of
+  // its own orbit, inside W's system.
+  const ORBITS = [2.95, 3.25, 3.55, 3.85, 4.15, 4.45, 4.75, 5.05, 5.35];
+  const PHASES = [3.1, 3.2, 3.3, 3.4, 0, 3.5, 3.6, 3.7, Math.PI / 2];
+  const wide = planet('w', { az: 10, el: 20 }, 30, { moons: ORBITS.map((o, k) => moon(`w${k}`, o, PHASES[k]!)) });
+  const narrow = planet('s', { az: 11, el: 20 }, 10, { moons: [moon('s0', 2.95, Math.PI / 2)] });
+  const bare = planet('bare', { az: 12, el: 20 }, 20, { pieces: pieces([]), moons: [] });
+  const W = { x: 600, y: 450 };
+  const inside = moonPosition(wide.belt, wide.moons[4]!, 0);
+  const S = { x: W.x + inside.x * 30 - 25, y: W.y + inside.y * 30 };
+  const BARE = { x: 1300, y: 700 };
+  /** S's edge axes: its reach plus SCENE.orbitClear at 1 css px per reference px. */
+  const EDGE = { a: 2.95 * 10 + SCENE.orbitClear, b: 2.95 * 10 * 0.4 + SCENE.orbitClear };
+
+  function sky(o: { selected?: string | undefined; seenS?: number; highlight?: Highlight | null; changed?: boolean; withBare?: boolean } = {}): OverlayScene {
+    const m = model(o.withBare === true ? [wide, narrow, bare] : [wide, narrow]);
+    const at = (id: string) => (id === 's' ? S : id === 'w' ? W : BARE);
+    const n = m.planets.length;
+    return {
+      model: m,
+      placed: {
+        x: Float32Array.from(m.planets.map((p) => at(p.id).x)),
+        y: Float32Array.from(m.planets.map((p) => at(p.id).y)),
+        px: new Float32Array(n).fill(1),
+        k: new Float32Array(n).fill(1),
+        seen: Uint8Array.from(m.planets.map((p) => (p.id === 's' ? (o.seenS ?? 1) : 1))),
+      },
+      cam: { ...CAM, zoom: 1 },
+      vp: VP,
+      selection: { ...NONE, planet: o.selected ?? null },
+      timeSec: 0,
+      fonts: false,
+      changed: o.changed ?? true,
+      turnHint: false,
+      highlight: o.highlight ?? null,
+    };
+  }
+  function run(sc: OverlayScene): Op[] {
+    const r = recorder();
+    createOverlay().draw(r.ctx, sc);
+    return r.ops;
+  }
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-3;
+  /** Indices of the orbit lines traced at `c`: ellipses there not cleared at once. */
+  const linesAt = (ops: Op[], c: { x: number; y: number }): number[] =>
+    ops.flatMap((o, i) => (o.op === 'ellipse' && near(o.x, c.x) && near(o.y, c.y) && !isClear(ops[i + 1]) ? [i] : []));
+  /** Indices of the system edges cleared at `c`: an ellipse there with a destination-out fill straight after. */
+  const edgeClearsAt = (ops: Op[], c: { x: number; y: number }): number[] =>
+    ops.flatMap((o, i) => (o.op === 'ellipse' && near(o.x, c.x) && near(o.y, c.y) && isClear(ops[i + 1]) ? [i] : []));
+  /** Index of the first globe disc cleared: a destination-out fill straight after an arc. */
+  const firstDisc = (ops: Op[]): number => ops.findIndex((o, i) => isClear(o) && ops[i - 1]?.op === 'arc');
+  /** Whether a moon is drawn with its centre at `c`: an arc of the moon's radius there. */
+  const drawnAt = (ops: Op[], c: { x: number; y: number }): boolean => ops.some((o) => o.op === 'arc' && near(o.x, c.x) && near(o.y, c.y) && o.r === 4);
+  const moonAt = (p: SkyPlanet, i: number, c: { x: number; y: number }) => {
+    const q = moonPosition(p.belt, p.moons[i]!, 0);
+    return { x: c.x + q.x * p.place.radius, y: c.y + q.y * p.place.radius };
+  };
+  const strokeAfter = (ops: Op[], i: number): number => (ops.slice(i).find((o) => o.op === 'stroke') as { alpha: number }).alpha;
+
+  it('the fixture: S is inside W\u2019s outermost orbit, W\u2019s fifth moon inside S\u2019s edge and clear of its globe, the last outside', () => {
+    expect(insideEdge({ ...W, a: 5.35 * 30, b: 5.35 * 30 * 0.4, tilt: 0 }, S.x, S.y)).toBe(true);
+    const wEdge = systemEdge(wide, W.x, W.y, 1, SCENE.orbitClear, { x: 0, y: 0, a: 0, b: 0, tilt: 0 })!;
+    const sEdge = { x: S.x, y: S.y, ...EDGE, tilt: 0 };
+    expect(insideEdge(sEdge, moonAt(wide, 4, W).x, moonAt(wide, 4, W).y)).toBe(true);
+    expect(Math.hypot(moonAt(wide, 4, W).x - S.x, moonAt(wide, 4, W).y - S.y)).toBeGreaterThan(globeExtent(narrow) + SCENE.orbitClear);
+    for (const k of [0, 1, 2, 3, 5, 6, 7, 8]) expect(insideEdge(sEdge, moonAt(wide, k, W).x, moonAt(wide, k, W).y), `w${k}`).toBe(false);
+    // S's moon is inside W's system and clear of W's globe.
+    const sm = moonAt(narrow, 0, S);
+    expect(insideEdge(wEdge, sm.x, sm.y)).toBe(true);
+    expect(Math.hypot(sm.x - W.x, sm.y - W.y)).toBeGreaterThan(globeExtent(wide) + SCENE.orbitClear);
+  });
+
+  it('draws W\u2019s orbits, then clears S\u2019s edge at full strength, then S\u2019s orbit, then the globe discs', () => {
+    const ops = run(sky());
+    const wLines = linesAt(ops, W);
+    const sClear = edgeClearsAt(ops, S);
+    const sLines = linesAt(ops, S);
+    expect(wLines).toHaveLength(9);
+    expect(sClear).toHaveLength(1);
+    expect(sLines).toHaveLength(1);
+    expect(Math.max(...wLines)).toBeLessThan(sClear[0]!);
+    expect(sClear[0]!).toBeLessThan(sLines[0]!);
+    expect(sLines[0]!).toBeLessThan(firstDisc(ops));
+    const e = ops[sClear[0]!] as Extract<Op, { op: 'ellipse' }>;
+    expect(e.a).toBeCloseTo(EDGE.a, 4);
+    expect(e.b).toBeCloseTo(EDGE.b, 4);
+    expect(e.tilt).toBe(0);
+    const fills = ops.filter(isClear);
+    expect(fills.length).toBeGreaterThan(0);
+    for (const f of fills) expect((f as { alpha: number }).alpha).toBe(1);
+  });
+
+  it('does not draw a moon of W inside S\u2019s edge, draws one outside, and draws S\u2019s own moon inside W\u2019s system', () => {
+    const ops = run(sky());
+    expect(drawnAt(ops, moonAt(wide, 4, W))).toBe(false);
+    expect(drawnAt(ops, moonAt(wide, 8, W))).toBe(true);
+    expect(drawnAt(ops, moonAt(narrow, 0, S))).toBe(true);
+  });
+
+  it('with W selected: S\u2019s line is drawn first, then W clears its edge and draws its orbits whole, and all 9 of its moons', () => {
+    const ops = run(sky({ selected: 'w' }));
+    const wClear = edgeClearsAt(ops, W);
+    expect(wClear).toHaveLength(1);
+    const wLines = linesAt(ops, W);
+    expect(wLines).toHaveLength(9);
+    for (const i of wLines) expect(i).toBeGreaterThan(wClear[0]!);
+    expect(linesAt(ops, S)[0]!).toBeLessThan(wClear[0]!);
+    // W's own lines at full strength.
+    expect(strokeAfter(ops, wLines.at(-1)!)).toBe(1);
+    for (let k = 0; k < 9; k++) expect(drawnAt(ops, moonAt(wide, k, W)), `w${k}`).toBe(true);
+  });
+
+  it('a moon of another planet inside the selected planet\u2019s edge is not drawn, whatever the cut order; the selected planet\u2019s own moons always are', () => {
+    // S's moon is inside W's system; S comes after W in the cut order, so only the selection hides it.
+    expect(drawnAt(run(sky()), moonAt(narrow, 0, S))).toBe(true);
+    expect(drawnAt(run(sky({ selected: 'w' })), moonAt(narrow, 0, S))).toBe(false);
+    // S selected: its moon is drawn, and W's moon inside S's edge stays hidden.
+    const chosen = run(sky({ selected: 's' }));
+    expect(drawnAt(chosen, moonAt(narrow, 0, S))).toBe(true);
+    expect(drawnAt(chosen, moonAt(wide, 4, W))).toBe(false);
+    expect(drawnAt(chosen, moonAt(wide, 8, W))).toBe(true);
+  });
+
+  it('the selected planet\u2019s edge scales with its size as drawn: the zoom (px) and mid-glide (k)', () => {
+    const sc = sky({ selected: 's' });
+    const of = (v: number, i: number, k: number): number => (sc.model.planets[i]!.id === 's' ? k : v);
+    const zoomed: OverlayScene = { ...sc, placed: { ...sc.placed, px: sc.placed.px.map((v, i) => of(v, i, 2)), k: sc.placed.k.map((v, i) => of(v, i, 1.5)) } };
+    const ops = run(zoomed);
+    const e = ops[edgeClearsAt(ops, S)[0]!] as Extract<Op, { op: 'ellipse' }>;
+    expect(e.a).toBeCloseTo(3 * EDGE.a, 4);
+    expect(e.b).toBeCloseTo(3 * EDGE.b, 4);
+  });
+
+  it('with S not seen: nothing is cleared at S and no moon of W is hidden by it', () => {
+    const ops = run(sky({ seenS: 0 }));
+    expect(edgeClearsAt(ops, S)).toEqual([]);
+    expect(ops.some((o, i) => o.op === 'arc' && near(o.x, S.x) && near(o.y, S.y) && isClear(ops[i + 1]))).toBe(false);
+    for (let k = 0; k < 9; k++) expect(drawnAt(ops, moonAt(wide, k, W)), `w${k}`).toBe(true);
+  });
+
+  it('under a highlight that dims W, or a veil, S\u2019s edge is cleared at full strength and W\u2019s lines are dimmed as before', () => {
+    const h: Highlight = { dex: 'pump-fun', counts: new Map([['s', 1]]), mints: new Set(['s0']) };
+    for (const [sc, dim] of [
+      [sky({ highlight: h }), SCENE.highlightDim],
+      [sky({ selected: 's' }), 1 - VEIL],
+    ] as const) {
+      const ops = run(sc);
+      const sClear = edgeClearsAt(ops, S);
+      expect(sClear).toHaveLength(1);
+      expect((ops[sClear[0]! + 1] as { alpha: number }).alpha).toBe(1);
+      expect(strokeAfter(ops, linesAt(ops, W).at(-1)!)).toBeCloseTo(dim, 9);
+    }
+  });
+
+  it('a planet with no pieces and no moons clears no edge', () => {
+    const ops = run(sky({ withBare: true }));
+    expect(edgeClearsAt(ops, BARE)).toEqual([]);
+    // Its globe is still cleared.
+    expect(ops.some((o, i) => o.op === 'arc' && near(o.x, BARE.x) && near(o.y, BARE.y) && isClear(ops[i + 1]))).toBe(true);
+    for (const o of ops) if (o.op === 'ellipse') for (const v of [o.x, o.y, o.a, o.b, o.tilt]) expect(Number.isFinite(v)).toBe(true);
+  });
+
+  it('draws the same with changed false after a draw with changed true: the kept order and edges are used', () => {
+    for (const selected of [undefined, 'w', 's']) {
+      const o = createOverlay();
+      const first = recorder();
+      o.draw(first.ctx, sky({ selected }));
+      for (let k = 0; k < 2; k++) {
+        const again = recorder();
+        o.draw(again.ctx, sky({ selected, changed: false }));
+        expect(again.ops, `${selected ?? 'none'} ${k}`).toEqual(first.ops);
+      }
+    }
+  });
+
+  it('a new model with changed false is not drawn with the edges of the one before', () => {
+    const o = createOverlay();
+    o.draw(recorder().ctx, sky());
+    const moved = sky({ changed: false, withBare: true });
+    const r = recorder();
+    o.draw(r.ctx, moved);
+    expect(r.ops).toEqual(run({ ...moved, changed: true }));
   });
 });

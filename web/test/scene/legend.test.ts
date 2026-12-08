@@ -154,6 +154,15 @@ describe('LEGEND', () => {
     expect(entry.text({ ...SCENE, moonOrbitFull: 4 })).toContain('A planet with more than 4 moons packs their orbits closer together, so it reaches little or no further than one with 4;');
   });
 
+  it('says that where two systems overlap the one that reaches less far is kept whole (orbit cut and cap design, "Cut")', () => {
+    const t = LEGEND.find((e) => e.id === 'moons')!.text();
+    expect(t).toContain('kept whole');
+    expect(t).toContain(
+      'Where two planets\u2019 systems overlap, the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole.',
+    );
+    expect(t).not.toContain('A moon passing behind another planet');
+  });
+
   it('says how a selected planet zooms, from SCENE: the wheel, a pinch and the plus and minus keys, up to selectZoomMax times, at once under reduced motion', () => {
     const moons = LEGEND.find((e) => e.id === 'moons')!;
     const t = moons.text();
