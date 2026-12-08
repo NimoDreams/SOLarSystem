@@ -277,14 +277,6 @@
   color: var(--ink-60);
 }
 
-.up {
-  color: var(--up);
-}
-
-.down {
-  color: var(--down);
-}
-
 /* Column widths. With a fixed layout the table is never narrower than their sum; the scroll area scrolls sideways. */
 .col-name { width: 220px; }
 .col-ticker { width: 80px; }

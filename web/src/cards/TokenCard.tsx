@@ -4,12 +4,12 @@ import { links, type MemecoinRow, type Tier, type TokenDetails } from '@solarsys
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CoinView, CompanyView } from '../data/merge.js';
 import { useData, useStore, type Data, type LoadedPlanet } from '../data/store.js';
-import { age, coinLabel, count, money, NA, percent, shortAddress } from '../format.js';
+import { age, coinLabel, count, money, NA, shortAddress } from '../format.js';
 import { HowLink } from '../how/HowLink.js';
 import { useReplayDispatch, useReplayLife } from '../replay/store.js';
 import { useNow } from '../state/now.js';
 import { useView } from '../state/useView.js';
-import { planetLabel } from '../table/columns.js';
+import { planetLabel, signed } from '../table/columns.js';
 import { Figure, SOURCE } from './Figure.js';
 import { CoinLinks, CopyAddress, ExternalLink } from './Links.js';
 import { TierBadge } from './TierBadge.js';
@@ -179,7 +179,7 @@ function CoinCard({ shown, company, headingId, lifeReplay }: { shown: Shown; com
         <Figure label="Price" value={money(row.priceUsd)} source={SOURCE.pools} at={priceAt} note={priceNote} />
         <Figure label="Liquidity" value={money(row.liquidityUsd)} source={SOURCE.pools} at={poolAt} note={withZero(row.liquidityUsd, poolNote)} />
         <Figure label="24h volume" value={money(row.volume24hUsd)} source={SOURCE.pools} at={poolAt} note={withZero(row.volume24hUsd, poolNote)} />
-        <Figure label="24h change" value={percent(row.change24hPct)} source={SOURCE.pools} at={null} note="The deepest pool's last reading." />
+        <Figure label="24h change" value={signed(row.change24hPct)} source={SOURCE.pools} at={null} note="The deepest pool's last reading." />
         <Figure
           label="Age"
           value={age(row.firstPoolCreatedAt, now)}

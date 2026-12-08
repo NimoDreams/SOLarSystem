@@ -77,6 +77,22 @@ describe('the token card', () => {
     expect(c.textContent).toContain(short(addr('stock')));
   });
 
+  it('marks the 24h change of a falling coin with a down triangle, the figure still read as its signed number', () => {
+    open({ tier: 'asteroid', change24hPct: -4.65 });
+    const change = figure(/24h change/);
+    expect(change.textContent).toBe('\u25BC-4.65%');
+    const down = change.querySelector('span.down')!;
+    expect(down.querySelector('[aria-hidden="true"]')!.textContent).toBe('\u25BC');
+    // The sign reads aloud; the mark does not.
+    expect(figure(/24h change -4\.65%$/)).toBe(change);
+  });
+
+  it('marks the 24h change of a rising coin with an up triangle', () => {
+    open({ tier: 'asteroid', change24hPct: 1.5 });
+    expect(figure(/24h change/).textContent).toBe('\u25B2+1.50%');
+    expect(figure(/24h change/).querySelector('span.up')).not.toBeNull();
+  });
+
   it('a row from moons.json is as of the publish time, and says so', () => {
     open({ tier: 'moon', liquidityUsd: 61200, details: DETAILS });
     const price = figure(/Price/);

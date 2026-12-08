@@ -1,5 +1,7 @@
 import { buildRules } from '@solarsystem/shared';
-import { describe, expect, it } from 'vitest';
+import { cleanup, render } from '@testing-library/react';
+import { createElement, Fragment } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
 import { coinViews, companyViews, type CoinView } from '../src/data/merge.js';
 import {
   ASTEROID_COLUMNS,
@@ -221,5 +223,35 @@ describe('the sources of the columns', () => {
       Tier: 'recorded',
       'Last active': 'recorded',
     });
+  });
+});
+
+describe('the 24h change cell', () => {
+  afterEach(cleanup);
+  const change = MOON_COLUMNS.find((c) => c.id === 'change')!;
+  const cellOf = (pct: number | null): HTMLElement =>
+    render(createElement(Fragment, null, change.cell!(coins([{ mint: addr('chg'), tier: 'moon', change24hPct: pct }])[0]!, T0))).container;
+
+  it('marks a rise with an up triangle before the figure, hidden from screen readers, in the same up span', () => {
+    const cell = cellOf(1.63);
+    const up = cell.querySelector('span.up')!;
+    expect(up.textContent).toBe('\u25B2+1.63%');
+    const mark = up.querySelector('[aria-hidden="true"]')!;
+    expect(mark.textContent).toBe('\u25B2');
+    expect(up.firstChild).toBe(mark);
+  });
+
+  it('marks a fall with a down triangle', () => {
+    const down = cellOf(-0.66).querySelector('span.down')!;
+    expect(down.textContent).toBe('\u25BC-0.66%');
+    expect(down.querySelector('[aria-hidden="true"]')!.textContent).toBe('\u25BC');
+  });
+
+  it('gives no mark and no colour to a change it writes as zero, or to a missing one', () => {
+    for (const pct of [0, -0.001, null]) {
+      const cell = cellOf(pct);
+      expect(cell.querySelector('.up, .down, [aria-hidden="true"]')).toBeNull();
+      expect(cell.textContent).not.toMatch(/[\u25B2\u25BC]/);
+    }
   });
 });

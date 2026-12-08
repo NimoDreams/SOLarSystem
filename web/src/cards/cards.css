@@ -283,6 +283,21 @@
   color: var(--ink-55);
 }
 
+/* A 24h change, in tables and cards: a rise or a fall in its colour, a triangle before the figure (never colour alone). */
+.up {
+  color: var(--up);
+}
+
+.down {
+  color: var(--down);
+}
+
+.change-mark {
+  margin-right: 0.3em;
+  font-size: 0.75em;
+  vertical-align: 0.1em;
+}
+
 .heat-rank {
   font-style: italic;
 }

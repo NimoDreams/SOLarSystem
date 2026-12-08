@@ -27,7 +27,7 @@ export function sourceLine(source: string, at: number | null, now: number): stri
   return `Source: ${source}. ${asOf(at, now)}`;
 }
 
-export function Figure(p: { label: string; value: string; source: string; at: number | null; note?: ReactNode }) {
+export function Figure(p: { label: string; value: ReactNode; source: string; at: number | null; note?: ReactNode }) {
   const id = useId();
   const d = useDisclosure(id);
   const now = useNow();

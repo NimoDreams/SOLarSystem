@@ -40,13 +40,25 @@ export function money(n: number | null): string {
   return NA;
 }
 
+/** A percent rounded as it is written, so a tiny loss is 0, never -0. */
+const hundredths = (n: number): number => Math.round(n * 100) / 100;
+
 /** A change in percent with its sign: +1.63%, -0.66%. */
 export function percent(n: number | null): string {
   if (!has(n)) return NA;
-  // Rounded first, so a tiny loss is 0.00%, never -0.00%.
-  const r = Math.round(n * 100) / 100;
+  const r = hundredths(n);
   if (r === 0) return '0.00%';
   return `${r > 0 ? '+' : '-'}${fixed2(Math.abs(r))}%`;
+}
+
+/**
+ * The mark before a change, so a rise and a fall differ by more than colour: an up triangle, a down triangle, or
+ * nothing where `percent` writes no change (0.00%) or no figure.
+ */
+export function changeMark(n: number | null): '' | '\u25B2' | '\u25BC' {
+  if (!has(n)) return '';
+  const r = hundredths(n);
+  return r > 0 ? '\u25B2' : r < 0 ? '\u25BC' : '';
 }
 
 /** How long ago `from` was, in the largest whole unit: 4 min, 3 h, 12 d. Both in Unix seconds. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { age, coinLabel, count, every, money, NA, percent, shortAddress, when } from '../src/format.js';
+import { age, changeMark, coinLabel, count, every, money, NA, percent, shortAddress, when } from '../src/format.js';
 
 const MINT = 'Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8';
 
@@ -39,6 +39,19 @@ describe('format', () => {
     expect(percent(0.004)).toBe('0.00%');
     expect(percent(-0.006)).toBe('-0.01%');
     expect(percent(null)).toBe(NA);
+  });
+
+  it('changeMark: an up triangle for a rise, a down triangle for a fall, nothing where the figure shows no change', () => {
+    expect(changeMark(1.2)).toBe('\u25B2');
+    expect(changeMark(-0.4)).toBe('\u25BC');
+    expect(changeMark(0)).toBe('');
+    expect(changeMark(null)).toBe('');
+    expect(changeMark(Number.NaN)).toBe('');
+    expect(changeMark(Number.POSITIVE_INFINITY)).toBe('');
+    // A change that the figure writes as 0.00% carries no mark, so the two never disagree.
+    expect(changeMark(-0.001)).toBe('');
+    expect(changeMark(0.004)).toBe('');
+    expect(changeMark(-0.006)).toBe('\u25BC');
   });
 
   it('age', () => {

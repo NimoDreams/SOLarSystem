@@ -1,7 +1,7 @@
 // What the planet panel and the star card share: the heading and the company's market figures.
 import type { CompanyView } from '../data/merge.js';
-import { money, percent } from '../format.js';
-import { planetLabel } from '../table/columns.js';
+import { money } from '../format.js';
+import { planetLabel, signed } from '../table/columns.js';
 import { Figure, SOURCE } from './Figure.js';
 
 const ASSET: Record<string, string> = { stock: 'Tokenized stock', etf: 'Tokenized ETF', commodity: 'Tokenized commodity' };
@@ -54,7 +54,7 @@ export function SolanaFigures({ company }: { company: CompanyView }) {
       <SolanaPrice company={company} />
       <Figure
         label="Solana 24h change"
-        value={percent(s.change24hPct)}
+        value={signed(s.change24hPct)}
         source={SOURCE.tokenData}
         at={s.fetchedAt}
         note={`${FROM_TOP} Only shown when the stock token is its top pool's base token.`}
