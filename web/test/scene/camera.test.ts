@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clampCamera, focusTarget, stepCamera, turnDelta } from '../../src/scene/sky/camera.js';
+import { SCENE } from '../../src/scene/legend.js';
 import { project, viewportOf } from '../../src/scene/sky/project.js';
 
 const vp = viewportOf(1600, 900)!;
@@ -26,6 +27,11 @@ describe('camera', () => {
     expect(cam.zoom).toBe(3.4);
     expect(project({ az: 30, el: 4 }, cam, vp)!.x).toBeCloseTo(800 - 0.13 * 1600, 3);
     expect(focusTarget({ az: 30, el: 4 }, 100, vp).zoom).toBe(1.5);
+  });
+  it('puts a focused planet where it sat beside the panel, wherever it is in the sky', () => {
+    for (const planet of [{ az: 50, el: 13 }, { az: -120, el: -7 }, { az: 0, el: 3 }]) {
+      expect(project(planet, focusTarget(planet, 20, vp), vp)!.x).toBeCloseTo(vp.w / 2 - SCENE.focusOffsetX * vp.w, 6);
+    }
   });
   it('follows the planet elevation for tilt, within the limit', () => {
     expect(focusTarget({ az: 30, el: 4 }, 20, vp).tilt).toBe(4);

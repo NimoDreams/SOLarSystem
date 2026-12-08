@@ -1,8 +1,7 @@
 // The under layer: the paper (visual direction 3.1), drawn once per size into an image, and the graticule (5.1),
 // drawn over a copy of it whenever the camera moves.
-import { SCENE } from '../legend.js';
 import { ink, PALETTE, withAlpha } from '../palette.js';
-import { project } from '../sky/project.js';
+import { halfViewDeg, project } from '../sky/project.js';
 import type { Camera, Viewport } from '../types.js';
 
 const BLOTCHES = 70;
@@ -101,8 +100,11 @@ export function drawPaper(vp: Viewport, dpr: number): HTMLCanvasElement {
 const ELEVATION_STEP = 15;
 const ELEVATION_MAX = 60;
 const MERIDIAN_STEP = 15;
-/** How far to either side of the view the lines are followed, in degrees: wider than any view the tilt allows. */
-const REACH = 135;
+/**
+ * How far to either side of the view the lines are followed, in degrees: all the way round, since on a tall narrow
+ * screen tilted to the limit the stereographic view reaches lines of elevation almost behind the viewer.
+ */
+const REACH = 180;
 const SAMPLE_STEP = 3;
 const LINE = 0.7;
 const TICK = 3;
@@ -139,23 +141,30 @@ export function drawGraticule(ctx: CanvasRenderingContext2D, cam: Camera, vp: Vi
     ctx.stroke();
   }
 
-  // A meridian is a great circle, so it projects to a straight line: its two ends are enough.
+  // A meridian is a great circle, which the stereographic projection draws as an arc (a straight line only through
+  // the centre), so it too is followed point by point. Once round the circle: the last step stops short of where the
+  // first meridian comes round again.
   ctx.strokeStyle = ink(0.055);
   ctx.beginPath();
-  for (let az = firstAz; az <= cam.az + REACH; az += MERIDIAN_STEP) {
-    dir.az = az;
-    dir.el = -ELEVATION_MAX;
-    const a = project(dir, cam, vp);
-    dir.el = ELEVATION_MAX;
-    const b = project(dir, cam, vp);
-    if (a === null || b === null) continue;
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
+  for (let az = firstAz; az < firstAz + 360; az += MERIDIAN_STEP) {
+    let open = false;
+    for (let el = -ELEVATION_MAX; el <= ELEVATION_MAX; el += SAMPLE_STEP) {
+      dir.az = az;
+      dir.el = el;
+      const p = project(dir, cam, vp);
+      if (p === null) {
+        open = false;
+        continue;
+      }
+      if (open) ctx.lineTo(p.x, p.y);
+      else ctx.moveTo(p.x, p.y);
+      open = true;
+    }
   }
   ctx.stroke();
 
   // Ticks stand on the 0 degree line, along their meridian. Only those near the view are worth drawing.
-  const half = Math.min(REACH, (Math.atan(vp.w / (2 * SCENE.focalRef * vp.scale * cam.zoom)) * 180) / Math.PI + 12);
+  const half = Math.min(REACH, halfViewDeg(cam, vp) + 12);
   ctx.strokeStyle = ink(0.22);
   ctx.beginPath();
   for (let az = Math.ceil(cam.az - half); az <= cam.az + half; az += 1) {

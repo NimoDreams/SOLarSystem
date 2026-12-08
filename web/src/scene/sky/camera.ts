@@ -42,13 +42,14 @@ export function stepCamera(cur: Camera, target: Camera, dtSec: number, reducedMo
 export function focusTarget(planet: Dir, radius: number, vp: Viewport): Camera {
   const tilt = clampTilt(planet.el);
   const zoom = Math.max(1, radius > 0 ? Math.min(SCENE.focusZoomMax, SCENE.focusZoomRadius / radius) : SCENE.focusZoomMax);
-  // Screen offset from centre as a share of the focal length, then the azimuth difference that gives it:
-  // cos(el) sin(da) = u (cos(el) cos(da) cos(t) + sin(el) sin(t)), solved as A sin(da) - B cos(da) = C.
+  // Screen offset from centre as a share of the focal length, then the azimuth difference that gives it under the
+  // stereographic projection (x 2 / (1 + z) = u):
+  // 2 cos(el) sin(da) = u (1 + cos(el) cos(da) cos(t) + sin(el) sin(t)), solved as A sin(da) - B cos(da) = C.
   const u = (-SCENE.focusOffsetX * vp.w) / (SCENE.focalRef * vp.scale * zoom);
   const cosEl = Math.cos(planet.el * RAD);
-  const a = cosEl;
+  const a = 2 * cosEl;
   const b = u * cosEl * Math.cos(tilt * RAD);
-  const c = u * Math.sin(planet.el * RAD) * Math.sin(tilt * RAD);
+  const c = u * (1 + Math.sin(planet.el * RAD) * Math.sin(tilt * RAD));
   const r = Math.hypot(a, b);
   const da = r > 0 ? Math.atan2(b, a) + Math.asin(Math.max(-1, Math.min(1, c / r))) : 0;
   return { az: wrapAz(planet.az - da / RAD), tilt, zoom };
