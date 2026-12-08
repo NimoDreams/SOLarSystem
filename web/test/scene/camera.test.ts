@@ -33,6 +33,21 @@ describe('camera', () => {
       expect(project(planet, focusTarget(planet, 20, vp), vp)!.x).toBeCloseTo(vp.w / 2 - SCENE.focusOffsetX * vp.w, 6);
     }
   });
+  it('zooms a focus in by `extra`, with the planet at the same place beside the panel', () => {
+    for (const planet of [{ az: 30, el: 4 }, { az: 50, el: 13 }, { az: -120, el: -7 }]) {
+      const one = focusTarget(planet, 20, vp);
+      const two = focusTarget(planet, 20, vp, 2);
+      expect(two.zoom).toBeCloseTo(one.zoom * 2, 9);
+      expect(project(planet, two, vp)!.x).toBeCloseTo(project(planet, one, vp)!.x, 6);
+      expect(two.tilt).toBe(one.tilt);
+    }
+    expect(focusTarget({ az: 30, el: 4 }, 100, vp, 1.5).zoom).toBeCloseTo(2.25, 9);
+    expect(focusTarget({ az: 30, el: 4 }, 20, vp, 1)).toEqual(focusTarget({ az: 30, el: 4 }, 20, vp));
+  });
+  it('treats an `extra` that is not a finite positive number as 1', () => {
+    const one = focusTarget({ az: 30, el: 4 }, 20, vp);
+    for (const extra of [NaN, Infinity, 0, -2]) expect(focusTarget({ az: 30, el: 4 }, 20, vp, extra)).toEqual(one);
+  });
   it('follows the planet elevation for tilt, within the limit', () => {
     expect(focusTarget({ az: 30, el: 4 }, 20, vp).tilt).toBe(4);
     expect(focusTarget({ az: 30, el: 50 }, 20, vp).tilt).toBe(30);

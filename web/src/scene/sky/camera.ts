@@ -38,10 +38,15 @@ export function stepCamera(cur: Camera, target: Camera, dtSec: number, reducedMo
   });
 }
 
-/** The camera that shows a planet zoomed in, with the planet left of centre to leave room for its panel. */
-export function focusTarget(planet: Dir, radius: number, vp: Viewport): Camera {
+/**
+ * The camera that shows a planet zoomed in, with the planet left of centre to leave room for its panel. `extra` zooms
+ * further in from that view (round-two design, 5), with the planet at the same place; one that is not a finite
+ * positive number is 1.
+ */
+export function focusTarget(planet: Dir, radius: number, vp: Viewport, extra = 1): Camera {
   const tilt = clampTilt(planet.el);
-  const zoom = Math.max(1, radius > 0 ? Math.min(SCENE.focusZoomMax, SCENE.focusZoomRadius / radius) : SCENE.focusZoomMax);
+  const base = Math.max(1, radius > 0 ? Math.min(SCENE.focusZoomMax, SCENE.focusZoomRadius / radius) : SCENE.focusZoomMax);
+  const zoom = base * (Number.isFinite(extra) && extra > 0 ? extra : 1);
   // Screen offset from centre as a share of the focal length, then the azimuth difference that gives it under the
   // stereographic projection (x 2 / (1 + z) = u):
   // 2 cos(el) sin(da) = u (1 + cos(el) cos(da) cos(t) + sin(el) sin(t)), solved as A sin(da) - B cos(da) = C.

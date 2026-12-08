@@ -969,6 +969,121 @@ describe('a selected planet held and turned in the hand (round-two design, 5)', 
     expect(c.stance('hot').turn).toBeCloseTo(-0.5 + (SCENE.turnKeyDeg * Math.PI) / 180, 12);
   });
 
+  it('zoom: SCENE holds its values', () => {
+    expect(SCENE.selectZoomMax).toBe(2);
+    expect(SCENE.wheelZoomRate).toBe(0.0015);
+    expect(SCENE.keyZoomStep).toBe(1.25);
+  });
+
+  it('zoomBy changes nothing with nothing selected, and state().zoom is null', () => {
+    const c = ready();
+    for (let i = 0; i < 50; i++) c.tick(0.05, 0);
+    const before = c.state();
+    expect(before.zoom).toBeNull();
+    c.zoomBy(1.5);
+    expect(c.state().target).toEqual(before.target);
+    expect(c.state().zoom).toBeNull();
+  });
+
+  it('zoomBy zooms a selected planet in from its selection view to at most selectZoomMax, never out past it', () => {
+    const c = held();
+    const base = c.state().target;
+    expect(base).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, vp)));
+    expect(c.state().zoom).toEqual({ extra: 1, max: SCENE.selectZoomMax });
+    c.zoomBy(1.5);
+    expect(c.state().zoom).toEqual({ extra: 1.5, max: 2 });
+    expect(c.state().target).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, vp, 1.5)));
+    c.zoomBy(4);
+    expect(c.state().zoom!.extra).toBe(2);
+    expect(c.state().target.zoom).toBeCloseTo(base.zoom * 2, 9);
+    c.zoomBy(0.01);
+    expect(c.state().zoom!.extra).toBe(1);
+    expect(c.state().target).toEqual(base);
+    for (const f of [NaN, Infinity, -Infinity, 0, -1.5]) {
+      c.zoomBy(1.5);
+      c.zoomBy(f);
+      expect(c.state().zoom!.extra, String(f)).toBe(1.5);
+      c.zoomBy(0.1);
+    }
+  });
+
+  it('the camera eases to a zoom, and is there at once under reduced motion', () => {
+    const eased = held();
+    eased.zoomBy(2);
+    eased.tick(0.016, 5);
+    expect(eased.state().camera.zoom).toBeLessThan(eased.state().target.zoom);
+    const still = held(5, true);
+    still.zoomBy(2);
+    still.tick(0.016, 5);
+    expect(still.state().camera).toEqual(still.state().target);
+  });
+
+  it('extra returns to 1 when another planet is selected, and zoom is null once the selection ends', () => {
+    const c = held();
+    c.zoomBy(2);
+    // A moon of the same planet keeps the zoom.
+    c.select({ company: 'hot', coin: 'moonA' }, { turn: true });
+    expect(c.state().zoom!.extra).toBe(2);
+    c.select({ company: 'cool', coin: null }, { turn: true });
+    expect(c.state().zoom).toEqual({ extra: 1, max: 2 });
+    expect(c.state().target).toEqual(clampCamera(focusTarget(cool.place.dir, cool.place.radius, vp)));
+    c.zoomBy(2);
+    c.select({ company: 'hot', coin: null }, { turn: true });
+    expect(c.state().zoom!.extra).toBe(1);
+    c.zoomBy(2);
+    c.key('Escape');
+    expect(c.state().zoom).toBeNull();
+    c.select({ company: 'hot', coin: null }, { turn: true });
+    expect(c.state().zoom!.extra).toBe(1);
+    expect(c.state().target).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, vp)));
+  });
+
+  it('a drag of the sky releases the focus: zoom is null and zoomBy does nothing until the planet is selected again', () => {
+    const c = held();
+    c.zoomBy(1.5);
+    c.dragStart(100, 100);
+    c.dragMove(160, 100);
+    c.dragEnd();
+    expect(c.state().zoom).toBeNull();
+    const target = c.state().target;
+    c.zoomBy(1.5);
+    expect(c.state().target).toEqual(target);
+    c.select({ company: 'hot', coin: null }, { turn: true });
+    expect(c.state().zoom).toEqual({ extra: 1, max: 2 });
+  });
+
+  it('a turn of the held planet keeps the zoom', () => {
+    const c = held();
+    c.zoomBy(2);
+    c.dragStart(800, 450, { turnR: 100 });
+    c.dragMove(850, 450);
+    c.dragEnd();
+    c.key(']');
+    expect(c.state().zoom!.extra).toBe(2);
+  });
+
+  it('a new size or model re-aims the zoomed focus at the same extra', () => {
+    const c = held();
+    c.zoomBy(1.5);
+    const small = viewportOf(1280, 720)!;
+    c.setSize(small);
+    expect(c.state().target).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, small, 1.5)));
+    c.offerModel(sky, 1);
+    expect(c.state().zoom!.extra).toBe(1.5);
+  });
+
+  it('the strip never zooms: zoom is null and zoomBy does nothing', () => {
+    const c = createController({ reducedMotion: false, landingZoom: SCENE.stripZoom });
+    give(c, sky, vp);
+    c.select({ company: 'hot', coin: null }, { turn: false });
+    c.centreOn('hot');
+    for (let i = 0; i < 100; i++) c.tick(0.05, 0);
+    expect(c.state().zoom).toBeNull();
+    const target = c.state().target;
+    c.zoomBy(2);
+    expect(c.state().target).toEqual(target);
+  });
+
   it('without turnR a drag turns the sky exactly as before', () => {
     const a = held();
     const b = held();

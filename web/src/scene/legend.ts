@@ -143,6 +143,11 @@ export const SCENE = {
   turnKeyDeg: 15,
   hintPulseSec: 2,
   hintAlphaMin: 0.35,
+  // Zoom on a selected planet (round-two design, 5), the wide sky only: at most selectZoomMax times its selection
+  // view; the wheel and a trackpad pinch zoom by exp(-deltaY x wheelZoomRate), each press of + or - by keyZoomStep.
+  selectZoomMax: 2,
+  wheelZoomRate: 0.0015,
+  keyZoomStep: 1.25,
 } as const;
 
 /** The word a surging planet carries, in gold: under its name in the sky and beside its heat rank in its panel. */
@@ -305,7 +310,9 @@ export const LEGEND: ReadonlyArray<{
       'With reduced motion turned on moons stand still, so what is hidden stays hidden. ' +
       'While a planet is selected its moons and belt stand still where they were, and when it is closed they move on from there. ' +
       `On the wide sky a drag that starts inside its outermost orbit turns its moons and belt together, sideways only, instead of the sky, and the [ and ] keys turn them ${s.turnKeyDeg} degrees a press; two small gold arrowheads on that orbit show it can be turned until it first is. ` +
-      'With reduced motion turned on a turn still applies, at once.',
+      `On the wide sky the wheel, a trackpad pinch and the plus and minus keys zoom in on a selected planet, from the view selecting it gives up to ${s.selectZoomMax} times that and never further out; ` +
+      'a small ruled line at the bottom left of the sky marks the two ends and where the view is between them, and Esc, Close or selecting something else returns to the usual view. ' +
+      'With reduced motion turned on a turn or a zoom still applies, at once.',
   },
   {
     id: 'stars',
@@ -362,7 +369,7 @@ export const LEGEND: ReadonlyArray<{
       'On the wide sky, with the sky focused, the arrow keys turn it left and right and tilt it up and down, by less when it is zoomed in; in the sky strip on a small screen only the left and right arrow keys turn it, and the up and down keys scroll the page. ' +
       'Page Down and Page Up step through the planets, hottest first: each is selected, its panel opens and the sky turns to it. ' +
       'Past the last planet they reach the launchpads, one at a time, and Enter opens the card of the one in focus; past the last launchpad the steps start again. ' +
-      `On the wide sky, with a planet selected, the [ and ] keys turn its moons and belt ${s.turnKeyDeg} degrees a press. ` +
+      `On the wide sky, with a planet selected, the [ and ] keys turn its moons and belt ${s.turnKeyDeg} degrees a press, and the plus and minus keys zoom in on it and out again, ${s.keyZoomStep} times a press, up to ${s.selectZoomMax} times the view selecting it gives. ` +
       'Esc steps back one level at a time: an open memecoin card first, then the selected company, then a selected constellation or launchpad. ' +
       'The / key, typed anywhere outside a text field, moves to the search box. ' +
       "On the wide sky the constellations are buttons on the compass strip; the sky strip has no compass, and a constellation is reached there by its link, or by a tap once the strip has turned up to it. A planet's moons are buttons in its panel, and every star and memecoin is reached through search and the tables.",

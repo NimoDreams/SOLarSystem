@@ -26,6 +26,7 @@ import { viewportOf } from './sky/project.js';
 import { AT_REST } from './sky/stance.js';
 import { repeatBodies, STRESS_LABEL, stressTarget } from './stress.js';
 import type { BeltPieces, Camera, Dir, Highlight, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from './types.js';
+import { ZoomRule } from './ZoomRule.js';
 import '../cards/cards.css';
 import './scene.css';
 
@@ -37,6 +38,14 @@ const NO_PIECES: BeltPieces = { mints: [], t: new Float32Array(0), phase: new Fl
 const KEYS: ReadonlySet<string> = new Set<ControllerKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 /** The keys that turn a selected planet's moons and belt (round-two design, 5): the wide sky only. */
 const TURN_KEYS: ReadonlySet<string> = new Set<ControllerKey>(['[', ']']);
+/** The keys that zoom a selected planet in and out (round-two design, 5): the wide sky only. `=` is + unshifted. */
+const ZOOM_KEYS: ReadonlyMap<string, 1 | -1> = new Map([
+  ['+', 1],
+  ['=', 1],
+  ['-', -1],
+]);
+/** Pixels in a wheel event's line, for a wheel that counts in lines rather than pixels. */
+const WHEEL_LINE_PX = 16;
 /** The keys that step through the planets (call 9), and which way. */
 const PAGE_KEYS: ReadonlyMap<string, 1 | -1> = new Map([
   ['PageDown', 1],
@@ -217,6 +226,9 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // `stale` is the selection the URL held before a clear the sky wrote itself: a render that still shows it is not
   // a selection from elsewhere, and must not turn the camera.
   const applied = useRef<{ key: string; pending: boolean; model: SkyModel | null; stale: string | null }>({ key: '', pending: false, model: null, stale: null });
+  // How far in the selected planet is zoomed, for its rule (round-two design, 5): null with none, or off its focus.
+  const [zoom, setZoom] = useState<number | null>(null);
+  const zoomShown = useRef<number | null>(null);
   // The selected planet's memecoin names from its planet file, once loaded: belt pieces are picked and named only then.
   const rows = useRef<{ id: string; names: Map<string, string | null> } | null>(null);
   const latestView = useRef(view);
@@ -320,6 +332,12 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       state.renderer.setCamera(s.camera);
       // The hint shows on the wide sky until the selected planet is first turned (the overlay looks for the planet).
       state.renderer.setTurnHint(!compact && !s.turned);
+      // The zoom rule, told to React only when it changes.
+      const extra = compact ? null : (s.zoom?.extra ?? null);
+      if (extra !== zoomShown.current) {
+        zoomShown.current = extra;
+        if (!gone) setZoom(extra);
+      }
       if (s.selection !== state.shown) {
         state.renderer.setSelection(s.selection);
         state.shown = s.selection;
@@ -418,6 +436,22 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       state.push = () => {};
     };
   }, [createRenderer, still, controller, compact]);
+
+  useEffect(() => {
+    // The wheel and a trackpad pinch (a wheel event with ctrlKey) zoom a selected planet on the wide sky, and then
+    // neither scrolls nor zooms the page: the listener is not passive. With none selected the wheel is left alone.
+    const el = host.current;
+    if (el === null || compact) return;
+    const onWheel = (e: WheelEvent): void => {
+      if (controller.state().zoom === null) return;
+      e.preventDefault();
+      const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_PX : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? (live.current.vp?.h ?? 0) : 1;
+      controller.zoomBy(Math.exp(-e.deltaY * unit * SCENE.wheelZoomRate));
+      live.current.push();
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [controller, compact]);
 
   useEffect(() => {
     // Every renderer made is handed the highlight as it starts; this hands over a change.
@@ -889,6 +923,15 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       controller.key(e.key as ControllerKey);
       return;
     }
+    const zoomStep = ZOOM_KEYS.get(e.key);
+    if (zoomStep !== undefined) {
+      // + and - zoom a selected planet in and out; the strip never zooms, and with none selected they are left alone.
+      if (compact || controller.state().zoom === null) return;
+      e.preventDefault();
+      controller.zoomBy(SCENE.keyZoomStep ** zoomStep);
+      live.current.push();
+      return;
+    }
     const step = PAGE_KEYS.get(e.key);
     if (step !== undefined) {
       // Behind How it works the sky is inert; this holds even where it is not.
@@ -927,7 +970,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const replayed = sky.replaying && sky.nowSec !== null ? ` Replaying ${hourText(sky.nowSec)}.` : '';
   const label =
     `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}.${replayed} ` +
-    (compact ? 'The left and right arrow keys turn it. ' : 'The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt. ') +
+    (compact ? 'The left and right arrow keys turn it. ' : 'The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt, and the + and - keys zoom in and out. ') +
     (replaying
       ? 'Page Down and Page Up step through the planets, hottest first. '
       : `Page Down and Page Up step through the planets, hottest first, then the launchpads: ${PAD_NAMES}; Enter opens the launchpad in focus. `) +
@@ -975,6 +1018,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
           {tip.sub !== null && <span className="sky-tip-sub">{tip.sub}</span>}
         </div>
       )}
+      {!compact && zoom !== null && <ZoomRule extra={zoom} max={SCENE.selectZoomMax} />}
       {/* The strip has no compass, and so no scrubber: the replay clock is never started there. */}
       {!compact && (
         <Compass

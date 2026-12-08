@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coinKey, coinViews, companyViews, type CoinView } from '../../src/data/merge.js';
 import type { Data, LoadedPlanet } from '../../src/data/store.js';
 import { readMeta, readMoons, readPlanet, readSystem } from '../../src/data/validate.js';
-import { pick } from '../../src/scene/pick.js';
+import { insideSystem, pick } from '../../src/scene/pick.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
 import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
 import { money } from '../../src/format.js';
@@ -337,10 +337,10 @@ describe('SkyView', () => {
     expect(planets).toBeGreaterThan(1);
     expect(stars).toBeGreaterThan(1000);
     const sky = screen.getByRole('application');
-    expect(sky.getAttribute('aria-label')).toBe(`The sky: ${planets} planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.`);
+    expect(sky.getAttribute('aria-label')).toBe(`The sky: ${planets} planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt, and the + and - keys zoom in and out. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.`);
     // One of each is not "1 planets".
     store.update({ companies: [SAMPLE.companies!.find((c) => c.kind === 'planet')!, SAMPLE.companies!.find((c) => c.kind === 'star')!] });
-    expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.');
+    expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt, and the + and - keys zoom in and out. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.');
   });
 
   it('puts no text from the data into the page: the host has no children of its own', () => {
@@ -763,7 +763,7 @@ describe('SkyView: turning, picking and the URL', () => {
       expect(sky.getAttribute('role')).toBe('application');
       expect(sky.getAttribute('aria-roledescription')).toBe('sky map');
       expect(sky.getAttribute('aria-label')).toBe(
-        `The sky: ${model.planets.length} planets, ${model.stars.length.toLocaleString('en-US')} stars. The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.`,
+        `The sky: ${model.planets.length} planets, ${model.stars.length.toLocaleString('en-US')} stars. The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt, and the + and - keys zoom in and out. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.`,
       );
     });
 
@@ -2306,6 +2306,160 @@ describe('SkyView: a selected planet held and turned in the hand (round-two desi
 
   it('says the [ and ] keys in its label on the wide sky', () => {
     const { sky } = setup();
-    expect(sky.getAttribute('aria-label')).toContain('With a planet selected, the [ and ] keys turn its moons and belt.');
+    expect(sky.getAttribute('aria-label')).toContain('With a planet selected, the [ and ] keys turn its moons and belt');
+  });
+
+  /** The zoom rule's marker position, as a share of its length; null when there is no rule. */
+  const marker = (): number | null => {
+    const rule = screen.queryByRole('img', { name: /^Zoom / });
+    if (rule === null) return null;
+    const left = (rule.querySelector('.zoom-rule-marker') as HTMLElement).style.left;
+    return Number.parseFloat(left) / 100;
+  };
+
+  it('the wheel over a selected planet zooms in by exp(-deltaY x wheelZoomRate), and the page does not scroll', () => {
+    const { calls, sky, model } = setup();
+    const hot = holdOne(calls, model);
+    const base = camera(calls).zoom;
+    expect(base).toBeCloseTo(clampCamera(focusTarget(hot.place.dir, hot.place.radius, VP)).zoom, 9);
+    const wheel = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    act(() => void sky.dispatchEvent(wheel));
+    expect(wheel.defaultPrevented).toBe(true);
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(Math.exp(0.15), 6);
+    // The planet stays where it sat beside the panel.
+    expect(project(hot.place.dir, camera(calls), VP)!.x).toBeCloseTo(VP.w / 2 - SCENE.focusOffsetX * VP.w, 3);
+    // A pinch is a wheel event with ctrlKey: the same.
+    const pinch = new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => void sky.dispatchEvent(pinch));
+    expect(pinch.defaultPrevented).toBe(true);
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(Math.exp(0.3), 6);
+    // Never past twice the selection's view, never out past it.
+    act(() => void sky.dispatchEvent(new WheelEvent('wheel', { deltaY: -5000, bubbles: true, cancelable: true })));
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(SCENE.selectZoomMax, 6);
+    act(() => void sky.dispatchEvent(new WheelEvent('wheel', { deltaY: 5000, bubbles: true, cancelable: true })));
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(1, 6);
+  });
+
+  it('with nothing selected the wheel is left alone and nothing zooms', () => {
+    const { calls, sky } = setup();
+    settle(5);
+    const before = camera(calls);
+    const wheel = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    act(() => void sky.dispatchEvent(wheel));
+    expect(wheel.defaultPrevented).toBe(false);
+    settle(5);
+    expect(camera(calls)).toEqual(before);
+    expect(marker()).toBeNull();
+  });
+
+  it('+ and - step the zoom by keyZoomStep', () => {
+    const { calls, sky, model } = setup();
+    holdOne(calls, model);
+    const base = camera(calls).zoom;
+    fireEvent.keyDown(sky, { key: '+' });
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(SCENE.keyZoomStep, 6);
+    fireEvent.keyDown(sky, { key: '+' });
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(SCENE.keyZoomStep ** 2, 6);
+    fireEvent.keyDown(sky, { key: '-' });
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(SCENE.keyZoomStep, 6);
+    // Ctrl with + is the browser's own zoom: left alone.
+    fireEvent.keyDown(sky, { key: '+', ctrlKey: true });
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(SCENE.keyZoomStep, 6);
+  });
+
+  it('the rule shows only while a planet is selected, its marker moving with the zoom; Esc ends it', () => {
+    const { calls, sky, model } = setup();
+    expect(marker()).toBeNull();
+    holdOne(calls, model);
+    expect(marker()).toBe(0);
+    expect(screen.getByRole('img', { name: 'Zoom 1 times; from 1 to 2' })).toBeTruthy();
+    fireEvent.keyDown(sky, { key: '+' });
+    runFrame();
+    expect(marker()).toBeCloseTo((SCENE.keyZoomStep - 1) / (SCENE.selectZoomMax - 1), 6);
+    act(() => void sky.dispatchEvent(new WheelEvent('wheel', { deltaY: -5000, bubbles: true, cancelable: true })));
+    runFrame();
+    expect(marker()).toBe(1);
+    fireEvent.keyDown(sky, { key: 'Escape' });
+    runFrame();
+    expect(marker()).toBeNull();
+  });
+
+  it('a drag of the sky while zoomed hides the rule until the planet is selected again', () => {
+    const { calls, sky, model } = setup();
+    const hot = holdOne(calls, model);
+    fireEvent.keyDown(sky, { key: '+' });
+    runFrame();
+    expect(marker()).not.toBeNull();
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 40, clientY: 40 });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: 90, clientY: 40 });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 90, clientY: 40 });
+    runFrame();
+    expect(marker()).toBeNull();
+    const wheel = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    act(() => void sky.dispatchEvent(wheel));
+    expect(wheel.defaultPrevented).toBe(false);
+    const other = model.planets.find((p) => p.id !== hot.id)!;
+    act(() => {
+      window.history.pushState(null, '', `/?company=${other.id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    runFrame();
+    expect(marker()).toBe(0);
+  });
+
+  it('turning while zoomed uses the orbit at the zoom drawn: a press inside it at full zoom turns the system', () => {
+    const { calls, sky, model } = setup();
+    const hot = holdOne(calls, model);
+    act(() => void sky.dispatchEvent(new WheelEvent('wheel', { deltaY: -5000, bubbles: true, cancelable: true })));
+    settle();
+    const cam = camera(calls);
+    const centre = planetOnScreen(hot.place.dir, cam, VP)!;
+    // Along the orbit's long axis, three quarters of the way out at full zoom: outside it at the selection's own view.
+    const r = insideSystem(hot, cam, VP, centre.x, centre.y)!.r;
+    const x = centre.x + Math.cos(hot.belt.tilt) * r * 0.75;
+    const y = centre.y + Math.sin(hot.belt.tilt) * r * 0.75;
+    expect(insideSystem(hot, { ...cam, zoom: cam.zoom / SCENE.selectZoomMax }, VP, x, y)).toBeNull();
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y });
+    expect(sky.classList.contains('sky-grab')).toBe(true);
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: x + 40, clientY: y });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: x + 40, clientY: y });
+    // Turned by the orbit's radius at the zoom drawn.
+    expect(calls.stance(hot.id).turn).toBeCloseTo(-40 / r, 6);
+    runFrame();
+    expect(camera(calls)).toEqual(cam);
+    expect(calls.stance(hot.id).turn).toBeLessThan(0);
+    expect(marker()).toBe(1);
+  });
+
+  it('compact: no rule, and the wheel and + are left alone', () => {
+    const { calls, factory } = fakeRenderer();
+    renderWith(fakeStore(SAMPLE), <SkyView compact createRenderer={factory} />);
+    sizeHost(375, 308);
+    runFrame();
+    const sky = screen.getByRole('application');
+    holdOne(calls, calls.models[0]!);
+    const before = camera(calls);
+    const wheel = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    act(() => void sky.dispatchEvent(wheel));
+    expect(wheel.defaultPrevented).toBe(false);
+    fireEvent.keyDown(sky, { key: '+' });
+    settle(10);
+    expect(camera(calls)).toEqual(before);
+    expect(marker()).toBeNull();
+    expect(sky.getAttribute('aria-label')).not.toContain('zoom');
+  });
+
+  it('says the + and - keys in its label on the wide sky', () => {
+    const { sky } = setup();
+    expect(sky.getAttribute('aria-label')).toContain('With a planet selected, the [ and ] keys turn its moons and belt, and the + and - keys zoom in and out.');
   });
 });
