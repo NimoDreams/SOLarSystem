@@ -1,6 +1,6 @@
 // The token card (design 6, visual direction 7.3): one memecoin, every figure with its source and age, and
 // its details where they are collected. No trade button, no price chart.
-import { links, type MemecoinRow, type Tier, type TokenDetails } from '@solarsystem/shared';
+import type { MemecoinRow, Tier, TokenDetails } from '@solarsystem/shared';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CoinView, CompanyView } from '../data/merge.js';
 import { useData, useStore, type Data, type LoadedPlanet } from '../data/store.js';
@@ -11,7 +11,7 @@ import { useNow } from '../state/now.js';
 import { useView } from '../state/useView.js';
 import { planetLabel, signed } from '../table/columns.js';
 import { Figure, SOURCE } from './Figure.js';
-import { CoinLinks, CopyAddress, ExternalLink } from './Links.js';
+import { CoinLinks, CopyAddress, ExplorerIcon } from './Links.js';
 import { TierBadge } from './TierBadge.js';
 
 // The publish time only: a quiet token is read by the sweeps alone, hours apart, so the reading can be older.
@@ -102,14 +102,14 @@ function Details({ tier, details }: { tier: Tier; details: TokenDetails | null }
   );
 }
 
-/** The stock token the coin is quoted in: its symbol when the company lists it, the address and its explorer link. */
+/** The stock token the coin is quoted in: its symbol when the company lists it, the address and its explorer icon. */
 function QuotedIn({ quoteMint, company }: { quoteMint: string | null; company: CompanyView }) {
   if (quoteMint === null) return <p className="card-line">Quoted in: {NA}</p>;
   const token = company.issuers.flatMap((i) => i.tokens).find((t) => t.mint === quoteMint);
   return (
     <p className="card-line">
       Quoted in {token?.symbol ?? 'a token with no symbol'} <span className="address">{shortAddress(quoteMint)}</span>{' '}
-      <ExternalLink href={links.explorerToken(quoteMint)}>Solscan</ExternalLink>
+      <ExplorerIcon address={quoteMint} />
     </p>
   );
 }
@@ -198,7 +198,6 @@ function CoinCard({ shown, company, headingId, lifeReplay }: { shown: Shown; com
         <CopyAddress address={row.mint} />
       </p>
       <p className="card-line coin-links-line">
-        <ExternalLink href={links.explorerToken(row.mint)}>Solscan</ExternalLink>
         <CoinLinks mint={row.mint} topPool={row.topPool} dexIds={[row.originDex, ...row.dexes]} />
       </p>
     </>

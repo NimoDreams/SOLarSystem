@@ -21,6 +21,7 @@ export const PALETTE = {
   '--up': '#9fcaa0',
   '--down': '#dc8c80',
   '--focus': '#ffffff',
+  '--link-tile': '#000000',
   '--ink-70': 'rgba(233, 223, 198, 0.7)',
   '--ink-60': 'rgba(233, 223, 198, 0.6)',
   '--ink-55': 'rgba(233, 223, 198, 0.55)',

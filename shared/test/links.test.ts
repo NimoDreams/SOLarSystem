@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isSolanaAddress, links } from '../src/links.js';
 
 const MINT = 'Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8';
+const POOL = 'PooLzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz';
 
 describe('isSolanaAddress', () => {
   it('accepts a base58 address', () => {
@@ -38,6 +39,18 @@ describe('links', () => {
     expect(links.dex('raydium', MINT, null)).toEqual(ray);
     expect(links.dex('raydium-clmm', MINT, null)).toEqual(ray);
     expect(links.dex('raydium-launchlab', MINT, null)).toEqual(ray);
+  });
+  it('builds the DEX Screener link from the deepest pool, else from the mint, and nothing for a bad mint', () => {
+    expect(links.dexScreener(POOL, MINT)).toBe(`https://dexscreener.com/solana/${POOL}`);
+    expect(links.dexScreener(null, MINT)).toBe(`https://dexscreener.com/solana/${MINT}`);
+    expect(links.dexScreener('not an address', MINT)).toBe(`https://dexscreener.com/solana/${MINT}`);
+    expect(links.dexScreener(POOL, '<script>')).toBeNull();
+  });
+  it('builds the GeckoTerminal link from the deepest pool, else from the mint, and nothing for a bad mint', () => {
+    expect(links.geckoTerminal(POOL, MINT)).toBe(`https://www.geckoterminal.com/solana/pools/${POOL}`);
+    expect(links.geckoTerminal(null, MINT)).toBe(`https://www.geckoterminal.com/solana/tokens/${MINT}`);
+    expect(links.geckoTerminal('not an address', MINT)).toBe(`https://www.geckoterminal.com/solana/tokens/${MINT}`);
+    expect(links.geckoTerminal(POOL, '<script>')).toBeNull();
   });
   it('does not treat object keys as DEX ids', () => {
     expect(links.dex('__proto__', MINT, null)).toBeNull();

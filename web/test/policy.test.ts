@@ -1,7 +1,19 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CSP } from '../vite.config.js';
 import { htmlPolicyProblems, read, ROOT, WEB, walk } from './helpers.js';
+
+/**
+ * The three link icons, the only marks of another organisation in the repository (round-two design, "Rules that
+ * change"): each site's own file, byte for byte as handed over. A change to any of them fails here.
+ */
+const LINK_ICONS: Readonly<Record<string, string>> = {
+  'dexscreener.png': '8d195d70627f7823483348ba93f3ee7b3fb6f0b9c1d5bbd5b3bb48baf34bec67',
+  'geckoterminal.svg': '996dbd67d0066ea16e52b7396fdf5f668c69918eca76e3f8e0af6c6a2821dec4',
+  'solscan.svg': '0625bc3856f36fc1cd4ea919bdce4547b3539afee11361647c7d5cf53b26931b',
+};
 
 /** The policy the CloudFront stack sends, parsed from the stack's source text. */
 function stackPolicy(): string {
@@ -71,5 +83,19 @@ describe('policy', () => {
     expect(htmlPolicyProblems("<img src='//host:8080/x'>")).toContain('URL with a host');
     expect(htmlPolicyProblems('<a href=//cdn>')).toContain('URL with a host');
     expect(htmlPolicyProblems('<script type="module" src="/src/main.tsx"></script>')).toEqual([]);
+  });
+
+  it('the link icons are the three files handed over, unaltered, and the only image files in the web source', () => {
+    const icons = path.join(WEB, 'src/cards/icons');
+    for (const [name, sha256] of Object.entries(LINK_ICONS)) {
+      expect(createHash('sha256').update(readFileSync(path.join(icons, name))).digest('hex'), name).toBe(sha256);
+    }
+    const images = walk(path.join(WEB, 'src')).filter((f) => /\.(?:svg|png|jpe?g|gif|webp|avif|ico|bmp)$/i.test(f));
+    expect(images.map((f) => path.relative(icons, f)).sort()).toEqual(Object.keys(LINK_ICONS).sort());
+  });
+
+  it('the link icons are imported only by Links.tsx', () => {
+    const importers = walk(path.join(WEB, 'src')).filter((f) => /\.tsx?$/.test(f) && /icons\/[a-z]+\.(?:svg|png)'/.test(read(f)));
+    expect(importers.map((f) => path.relative(WEB, f).split(path.sep).join('/'))).toEqual(['src/cards/Links.tsx']);
   });
 });

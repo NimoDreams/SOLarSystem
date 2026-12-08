@@ -24,6 +24,18 @@ export const links = {
   geckoTerminalPool(pool: string): string | null {
     return isSolanaAddress(pool) ? `https://www.geckoterminal.com/solana/pools/${pool}` : null;
   },
+  // Opened and seen to load the right token on 8 Dec 2026: the tokens page (it redirects to the token's pool
+  // page) and DEX Screener's page for a pool and for a mint.
+  /** The coin on GeckoTerminal: its deepest pool's page when that is an address, else its token page. */
+  geckoTerminal(topPool: string | null, mint: string): string | null {
+    if (!isSolanaAddress(mint)) return null;
+    return isSolanaAddress(topPool) ? `https://www.geckoterminal.com/solana/pools/${topPool}` : `https://www.geckoterminal.com/solana/tokens/${mint}`;
+  },
+  /** The coin on DEX Screener: its deepest pool's page when that is an address, else its mint's. */
+  dexScreener(topPool: string | null, mint: string): string | null {
+    if (!isSolanaAddress(mint)) return null;
+    return `https://dexscreener.com/solana/${isSolanaAddress(topPool) ? topPool : mint}`;
+  },
   dex(dexId: string | null, mint: string, _pool: string | null): { label: string; url: string } | null {
     if (typeof dexId !== 'string' || !Object.hasOwn(DEX_PATTERNS, dexId) || !isSolanaAddress(mint)) return null;
     const p = DEX_PATTERNS[dexId]!;

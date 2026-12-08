@@ -77,7 +77,8 @@ describe('the built site', () => {
   it('holds exactly the files the runbook uploads: the two pages, the 404 stylesheet and the assets folder', () => {
     distFiles();
     expect(readdirSync(DIST).sort()).toEqual(['404.css', '404.html', 'assets', 'index.html']);
-    for (const f of readdirSync(path.join(DIST, 'assets'))) expect(f, f).toMatch(/\.(?:js|css|woff2)$/);
+    // The link icons are files of the site itself: the policy allows images from 'self'.
+    for (const f of readdirSync(path.join(DIST, 'assets'))) expect(f, f).toMatch(/\.(?:js|css|woff2|svg|png)$/);
   });
 
   it('404.html names the site, links home and uses only its own stylesheet', () => {
@@ -107,7 +108,7 @@ describe('the built site', () => {
   it('the entry script names no host but the fixed link patterns, the scene chunks only what three.js ships, and none opens another kind of connection', () => {
     // React's error-page link and the SVG and MathML namespaces are inert strings; the rest are the patterns in
     // shared/src/links.ts.
-    const allowed = ['pump.fun', 'raydium.io', 'react.dev', 'solscan.io', 'www.geckoterminal.com', 'www.w3.org'];
+    const allowed = ['dexscreener.com', 'pump.fun', 'raydium.io', 'react.dev', 'solscan.io', 'www.geckoterminal.com', 'www.w3.org'];
     // three.js names one URL, the XHTML namespace it creates its canvas in: allowed by exact string, nothing else.
     const threeShips = ['http://www.w3.org/1999/xhtml'];
     const entry = entryScript();
@@ -156,6 +157,36 @@ describe('the built site', () => {
     }
     const others = distFiles().filter((f) => f.endsWith('.js') && f !== entry);
     expect(others.some((f) => path.dirname(f) === path.join(DIST, 'assets') && read(f).includes('WebGLRenderer'))).toBe(true);
+  });
+
+  it('keeps exactly three script files in assets', () => {
+    distFiles();
+    expect(readdirSync(path.join(DIST, 'assets')).filter((f) => f.endsWith('.js'))).toHaveLength(3);
+  });
+
+  it('every image the built scripts and stylesheets name is a file of the site itself or a data: URI', () => {
+    const files = distFiles().filter((f) => f.endsWith('.js') || f.endsWith('.css'));
+    const images = files.flatMap((file) =>
+      [...read(file).matchAll(/["'`(]([^"'`()\s]*\.(?:svg|png|jpe?g|gif|webp|avif|ico|bmp))(?=["'`)])/gi)].map((m) => ({ file, ref: m[1]! })),
+    );
+    // The three link icons, at least, are named.
+    expect(images.length).toBeGreaterThanOrEqual(3);
+    for (const { file, ref } of images) {
+      if (ref.startsWith('data:')) continue;
+      expect(ref, `${file}: ${ref}`).toMatch(/^\/assets\/[^/]+$/);
+      expect(existsSync(path.join(DIST, ref)), `${file}: ${ref}`).toBe(true);
+    }
+  });
+
+  it('serves the three link icons byte for byte as they are in the source', () => {
+    const assets = readdirSync(path.join(DIST, 'assets'));
+    const icons = path.join(WEB, 'src/cards/icons');
+    for (const name of readdirSync(icons)) {
+      const [stem, ext] = name.split('.');
+      const built = assets.filter((f) => f.startsWith(`${stem}-`) && f.endsWith(`.${ext}`));
+      expect(built, name).toHaveLength(1);
+      expect(readFileSync(path.join(DIST, 'assets', built[0]!)).equals(readFileSync(path.join(icons, name))), name).toBe(true);
+    }
   });
 
   it('holds no trace of the dev-only stress switch or its label', () => {
