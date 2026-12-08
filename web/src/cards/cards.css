@@ -345,6 +345,48 @@
   color: var(--ink-70);
 }
 
+/* ---- Link icons (round-two design 3): each site's own mark, unaltered, on one shared black tile so the three
+   read as a set. Each is a link of its own, apart from the others: never overlapping, never one graphic. The
+   focus ring is the site's own (theme/base.css). */
+.link-icons {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 8px;
+}
+
+.link-tile {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 5px;
+  background-color: var(--link-tile);
+  vertical-align: middle;
+}
+
+/* For coin rows in a list. */
+.link-tile-small {
+  width: 16px;
+  height: 16px;
+  padding: 1.5px;
+  border-radius: 4px;
+}
+
+.link-icons-small {
+  gap: 6px;
+}
+
+.link-tile-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .coin-links-line {
   display: flex;
   flex-wrap: wrap;

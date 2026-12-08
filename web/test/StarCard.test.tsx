@@ -62,4 +62,26 @@ describe('the star card', () => {
     expect(text).not.toMatch(/\$0(?![.\d])/);
     expect(text).not.toContain('$0.00');
   });
+
+  it('each stock token has the Solscan icon alone, in place of a text link', () => {
+    at('?company=apple');
+    const token = (mint: string) => ({ mint, symbol: 'AAPLx', priceUsd: null, liquidityUsd: null, volume24hUsd: null, change24hPct: null, fetchedAt: null });
+    renderWith(
+      fakeStore(dataFrom({ companies: [star({ issuers: [{ id: 'xstocks-ecosystem', name: 'xStocks', tokens: [token(addr('aapx')), token('not an address')] }] })] })),
+      <SidePanel />,
+    );
+    const links = screen.getAllByRole('link', { name: 'Solscan' });
+    // The token whose mint is not an address has no link at all.
+    expect(links).toHaveLength(1);
+    const a = links[0]!;
+    expect(a.getAttribute('href')).toBe(`https://solscan.io/token/${addr('aapx')}`);
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('title')).toBe('Solscan');
+    expect(a.textContent).toBe('');
+    expect(a.querySelector('img.link-tile-image')!.getAttribute('alt')).toBe('');
+    // Solscan alone: no DEX Screener or GeckoTerminal icon for a stock token.
+    expect(screen.queryByRole('link', { name: 'DEX Screener' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'GeckoTerminal' })).toBeNull();
+  });
 });

@@ -1,9 +1,10 @@
 import type { PlanetFile, TableRow, TokenDetails } from '@solarsystem/shared';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, type SkyComponent } from '../src/App.js';
 import { ArrivalsFeed } from '../src/cards/ArrivalsFeed.js';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
+import { CoinLinks, ExplorerIcon, LinkIcons } from '../src/cards/Links.js';
 import { SidePanel } from '../src/cards/SidePanel.js';
 import { TokenCard } from '../src/cards/TokenCard.js';
 import { TablesPage } from '../src/table/TablesPage.js';
@@ -149,7 +150,7 @@ describe('the token card', () => {
     open({ tier: 'asteroid', dexes: ['evil.example', 'pump-fun', 'pumpswap', 'raydium'], originDex: 'pump-fun', quoteMint: addr('stock') });
     const outbound = [...document.querySelectorAll('a')].filter((a) => !a.getAttribute('href')!.startsWith('?'));
     expect(outbound.length).toBeGreaterThanOrEqual(4);
-    const origins = new Set(['https://solscan.io', 'https://www.geckoterminal.com', 'https://pump.fun', 'https://raydium.io']);
+    const origins = new Set(['https://solscan.io', 'https://www.geckoterminal.com', 'https://dexscreener.com', 'https://pump.fun', 'https://raydium.io']);
     for (const a of outbound) {
       expect(a.getAttribute('rel')).toBe('noopener noreferrer');
       expect(a.getAttribute('target')).toBe('_blank');
@@ -163,12 +164,75 @@ describe('the token card', () => {
     expect(labels.some((l) => l!.includes('evil'))).toBe(false);
   });
 
-  it('a row with an invalid top pool renders no GeckoTerminal link', () => {
-    open({ tier: 'asteroid', topPool: 'javascript:alert(1)' });
-    expect([...document.querySelectorAll('a')].some((a) => a.href.includes('geckoterminal'))).toBe(false);
-    cleanup();
-    open({ tier: 'asteroid' });
-    expect([...document.querySelectorAll('a')].some((a) => a.href === `https://www.geckoterminal.com/solana/pools/${addr('pond')}`)).toBe(true);
+  it('a coin has three icon links, named Solscan, DEX Screener and GeckoTerminal, each to its fixed page', () => {
+    open({ tier: 'asteroid', quoteMint: null });
+    const c = card();
+    const icon = (name: string): HTMLAnchorElement => within(c).getByRole('link', { name }) as HTMLAnchorElement;
+    const expected: Array<[string, string]> = [
+      ['Solscan', `https://solscan.io/token/${MINT}`],
+      ['DEX Screener', `https://dexscreener.com/solana/${addr('pond')}`],
+      ['GeckoTerminal', `https://www.geckoterminal.com/solana/pools/${addr('pond')}`],
+    ];
+    for (const [name, href] of expected) {
+      const a = icon(name);
+      expect(a.getAttribute('href')).toBe(href);
+      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(a.getAttribute('target')).toBe('_blank');
+      expect(a.getAttribute('title')).toBe(name);
+      // The image is decoration: the link's name is the site's, from aria-label.
+      const img = a.querySelector('img')!;
+      expect(img.getAttribute('alt')).toBe('');
+      expect(img.hasAttribute('style')).toBe(false);
+    }
+    // In order, each a link of its own.
+    expect([...c.querySelectorAll('.link-icons a')].map((a) => a.getAttribute('aria-label'))).toEqual(['Solscan', 'DEX Screener', 'GeckoTerminal']);
+    // The sites' names are no longer text links.
+    const texts = within(c).getAllByRole('link').map((a) => a.textContent);
+    expect(texts).not.toContain('GeckoTerminal');
+    expect(texts).not.toContain('Solscan');
+  });
+
+  it('a row with no top pool, or one that is not an address, links both pool sites to the mint', () => {
+    for (const topPool of [null, 'javascript:alert(1)']) {
+      open({ tier: 'asteroid', topPool });
+      expect(within(card()).getByRole('link', { name: 'DEX Screener' }).getAttribute('href')).toBe(`https://dexscreener.com/solana/${MINT}`);
+      expect(within(card()).getByRole('link', { name: 'GeckoTerminal' }).getAttribute('href')).toBe(`https://www.geckoterminal.com/solana/tokens/${MINT}`);
+      expect([...document.querySelectorAll('a')].some((a) => a.href.includes('javascript'))).toBe(false);
+      cleanup();
+    }
+  });
+
+  it('a coin whose mint is not an address has no icon links, whatever its pool', () => {
+    // The URL never opens a card for such a mint, so the links are rendered on their own.
+    for (const mint of ['not a mint', '<script>', '']) {
+      render(
+        <>
+          <LinkIcons mint={mint} topPool={addr('pond')} />
+          <LinkIcons mint={mint} topPool={null} small />
+          <ExplorerIcon address={mint} />
+          <CoinLinks mint={mint} topPool={addr('pond')} dexIds={['pump-fun']} />
+        </>,
+      );
+      expect(document.querySelectorAll('a, img')).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it('the small icons are the same three links on a smaller tile', () => {
+    render(<LinkIcons mint={MINT} topPool={null} small />);
+    const tiles = [...document.querySelectorAll('.link-tile')];
+    expect(tiles).toHaveLength(3);
+    for (const t of tiles) expect(t.classList.contains('link-tile-small')).toBe(true);
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual(['Solscan', 'DEX Screener', 'GeckoTerminal']);
+  });
+
+  it('the stock token a coin is quoted in has the Solscan icon in place of its text link', () => {
+    open({ tier: 'asteroid', quoteMint: addr('stock') });
+    const quoted = [...card().querySelectorAll('.card-line')].find((p) => p.textContent!.startsWith('Quoted in'))!;
+    const a = within(quoted as HTMLElement).getByRole('link', { name: 'Solscan' });
+    expect(a.getAttribute('href')).toBe(`https://solscan.io/token/${addr('stock')}`);
+    expect(a.textContent).toBe('');
+    expect(a.querySelector('img.link-tile-image')).not.toBeNull();
   });
 
   it('there is no element whose text is Buy, Sell, Swap or Trade', () => {
@@ -183,7 +247,10 @@ describe('the token card', () => {
 
   it('a hostile name renders as text', () => {
     open({ tier: 'asteroid', name: '<img src=x onerror=alert(1)>\u202Eevil', symbol: '<b>' });
-    expect(document.querySelector('.token-card img, .token-card b')).toBeNull();
+    expect(document.querySelector('.token-card b')).toBeNull();
+    // The only images are the link icons, never one made from the name.
+    for (const img of document.querySelectorAll('.token-card img')) expect(img.classList.contains('link-tile-image')).toBe(true);
+    expect(document.querySelector('.token-card img[src="x"]')).toBeNull();
     expect(within(card()).getByRole('heading', { level: 2 }).textContent).toBe('<img src=x onerror=alert(1)>\u202Eevil');
   });
 

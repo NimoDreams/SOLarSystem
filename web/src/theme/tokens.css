@@ -25,6 +25,7 @@
   --up: #9fcaa0;
   --down: #dc8c80;
   --focus: #ffffff; /* selection and focus rings */
+  --link-tile: #000000; /* the link icons' shared tile: DEX Screener's mark is white on an opaque black square */
 
   /* Ink at the opacities sections 4, 5.1 and 7 use */
   --ink-70: rgba(233, 223, 198, 0.7); /* panel border */
