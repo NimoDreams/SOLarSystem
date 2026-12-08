@@ -25,6 +25,11 @@ export interface ControllerState {
    * selected, on the strip, or once the camera has been moved off its focus.
    */
   zoom: { extra: number; max: number } | null;
+  /**
+   * The camera is easing to a zoom on the selected planet's focus (the wheel, a pinch, plus or minus) begun with the
+   * camera at rest there: the edge veil does not rise for it. A turn to a selection or a search, or a drag, is not one.
+   */
+  zooming: boolean;
 }
 
 export type ControllerKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Escape' | '[' | ']';
@@ -105,6 +110,8 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   let turned = false;
   /** How far in from its selection view the focus on the selected planet is (round-two design, 5): 1 to selectZoomMax. */
   let extra = 1;
+  /** The camera is easing to a zoom on its focus (ControllerState.zooming). */
+  let zooming = false;
 
   /**
    * The planet held follows the selected planet: when it changes, the new one is held from the last frame's scene time,
@@ -116,7 +123,12 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     stances.hold(id, sceneNow);
     turned = false;
     extra = 1;
-    if (press !== null && press.turnR !== null) press = null;
+    zooming = false;
+    // A turn in hand ends: the drag with it, so the camera eases on before the release.
+    if (press !== null && press.turnR !== null) {
+      press = null;
+      dragging = false;
+    }
   }
 
   /** The selected planet, when it has moons or belt pieces to turn. */
@@ -145,7 +157,12 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     target = clampCamera(c);
     focusOn = null;
     extra = 1;
+    zooming = false;
   }
+
+  /** The camera is at its target in every field. */
+  const atTarget = (): boolean =>
+    Math.abs(turnDelta(camera.az, target.az)) < ARRIVED && Math.abs(camera.tilt - target.tilt) < ARRIVED && Math.abs(camera.zoom - target.zoom) < ARRIVED;
 
   /** The camera is on the wide sky's focus of the selected planet: what a zoom zooms. */
   const onFocus = (): boolean => selection.planet !== null && focusOn === selection.planet && !centred;
@@ -184,6 +201,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     target.tilt = clampTilt(dir.el);
     focusOn = id;
     centred = true;
+    zooming = false;
   }
 
   /** The focus re-aimed, the strip's or the wide sky's. */
@@ -320,6 +338,9 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       }
       held = null;
       selection = { ...NOTHING, launchpad: pad.dex, hover: selection.hover };
+      // A planet's focus is let go as stepping back lets it go: the current direction, at the landing zoom. Nothing
+      // else moves, and a new size or a re-rank no longer re-aims the camera.
+      if (focusOn !== null) aim({ az: camera.az, tilt: camera.tilt, zoom: landing.zoom });
       return;
     }
     if (what.company === null) {
@@ -341,7 +362,10 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       selection = { ...NOTHING, planet: planet.id, coin, hover: selection.hover };
       // A planet newly selected is held, and its focus starts at its own selection view.
       settle();
-      if (so.turn) focus(planet);
+      if (so.turn) {
+        zooming = false;
+        focus(planet);
+      }
       return;
     }
     const star = starOf(what.company);
@@ -361,7 +385,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   return {
     state(): ControllerState {
       settle();
-      return { camera: { ...camera }, target: { ...target }, selection, dragging, turned, zoom: onFocus() ? { extra, max: SCENE.selectZoomMax } : null };
+      return { camera: { ...camera }, target: { ...target }, selection, dragging, turned, zoom: onFocus() ? { extra, max: SCENE.selectZoomMax } : null, zooming };
     },
 
     /** The stance planet `id` is drawn and picked with (sky/stance.ts): held while it is the selected planet. */
@@ -491,6 +515,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         dragging = true;
         focusOn = null;
         extra = 1;
+        zooming = false;
       }
       const perPx = DEG / (SCENE.focalRef * vp.scale * camera.zoom);
       const c = clampCamera({ az: camera.az - (x - press.lastX) * perPx, tilt: camera.tilt + (y - press.lastY) * perPx, zoom: camera.zoom });
@@ -553,6 +578,8 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       const p = planetOf(selection.planet!);
       if (p === undefined) return;
       extra = Math.min(SCENE.selectZoomMax, Math.max(1, extra * factor));
+      // A zoom begun with the camera at rest on the focus, or one already easing: not one made mid-turn to it.
+      zooming = zooming || atTarget();
       focus(p);
     },
 
@@ -606,10 +633,11 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         moved = false;
         return;
       }
-      const next = stepCamera(camera, target, dt, reduced);
-      const there =
-        Math.abs(turnDelta(next.az, target.az)) < ARRIVED && Math.abs(next.tilt - target.tilt) < ARRIVED && Math.abs(next.zoom - target.zoom) < ARRIVED;
-      camera = there ? { ...target } : next;
+      camera = stepCamera(camera, target, dt, reduced);
+      if (atTarget()) {
+        camera = { ...target };
+        zooming = false;
+      }
     },
 
     /** Follows the reduced motion setting: from now on camera moves and glides cut. */

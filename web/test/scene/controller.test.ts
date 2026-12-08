@@ -796,6 +796,50 @@ describe('a launchpad selected (round-two design, 4)', () => {
     expect(c.state().selection).toEqual({ planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null });
   });
 
+  describe('opened from a planet zoomed in on (final review, issue 1)', () => {
+    /** The camera at rest on `hot` zoomed to the most, then the launchpad opened. Returns the camera before it. */
+    function zoomedThenPad() {
+      const c = createController({ reducedMotion: false });
+      give(c, padSky, vp);
+      c.tick(0.016, 5);
+      c.select({ company: 'hot', coin: null }, { turn: true });
+      c.zoomBy(SCENE.selectZoomMax);
+      for (let i = 0; i < 400; i++) c.tick(0.05, 5);
+      const before = c.state().camera;
+      expect(before.zoom).toBeGreaterThan(2);
+      c.select({ company: null, coin: null, launchpad: 'pump-fun' }, { turn: true });
+      return { c, before };
+    }
+
+    it('the zoom ends: the camera keeps its direction and goes back to the landing zoom', () => {
+      const { c, before } = zoomedThenPad();
+      expect(c.state().target).toEqual(clampCamera({ az: before.az, tilt: before.tilt, zoom: 1 }));
+      expect(c.state().zoom).toBeNull();
+      for (let i = 0; i < 400; i++) c.tick(0.05, 5);
+      expect(c.state().camera.zoom).toBeCloseTo(1, 6);
+      expect(c.state().camera.az).toBeCloseTo(before.az, 6);
+    });
+
+    it('a new size leaves the camera where it is', () => {
+      const { c } = zoomedThenPad();
+      const target = c.state().target;
+      c.setSize(viewportOf(1280, 720)!);
+      expect(c.state().target).toEqual(target);
+    });
+
+    it('a re-rank does not turn the camera after the planet that was selected', () => {
+      const { c } = zoomedThenPad();
+      const target = c.state().target;
+      const beat = SCENE.rerankEverySec * 1000;
+      const moved: SkyModel = { ...model([planet('hot', { az: -30, el: 4 }, 36), planet('cool', { az: 40, el: 2 }, 12)], sky.stars), factories: padSky.factories };
+      expect(c.offerModel(moved, beat + 1)).toBe('applied');
+      for (const t of [beat + 500, beat + 1500, beat + 60_000]) {
+        c.update(t);
+        expect(c.state().target, String(t)).toEqual(target);
+      }
+    });
+  });
+
   it('stays selected, and hovered, through a new model', () => {
     const c = withPads();
     c.select({ company: null, coin: null, launchpad: 'pump-fun' }, { turn: false });
@@ -915,6 +959,74 @@ describe('a selected planet held and turned in the hand (round-two design, 5)', 
     expect(c.state().turned).toBe(false);
     c.dragEnd();
     expect(c.state().target).toEqual(target);
+  });
+
+  it('the selection ending mid-turn ends the drag: the camera eases on before the release (final review, issue 4)', () => {
+    const c = held();
+    c.zoomBy(2);
+    for (let i = 0; i < 400; i++) c.tick(0.05, 5);
+    const zoomed = c.state().camera.zoom;
+    c.dragStart(800, 450, { turnR: 100 });
+    c.dragMove(850, 450);
+    expect(c.state().dragging).toBe(true);
+    c.key('Escape');
+    expect(c.state().selection.planet).toBeNull();
+    expect(c.state().dragging).toBe(false);
+    c.tick(0.05, 5);
+    expect(c.state().camera.zoom).toBeLessThan(zoomed);
+    // A later move turns nothing and the sky stays; the release carries nothing on.
+    const target = c.state().target;
+    c.dragMove(950, 450);
+    expect(c.state().target).toEqual(target);
+    c.dragEnd();
+    expect(c.state().target).toEqual(target);
+  });
+
+  it('a selection changing mid-turn ends the drag too', () => {
+    const c = held();
+    c.dragStart(800, 450, { turnR: 100 });
+    c.dragMove(850, 450);
+    c.select({ company: 'cool', coin: null }, { turn: true });
+    expect(c.state().dragging).toBe(false);
+    const before = c.state().camera;
+    c.tick(0.05, 5);
+    expect(c.state().camera).not.toEqual(before);
+  });
+
+  it('zooming reports itself while the camera eases to a zoom on its focus, and not for a turn to a selection or a drag (final review, issue 3)', () => {
+    const c = held();
+    expect(c.state().zooming).toBe(false);
+    c.zoomBy(2);
+    expect(c.state().zooming).toBe(true);
+    c.tick(0.016, 5);
+    expect(c.state().zooming).toBe(true);
+    c.zoomBy(0.8);
+    expect(c.state().zooming).toBe(true);
+    for (let i = 0; i < 400; i++) c.tick(0.05, 5);
+    expect(c.state().camera).toEqual(c.state().target);
+    expect(c.state().zooming).toBe(false);
+    // A turn to another planet is not a zoom, nor is a zoom made while that turn is under way.
+    c.select({ company: 'cool', coin: null }, { turn: true });
+    expect(c.state().zooming).toBe(false);
+    c.tick(0.016, 5);
+    c.zoomBy(1.5);
+    expect(c.state().zooming).toBe(false);
+    for (let i = 0; i < 400; i++) c.tick(0.05, 5);
+    // A drag of the sky mid-zoom ends it.
+    c.select({ company: 'hot', coin: null }, { turn: true });
+    for (let i = 0; i < 400; i++) c.tick(0.05, 5);
+    c.zoomBy(2);
+    expect(c.state().zooming).toBe(true);
+    c.dragStart(100, 100);
+    c.dragMove(160, 100);
+    expect(c.state().zooming).toBe(false);
+    c.dragEnd();
+    // Esc mid-zoom: the step back is not a zoom.
+    c.select({ company: 'hot', coin: null }, { turn: true });
+    for (let i = 0; i < 400; i++) c.tick(0.05, 5);
+    c.zoomBy(2);
+    c.key('Escape');
+    expect(c.state().zooming).toBe(false);
   });
 
   it('turned is false again whenever the selected planet changes, and stays while it does not', () => {

@@ -159,6 +159,14 @@ describe('LEGEND', () => {
     );
   });
 
+  it('says the turn hint fades slowly in and out, from SCENE.hintPulseSec, and is steady with reduced motion (final review, issue 10)', () => {
+    const moons = LEGEND.find((e) => e.id === 'moons')!;
+    expect(moons.text()).toContain(
+      'two small gold arrowheads on that orbit, fading slowly in and out every 2 seconds (steady with reduced motion), show it can be turned until it first is.',
+    );
+    expect(moons.text({ ...SCENE, hintPulseSec: 3 })).toContain('fading slowly in and out every 3 seconds');
+  });
+
   it('the check finds a typed number', () => {
     const typed = (s: SceneValues): string => `Up to ${s.maxFlights} flights, glide over 3 seconds.`;
     const real = numbers(typed(SCENE));

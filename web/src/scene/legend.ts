@@ -309,7 +309,7 @@ export const LEGEND: ReadonlyArray<{
       "On the wide sky a selected planet's moons are named beside them, and a name is left out while it would cover a note, the planet's label or another name; the panel lists every moon. " +
       'With reduced motion turned on moons stand still, so what is hidden stays hidden. ' +
       'While a planet is selected its moons and belt stand still where they were, and when it is closed they move on from there. ' +
-      `On the wide sky a drag that starts inside its outermost orbit turns its moons and belt together, sideways only, instead of the sky, and the [ and ] keys turn them ${s.turnKeyDeg} degrees a press; two small gold arrowheads on that orbit show it can be turned until it first is. ` +
+      `On the wide sky a drag that starts inside its outermost orbit turns its moons and belt together, sideways only, instead of the sky, and the [ and ] keys turn them ${s.turnKeyDeg} degrees a press; two small gold arrowheads on that orbit, fading slowly in and out every ${s.hintPulseSec} seconds (steady with reduced motion), show it can be turned until it first is. ` +
       `On the wide sky the wheel, a trackpad pinch and the plus and minus keys zoom in on a selected planet, from the view selecting it gives up to ${s.selectZoomMax} times that and never further out; ` +
       'a small ruled line at the bottom left of the sky marks the two ends and where the view is between them, and Esc, Close or selecting something else returns to the usual view. ' +
       'With reduced motion turned on a turn or a zoom still applies, at once.',

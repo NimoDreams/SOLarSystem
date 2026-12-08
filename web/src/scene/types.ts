@@ -160,7 +160,11 @@ export interface Highlight {
 /** What draws the sky. It keeps what it is given and draws it when `frame` is called; nothing is drawn before a size. */
 export interface SkyRenderer {
   setModel(m: SkyModel): void;
-  setCamera(c: Camera): void;
+  /**
+   * The camera to draw with. `zooming`: it is easing to a zoom on a selected planet's focus (the controller's
+   * `zooming`), and the edge veil does not rise for that movement.
+   */
+  setCamera(c: Camera, zooming?: boolean): void;
   setSelection(s: Selection): void;
   /** The open launchpad's highlight, or null for none: the sky as usual. */
   setHighlight(h: Highlight | null): void;

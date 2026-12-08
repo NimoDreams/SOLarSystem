@@ -1,6 +1,7 @@
 // The renderer's veil over the wide sky's edges while it turns (SCENE.calm). WebGL is not to be had here, so three's
 // renderer is a stand-in that draws nothing, and every 2D canvas answers with a context that records its fills.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createController } from '../../src/scene/controller.js';
 import { SCENE } from '../../src/scene/legend.js';
 import { createRenderer } from '../../src/scene/render/renderer.js';
 import type { Camera, SkyRenderer } from '../../src/scene/types.js';
@@ -189,6 +190,55 @@ describe('a selected planet held and turned (round-two design, 5)', () => {
     r.setTurnHint(false);
     r.frame(5, 5);
     expect(clears).toBe(drawn + 2);
+    r.dispose();
+  });
+});
+
+describe('the veil and a zoom on a selected planet (final review, issue 3)', () => {
+  beforeEach(() => {
+    veils = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((kind: string) => (kind === '2d' ? recordingContext() : null)) as never);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A renderer and a controller on one sky, a planet ahead and one far behind, fed as SkyView feeds them. */
+  function both() {
+    const r = createRenderer(document.createElement('div'), { reducedMotion: false, onContextLost: () => undefined });
+    r.resize(VP, 1);
+    const m = model([planet('near', { az: 40, el: 2 }, 30), planet('far', { az: -140, el: 4 }, 12)]);
+    r.setModel(m);
+    const c = createController({ reducedMotion: false });
+    c.setSize(VP);
+    c.offerModel(m, 0);
+    let t = 0;
+    /** Draws `n` frames, the controller's camera eased one frame each, after `before` (when given) on the first. */
+    const frames = (n: number, before?: () => void): void => {
+      for (let i = 0; i < n; i++, t += FRAME) {
+        if (i === 0) before?.();
+        c.tick(FRAME, t);
+        const s = c.state();
+        r.setCamera(s.camera, s.zooming);
+        r.frame(t, t);
+      }
+    };
+    return { r, c, frames };
+  }
+
+  it('zooming a focused planet in and out leaves the veil at 0; selecting the far planet still raises it', () => {
+    const { r, c, frames } = both();
+    frames(1, () => c.select({ company: 'near', coin: null }, { turn: true }));
+    frames(600);
+    expect(c.state().camera).toEqual(c.state().target);
+    veils = [];
+    // Three notches of the wheel at once, then most of the way back out, then plus to the most.
+    frames(120, () => c.zoomBy(1.6));
+    frames(120, () => c.zoomBy(0.7));
+    frames(120, () => c.zoomBy(SCENE.selectZoomMax));
+    expect(c.state().zoom!.extra).toBe(SCENE.selectZoomMax);
+    expect(veils).toEqual([]);
+    frames(60, () => c.select({ company: 'far', coin: null }, { turn: true }));
+    expect(veils.length).toBeGreaterThan(0);
+    expect(Math.max(...veils.map((v) => v.alpha))).toBeGreaterThan(0.5);
     r.dispose();
   });
 });
