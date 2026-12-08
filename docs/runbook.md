@@ -2266,7 +2266,7 @@ Things that look wrong and are not:
 
 - **A moon is missing while it crosses a neighbour's system.** A moon of the wider planet is not drawn while its centre is inside the smaller system, as a moon passing behind a planet was not in `site-v8`. It shows again when it comes out. The panel still lists it. With "Reduce motion" on, moons stand still, so such a moon stays hidden until its planet is selected.
 - **A planet's orbits jump a little at an update.** On a planet with more than six moons, a moon arriving or leaving shifts the other orbits to their new spacing at once, with no glide. The arriving moon itself still comes in from the belt as before.
-- **A new orbit or a moon crosses a smaller neighbour's system for a moment.** When a moon arrives on or leaves a wide planet beside a smaller one, for about a second and a half its new orbit and the moon may be drawn across the smaller neighbour before the cut applies.
+- **A new orbit or a moon crosses a smaller neighbour's system for a moment.** When a moon arrives on or leaves a wide planet beside a smaller one, for about a second and a half its orbit (the new one drawing itself in, or the old one fading out) and the moon may be drawn across the smaller neighbour's system until the move ends.
 - **A belt reaches into a neighbour's system.** Belts are not cut; only orbit lines and moons are.
 - **A planet with a belt and no moons cuts a wider neighbour's lines.** It has a system too, out to its belt's edge, and it is kept whole like any smaller system.
 - **Nothing is cut anywhere.** Then no two systems overlap this minute.

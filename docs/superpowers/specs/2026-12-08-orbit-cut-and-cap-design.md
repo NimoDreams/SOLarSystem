@@ -142,19 +142,23 @@ above, or was left to the builder:
   note proved to be in the page but covered by the strip's panel at 375 x 812. It is not in the built site; a search
   of the built scripts finds it absent.
 - **A promotion or demotion on a planet that gives way is drawn uncut for its 1.6 s** (ruling 7). The effects draw
-  after the overlay, so while a moon arrives on or leaves a wide planet beside a smaller one, its new orbit and the
-  moon may be drawn across the smaller neighbour's system until the move ends. Runbook 21.3 lists it among the things
-  that look wrong and are not.
+  after the overlay, so while a moon arrives on or leaves a wide planet beside a smaller one, its orbit (the new one
+  drawing itself in, or the old one fading out) and the moon may be drawn across the smaller neighbour's system until
+  the move ends. Runbook 21.3 lists it among the things that look wrong and are not.
 - **Found by the whole-plan review, and fixed (#123):** with nothing selected, the cut erased only 62% of a line. The
   clearings (`clearEllipse` and `clearDisc` in the overlay, and a promotion's clearing in the effects) erased with the
   last fill or stroke colour drawn, and the context keeps it from one frame to the next: with no planet selected that
   was the last label's translucent sub-line, so a cut line stayed faintly drawn inside the kept system. The globe
   clearing had done the same since `site-v8`. Each clearing now sets an opaque colour of its own, and a test draws
   several frames on one kept context with labels on and checks the colour at every clearing.
-- **Checked, before the fix wave:** 60.0 fps headless, worst frame 17 ms, at 1600 x 900, 1280 x 720 and 375 x 812, on the built site and
-  on the test scene with 14 moons a planet, with a drag, a selection, a zoomed selection and reduced motion. In the
-  look, a wide system's lines stop at a smaller neighbour's edge with a thin clear border, the smaller system is whole,
-  a selected planet is whole (zoomed too), and the strip at 375 x 812 and reduced motion show the same.
+- **Checked, before the fix wave:** 60.0 fps headless, worst frame 17 ms, at 1600 x 900, 1280 x 720 and 375 x 812,
+  on the built site and on the test scene with 14 moons a planet, with a drag, a selection, a zoomed selection and
+  reduced motion. In the look, a wide system's lines stop at a smaller neighbour's edge with a thin clear border, the
+  smaller system is whole, a selected planet is whole (zoomed too), and the strip at 375 x 812 and reduced motion show
+  the same. That look, at normal size, missed the faint remainder described above.
+- **Checked again after the fix wave:** the same sizes and scenes, 60.0 fps, worst frame 17 ms. An enlarged and
+  brightened picture of the same place before and after (a wide system's lines at a smaller neighbour's belt, nothing
+  selected) shows the faint lines inside the kept system before the fix and none after it.
 
 Rulings made while building, in order, each with its cost:
 
