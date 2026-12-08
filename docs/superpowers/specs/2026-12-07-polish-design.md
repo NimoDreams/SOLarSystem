@@ -102,3 +102,7 @@ What differs from the text above, or was left to the builder:
   hide stays hidden, not momentary: a moon behind another planet until its own planet is selected, a blocked moon
   name while its planet stays selected (the panel lists every moon); whether to hide less there is left for round two
   to decide. Tighter orbits and the owner-kept token list stay follow-ups as above.
+- **The owner's look (7 Dec 2026)**: the owner ran the build from `main` in a local preview, on the sample data, and
+  was happy with it overall; no change was asked for. Goal 1's crossing case and goal 3's selection during a glide are
+  not in the sample, so they still rest on tests until the live site carries this round. Round two's design is the
+  owner's, from their own and friends' findings.
