@@ -1,7 +1,7 @@
 import { buildRules, type Body } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
 import { companyViews } from '../../src/data/merge.js';
-import { repeatBodies, stressTarget } from '../../src/scene/stress.js';
+import { MOONS_LABEL, moonsTarget, repeatBodies, repeatMoons, stressTarget } from '../../src/scene/stress.js';
 import { addr, body, company, meta, planetEntry, system } from '../data-fixtures.js';
 
 const views = (bodies: Body[][]) =>
@@ -29,5 +29,34 @@ describe('the dev-only stress switch', () => {
     expect(new Set(all.map((b) => b[0])).size).toBe(all.length);
     // Already at or over the target: nothing changes.
     expect(repeatBodies(companies, 2).flatMap((c) => c.planet?.bodies ?? [])).toHaveLength(4);
+  });
+});
+
+describe('the dev-only crowded moons switch', () => {
+  it('reads 1 to 40 moons from ?moons=, and nothing else', () => {
+    expect(moonsTarget('?moons=12')).toBe(12);
+    expect(moonsTarget('?moons=40')).toBe(40);
+    for (const s of ['', '?moons=0', '?moons=41', '?moons=1e1', '?moons=-3', '?moons=abc']) expect(moonsTarget(s), s).toBeNull();
+    expect(MOONS_LABEL).toBe('Test scene: sample moons repeated');
+  });
+
+  it('repeats a planet\'s moons with new mints up to the count, and touches nothing else', () => {
+    const companies = views([
+      [body(addr('m1'), 0, 1e5, 1e4), body(addr('m2'), 0, 5e4, 1e3), body(addr('a1'), 1, 100, 10)],
+      [body(addr('a2'), 1, 100, 10)],
+      [body(addr('m3'), 0, 1e5, 1e4), body(addr('m4'), 0, 1e5, 1e4), body(addr('m5'), 0, 1e5, 1e4)],
+    ]);
+    const out = repeatMoons(companies, 3);
+    const moonsOf = (c: (typeof out)[number]) => (c.planet?.bodies ?? []).filter((b) => b[1] === 0);
+    expect(moonsOf(out[0]!)).toHaveLength(3);
+    expect(new Set(moonsOf(out[0]!).map((b) => b[0])).size).toBe(3);
+    expect(moonsOf(out[0]!)[2]![0]).toBe(`${moonsOf(out[0]!)[0]![0]}~1`);
+    expect((out[0]!.planet?.bodies ?? []).filter((b) => b[1] === 1)).toEqual(companies[0]!.planet?.bodies.filter((b) => b[1] === 1));
+    expect(out[1]).toBe(companies[1]);
+    expect(out[2]).toBe(companies[2]);
+    const nine = repeatMoons(companies, 9);
+    expect(moonsOf(nine[0]!)).toHaveLength(9);
+    expect(new Set((nine[0]!.planet?.bodies ?? []).map((b) => b[0])).size).toBe(nine[0]!.planet?.bodies.length);
+    expect(moonsOf(nine[2]!)).toHaveLength(9);
   });
 });
