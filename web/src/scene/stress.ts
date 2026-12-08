@@ -58,3 +58,9 @@ export function repeatMoons(companies: ReadonlyArray<CompanyView>, perPlanet: nu
     return { ...c, planet: { ...c.planet, bodies: [...c.planet.bodies, ...extra] } };
   });
 }
+
+/** What the page says while a test scene is on (the stress label, else the replay label; plus the crowded-moons label), or null. */
+export function testSceneNote(stress: number | null, replayLabel: string | null, crowded: number | null): string | null {
+  const labels = [stress !== null ? STRESS_LABEL : replayLabel, crowded !== null ? MOONS_LABEL : null].filter((l) => l !== null);
+  return labels.join('; ') || null;
+}

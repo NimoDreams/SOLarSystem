@@ -1929,6 +1929,18 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
     expect(sky.getAttribute('aria-label')).toMatch(/left and right arrow keys turn it/i);
   });
 
+  it('compact: a dev test scene says it is on, once, in place of the compass note', () => {
+    window.history.replaceState(null, '', '/?moons=12');
+    setup();
+    expect(screen.getAllByText('Test scene: sample moons repeated')).toHaveLength(1);
+    expect(document.querySelector('.compass')).toBeNull();
+  });
+
+  it('compact: no test scene, no note', () => {
+    setup();
+    expect(document.querySelector('.notice')).toBeNull();
+  });
+
   it('a selected star above the strip brings the camera to its elevation; stepping back levels it', () => {
     const { calls, sky, model } = setup();
     const high = model.stars.find((s) => !s.vertex && s.dir.el > 20 && s.dir.el < SCENE.tiltLimitDeg && Math.abs(s.dir.az) > 40)!;
