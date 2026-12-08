@@ -372,10 +372,10 @@ Merged without an independent line-by-line review: nothing. Each of the four cod
 
 The owner's look, 7 Dec 2026: the owner ran the build from `main` in a local preview, against the repository's sample
 data, and was happy with it overall. No change was asked for. Nothing was ruled on the two rulings that went beyond
-the plan (the strip following a planet selected during a glide, and `placeTickers`'s fifth argument), so both stand,
+the plan (the strip following a planet selected during a glide, and `placeTickers`'s fifth argument), so both stay as built,
 and the question of what stays hidden under reduced motion is still open for round two. Goal 1's crossing case and
 goal 3's selection during a glide were not part of that look: the sample shows neither, so both still rest on tests,
-and the crossing case is to be checked against live data after the `site-v8` upload. The owner is writing round two's
+until the live site carries this round. The owner is writing round two's
 design from their own and friends' findings; nothing further is built until it arrives.
 
 ## 1. Intent
