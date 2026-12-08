@@ -40,7 +40,7 @@ What it costs, about $21 to $24 a month in `us-east-1`:
 What it deliberately does not include yet (a later plan adds them):
 
 - No custom domain. The site lives on the `cloudfront.net` address the stack prints.
-- On a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v7` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, `site-v7` is `site-v6` with the three constellations set higher, and `site-v5` and `site-v6` were tagged but never uploaded); from `site-v8` on, the sky turns without its edges racing, a planet has one ink ring for its issuers, a memecoin's card has three small link icons, the launchpads are rocket pads that open a card, and a selected planet holds still and can be turned and zoomed (section 20). Before `site-v1` it showed a one-page placeholder with a live status line.
+- On a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v7` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, `site-v7` is `site-v6` with the three constellations set higher, and `site-v5` and `site-v6` were tagged but never uploaded); from `site-v8` on, the sky turns without its edges racing, a planet has one ink ring for its issuers, a memecoin's card has three small link icons, the launchpads are rocket pads that open a card, and a selected planet holds still and can be turned and zoomed (section 20); from `site-v9` on, a planet with more than six moons packs its orbits closer, and a planet's orbit lines and moons stay out of a smaller neighbour's system (section 21). Before `site-v1` it showed a one-page placeholder with a live status line.
 - Before `recorder-v7` there was no replay file: from `recorder-v7` on the publisher also writes the recorded states for replay, every 30 minutes (section 18).
 
 ## 1. Before you start
@@ -1519,6 +1519,7 @@ The site and the server are released separately, and a site release can be rolle
 | `site-v6` | Tagged but never uploaded: `site-v7` replaces it. The same as `site-v5`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. The three constellations, search, the tables' source lines and the strip on a phone work on all three (19.1). |
 | `site-v7` | The same as `site-v6`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. The three constellations, search, the tables' source lines and the strip on a phone work on all three (19.1). |
 | `site-v8` | The same as `site-v7`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. Everything new in it works on all three (20.1). |
+| `site-v9` | The same as `site-v8`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. Everything new in it works on all three (21.1). |
 
 So before going back to a site release, check in the table that it reads the server release that is running (`readlink /opt/solarsystem/current` on the server shows it). If it does not, roll the server back first. From `recorder-v6` on, going back to `site-v1` therefore means rolling the server back to `recorder-v5` first (16.6).
 
@@ -2208,3 +2209,75 @@ If not:
 If `site-v8` misbehaves, upload `site-v7` again: check out `site-v7`, build as in 17.2 and upload as in 17.3, with `site-v7` in place of `site-v3` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then do "Check the page itself is the new one" from 17.3, with `web/dist` holding the `site-v7` build: if the two paths differ, do the two commands under "Two different paths" there. Then `git checkout main`.
 
 The server needs nothing: no server step came with `site-v8`, and any server release in the table in 15.7 serves both `site-v7` and `site-v8` alike. A link shared in the meantime that ends `?launchpad=pump-fun` (or any other launchpad) simply opens the sky of `site-v7` without the card. The three icon files stay in the bucket, unused. To go forward again later, do 20.2 once more.
+
+## 21. Orbits that stay out of a neighbour's system (release site-v9)
+
+After `site-v8` went live, one planet's moon orbits could still run across a neighbour (SPCX's orbit lines through NVDA's belt and across NVDA's own orbits). `site-v9` tidies that in two ways. A planet with more than six moons packs its orbits closer together, so its system stops growing with every new moon. And where two planets' systems still overlap, the smaller one is kept whole: the wider planet's orbit lines stop at its edge. This release is the page only. 21.1 says what changes, 21.2 builds and uploads it, 21.3 is what to check in the browser, and 21.4 how to go back. About 15 minutes in all.
+
+### 21.1 What changes and what does not
+
+- **The page only.** No server update, no `solarsystem-update` command, no `cdk deploy`, nothing to run on the server. The server stays on the release it runs. `site-v9` reads `recorder-v5`, `recorder-v6` and `recorder-v7` (the table in 15.7), exactly as `site-v8` does, and reads nothing new from the published files.
+- **A planet's system** is everything out to its outermost moon orbit, or out to its belt's outer edge when that is further out or it has no moons.
+- **Orbits pack closer past six moons.** Up to six moons, a planet's orbits are spaced as before. With seven or more, the outermost orbit stays where the sixth was and the orbits are spaced evenly inside it. From twelve moons on they cannot come any closer, and each further moon reaches a small step further out. No moon is ever left out, and the moon that has held the title longest is still innermost. On such a planet, when a moon arrives or leaves, the other orbits shift a little at that minute's update.
+- **Lines stop at a smaller neighbour's edge.** Where two systems overlap, the one that reaches less far is kept whole, and the wider one's orbit lines stop at its edge, leaving a thin clear border that follows the shape of its outermost orbit. A moon of the wider planet is not drawn while it is inside the smaller system, and comes back when it comes out. When two systems reach equally far, the hotter planet is kept whole.
+- **A selected planet is whole.** Its orbits and all its moons are drawn, as in `site-v8`. Its neighbours' lines stop at its edge, and their moons are not drawn inside it.
+- **Not changed:** no planet moves, the rows and planet sizes are the same, and belts are not cut (a belt may still reach into a neighbour's system). The globe clearing of `site-v8` (orbits pass behind every planet) stays.
+- **"How it works"**, under "Moons", has two new sentences (21.3, check 4).
+
+### 21.2 Build and upload the site
+
+Do 17.2, and then 17.3 up to but not including its last two steps ("Check the page itself is the new one" and the paragraph after it, which sends you back to the main branch): this section ends with those two, below. Use `site-v9` in place of `site-v3` everywhere (in `git ls-remote` and `git checkout`). Nothing on the server is needed for this step.
+
+What differs from `site-v3`, described there:
+
+- `ls web/dist web/dist/assets`: the same four names under `web/dist`, and **20** files under `web/dist/assets`, as in `site-v8`: three `.js` (`index-`, `SkyView-`, `renderer-`), two `.css` (`index-`, `SkyView-`), the same twelve fonts and the same three icons (`solscan-`, `geckoterminal-`, `dexscreener-`). About 1.3 MB in all. If `web/dist/assets` holds a different number of files, do not upload: tell the agents what `ls` printed.
+- **Upload 1 (the assets):** among the `(dryrun) upload:` lines must be the three new `.js` files (`index-`, `SkyView-` and `renderer-`): all three changed in this release. The `.css` files, the fonts and the icons may be listed or not. No `delete` line.
+- **Upload 2 (the pages):** usually all three pages (`index.html`, `404.html`, `404.css`) and **no `delete` line**. If `index.html` is not among them, use the check under "If the dry run lists fewer uploads than you expect" in 15.5 before going on. If there is any `delete` line, do not run the upload: stop and ask the agents.
+- **"Check the sky's two script files are served"** is unchanged: expect `HTTP/2 200` for both names. The icon check of 20.2 needs doing only if you want to: the icons did not change.
+
+**Finish with "Check the page itself is the new one" from 17.3.** It is the step that tells you the new page is really being served. Wait a minute after upload 2, then, with `web/dist` still holding the `site-v9` build:
+
+```
+grep -o 'assets/[^"]*\.js' web/dist/index.html
+curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'
+```
+
+Each prints one line like `assets/index-AbC123xY.js`. **The same path twice:** the new page is live; go on. **Two different paths:** CloudFront is still handing out its stored copy of the old page. Do the two commands under "Two different paths" in 17.3 (send `index.html` again by name, then the invalidation), wait a minute and compare again; they must now print the same path. Doing the uploads again does not help.
+
+Then go back to the main branch (`git checkout main`) and run checks 1 to 4 of 15.6, which are unchanged.
+
+### 21.3 Checks in the browser
+
+Wait a minute after 21.2. Use a browser window at least 900 pixels wide and at least 800 pixels tall, with "Reduce motion" off (System Settings, Accessibility, Display):
+
+```
+open "$SITE"
+```
+
+The address is in the address bar; keep it out of screenshots you share. Expect the sky as in 20.3, with the differences below. What you can see depends on the data this minute: nothing is drawn that is not in it, so two systems that overlap now may not overlap in an hour, and the other way round.
+
+1. **A wide system beside a smaller one.** Look along the rows for two planets whose systems meet: one planet's orbit lines reaching towards or past a neighbour's belt or orbits. On the live site SPCX's wide system beside NVDA was such a pair; it may or may not be one when you look, and another pair may be. Where they meet, the wider planet's orbit lines stop short of the smaller planet's system, leaving a thin clear border that follows the smaller one's outermost orbit (an oval, tilted like its belt). The smaller planet's orbits and moons are whole, and no line of the wider planet crosses its belt or its orbits. If no two systems meet anywhere in the sky now, there is nothing to see for this check: try again later.
+2. **Select the wide planet.** Click it in the sky. Its orbits are drawn whole, over its dimmed neighbours, and all its moons show. The smaller neighbour's orbit lines now stop at the selected planet's edge instead, and its moons are not drawn inside that edge; a smaller system that lies wholly inside it loses all its orbit lines and moons while the wide planet is selected (its globe, belt and label stay). That is intended. Roll the wheel to zoom in on it: it stays whole. Press Esc: the panel closes and the wide planet's lines stop at the smaller one's edge again.
+3. **A planet with more than six moons.** Look for a planet with seven or more moons (click a planet: its panel lists its moons by name). Its orbits sit closer together than those of a planet with six or fewer, and its outermost orbit is about as far out as a six-moon planet's (from twelve moons on, a little further). Every moon still has its own orbit. If no planet has more than six moons now, there is nothing to see for this check.
+4. **"How it works".** Under "Reading the sky", the entry "Moons" has these two new sentences: "A planet with more than 6 moons packs their orbits closer together, so it reaches little or no further than one with 6; there a moon arriving or leaving shifts the other orbits a little." and "Where two planets’ systems overlap, the one that reaches less far is kept whole: the wider one’s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole."
+5. **On a phone.** Make the window narrower than 900 pixels and reload, as in 19.3 check 12. Where two systems meet in the strip, the same cut shows.
+
+Things that look wrong and are not:
+
+- **A moon is missing while it crosses a neighbour's system.** A moon of the wider planet is not drawn while its centre is inside the smaller system, as a moon passing behind a planet was not in `site-v8`. It shows again when it comes out. The panel still lists it. With "Reduce motion" on, moons stand still, so such a moon stays hidden until its planet is selected.
+- **A planet's orbits jump a little at an update.** On a planet with more than six moons, a moon arriving or leaving shifts the other orbits to their new spacing at once, with no glide. The arriving moon itself still comes in from the belt as before.
+- **A belt reaches into a neighbour's system.** Belts are not cut; only orbit lines and moons are.
+- **A planet with a belt and no moons cuts a wider neighbour's lines.** It has a system too, out to its belt's edge, and it is kept whole like any smaller system.
+- **Nothing is cut anywhere.** Then no two systems overlap this minute.
+
+If not:
+
+- **A wide planet's orbit lines still run across a neighbour's belt or orbits**, with no planet selected: the old page may still be served. Compare script names as at the end of 21.2; if they differ, do the two commands under "Two different paths" in 17.3. If they are the same, take a screenshot (without the address bar), note which two planets and the time, and tell the agents.
+- **With no planet selected, a smaller system is cut by a wider one; or a selected planet's own orbits or moons are cut:** take a screenshot (without the address bar), note which planets and the time, and tell the agents.
+- Anything else that is wrong: as under "If not" in 17.4.
+
+### 21.4 Going back
+
+If `site-v9` misbehaves, upload `site-v8` again: check out `site-v8`, build as in 17.2 and upload as in 17.3, with `site-v8` in place of `site-v3` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then do "Check the page itself is the new one" from 17.3, with `web/dist` holding the `site-v8` build: if the two paths differ, do the two commands under "Two different paths" there. Then `git checkout main`.
+
+The server needs nothing: no server step came with `site-v9`, and any server release in the table in 15.7 serves both `site-v8` and `site-v9` alike. No link changes meaning between the two. To go forward again later, do 21.2 once more.

@@ -157,6 +157,8 @@ Label: ticker in display face centred below the belt, then an italic line "N bod
 
 *Note, 7 Dec 2026 (polish round one):* orbit lines pass behind every planet's globe and issuer rings, with a clear margin of 3 reference px round them, scaled with the planet (`SCENE.orbitClear`), so no planet's orbits are drawn across a neighbour. A selected planet's orbits are drawn whole, over its veiled neighbours; only its own globe hides them. A moon whose centre is behind a neighbour's globe is not drawn, unless its own planet is selected.
 
+*Note, 8 Dec 2026 (orbit cut and cap):* a planet's system reaches out to its outermost moon orbit, or its belt's outer edge when that is further out or it has no moons. Where two systems overlap, the one that reaches less far is kept whole (equal reaches: the higher-ranked) and the wider one's orbit lines stop at its edge: the kept system's outermost orbit, with its tilt and squash, plus the same margin (`SCENE.orbitClear`), so it has a thin clear border all round. A moon of the wider planet is not drawn while its centre is inside the kept system. A selected planet's orbits and moons are drawn whole; its neighbours' lines are cut inside its system, and their moons are not drawn there. Belts are not cut.
+
 ### 5.4 Asteroid belt
 
 Glowing particles, drawn additively, on a tilted ellipse around the planet. This was the one element taken from the rejected "terminal" sample because it showed the data best.

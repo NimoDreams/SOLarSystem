@@ -98,3 +98,73 @@ control, bidi or zero-width characters; every number that shapes the scene in `S
 - Whether orbits glide or step when a moon arrives on a planet over the cap, using whatever the scene already does
   for a moon's arrival.
 - The final values of the three numbers, within the look described here.
+
+## As built (8 Dec 2026)
+
+Plan 9 built the cut and the cap in pull requests #116 to #120, on `main`. Nothing was dropped at the freeze. One
+site-only tag, `site-v9`, carries it; runbook section 21 is its upload. There is no recorder change, no server update,
+no `cdk deploy` and no change to the published files. The parent design records it under "Changes since approval:
+orbit cut and cap (plan 9)". What differs from the text above, or was left to the builder:
+
+- **The three numbers stay as the design started them:** `SCENE.moonOrbitFull` 6, `SCENE.moonOrbitStepMin` 0.24,
+  and the margin `SCENE.orbitClear` 3 (scaled with the planet, as the globe clearing is). None was tuned: the look
+  showed a thin clear border, distinct orbits at 9 and 14 moons, and no overlap the cut does not tidy. The reach is
+  5.35 planet radii from 6 to 11 moons, 5.59 at 12 and 6.07 at 14.
+- **The cap** is one function, `moonOrbitStep(count)` in `web/src/scene/sky/moons.ts`, which `buildMoons` uses.
+- **Orbits step, they do not glide.** Nothing animates a moon's orbit between one minute's data and the next: when a
+  moon arrives on a planet over the cap, or leaves it, the other orbits move to their new spacing at that update. The
+  arriving moon itself comes in as before, by the promotion move from the belt to its orbit (visual direction 5.5),
+  which ends on the new orbit.
+- **How the cut is drawn:** by clearing the canvas under the kept system, the first of the two ways left to the
+  builder. The overlay draws orbit lines widest system first and, before drawing each system's lines, clears each
+  system kept whole against it out to its edge: its outermost orbit's tilted, squashed ellipse plus the margin. The
+  geometry is `web/src/scene/sky/reach.ts` (`systemReach`, `cutOrder`, `systemEdge`, `insideEdge`).
+- **The cut order** is by reach in scene units, widest gives way first; equal reaches by heat rank, an unranked planet
+  first, then the lower-ranked; then by id, so two systems never swap while the sky turns. It is worked out once per
+  model and the edges once per camera change; nothing is allocated per frame.
+- **A planet with a belt and no moons has a system too**, out to its belt's outer edge, as the design defines a
+  system: it is kept whole against a wider neighbour, whose lines stop at its belt.
+- **Moons inside a selected planet's system** (a ruling): a moon of another planet whose centre is inside the selected
+  planet's system edge is not drawn either, whatever the cut order; the selected planet's own moons are never hidden.
+  The design's reason for hiding a moon applies there, since the selected planet's clearing removes the neighbour's
+  lines inside its system.
+- **"How it works"**, Moons, says: "A planet with more than 6 moons packs their orbits closer together, so it reaches
+  little or no further than one with 6; there a moon arriving or leaving shifts the other orbits a little." and
+  "Where two planets’ systems overlap, the one that reaches less far is kept whole: the wider one’s orbit lines stop
+  at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a
+  planet shows all its moons and its orbits whole." The number is quoted from `SCENE`.
+- **The test scene** the design asked for is a dev-only switch: `?moons=N` (1 to 40) in the development server
+  repeats a planet's sample moons, and the page says "Test scene: sample moons repeated", on the wide sky and on a
+  small screen alike (a small change of its own, #120: at first a small screen did not say it). It is not in the
+  built site; a search of the built scripts finds it absent.
+- **Checked:** 60.0 fps headless, worst frame 17 ms, at 1600 x 900, 1280 x 720 and 375 x 812, on the built site and
+  on the test scene with 14 moons a planet, with a drag, a selection, a zoomed selection and reduced motion. In the
+  look, a wide system's lines stop at a smaller neighbour's edge with a thin clear border, the smaller system is whole,
+  a selected planet is whole (zoomed too), and the strip at 375 x 812 and reduced motion show the same.
+
+Rulings made while building, in order, each with its cost:
+
+1. **Moons inside the selected planet's system are not drawn.** A moon of another planet whose centre is inside the
+   selected planet's system edge is not drawn, whatever the cut order; the selected planet's own moons are never
+   hidden. Why: the design's reason for hiding moons (no moon left among another planet's orbits without its own line)
+   applies there, since the selected planet's clearing removes the neighbour's lines inside its system. Cost if wrong:
+   one condition and one test.
+2. **Models per seat.** Implementers ran on opus (sonnet for Task 2 and the dev-note fix), task reviewers on opus or
+   sonnet by the size of the change, the whole-plan review on the most capable model, as in plans 7 and 8. Cost:
+   tokens.
+3. **A commit's Co-Authored-By trailer names the model that wrote it**, as in plans 6 to 8. Cost: none.
+4. **The three numbers stay as the design started them** (6, 0.24, margin 3). Why: the look shows a thin clear
+   border, distinct orbits at 9 and 14 moons, and no overlap the cut does not tidy. Cost if wrong: three numbers in
+   `SCENE` and a re-upload.
+5. **The dev-only note is also shown on a small screen**, as a small reviewed change of its own (#120). Why: the look
+   found that at 375 x 812 the page did not say the test scene was on, and the owner's rule has no size exception.
+   Cost: a few lines, dev only.
+
+Left for the owner's eye:
+
+- **The real case on live data**, such as SPCX beside NVDA. The repository's sample has no two systems that overlap,
+  so the cut was seen only in the test scene with repeated sample moons.
+- **The moon rule:** a moon is not drawn while its centre is inside a kept neighbour's system. It was "my call, for
+  the owner to correct" in the design; the ruling above extends it to the selected planet's system.
+- **A planet with a belt and no moons** also cuts a wider neighbour's lines over its belt.
+- **Whether orbits at the smallest step** (0.24 radii, from 12 moons on) read well on live data.

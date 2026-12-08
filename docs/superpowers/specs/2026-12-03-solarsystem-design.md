@@ -395,6 +395,19 @@ The rest of the round, as built:
 
 Merged without an independent line-by-line review: nothing. Each of the eleven changes had an independent review before it merged.
 
+## Changes since approval: orbit cut and cap (plan 9), 8 Dec 2026
+
+These record how plan 9 built `2026-12-08-orbit-cut-and-cap-design.md`, which the owner approved with the plan on 8 Dec 2026, after `site-v8` went live and SPCX's moon orbits were seen running through NVDA's belt and across NVDA's own orbits. The web app only: no planet, row or planet size moves, belts are not cut, nothing is published differently, and nothing in `recorder/`, `infra/` or `shared/` changed. It is on `main` (pull requests #116 to #120); one tag, `site-v9`, carries it, and runbook section 21 is its upload. It reads `recorder-v5`, `recorder-v6` and `recorder-v7` as `site-v8` does. The plan made no CoinGecko API call. The new numbers are in `SCENE` in `web/src/scene/legend.ts` (`moonOrbitFull` 6, `moonOrbitStepMin` 0.24; the cut's margin is round one's `orbitClear`, 3); none was tuned. The design's own "As built" lists each detail.
+
+- **Cap** (amends visual direction 5.3). Up to 6 moons a planet's orbits are spaced as before, from 2.95 planet radii, 0.48 apart, so six reach 5.35. With more, the outermost orbit stays at 5.35 and the orbits are spaced evenly inside it, never closer than 0.24; from 12 moons on the reach grows again, 0.24 a moon (5.59 at 12, 6.07 at 14). Seniority is unchanged. On a planet over the cap a moon arriving or leaving moves the other orbits to their new spacing at that update, without a glide. The rule is `moonOrbitStep` in `web/src/scene/sky/moons.ts`; the turn area, picking, the zoom's framing and the moon names follow it.
+- **Cut** (amends round one's goal 1, which cleared only a neighbour's globe and rings). A planet's system reaches to its outermost moon orbit, or its belt's outer edge when that is further out or it has no moons. Where two systems overlap, the one that reaches less far is kept whole and the wider one's orbit lines stop at its edge, its outermost orbit's ellipse plus the margin; equal reaches: the higher-ranked is kept whole, then by id, so nothing flickers while the sky turns. The overlay draws lines widest system first and clears each kept system before drawing the lines that give way to it (`web/src/scene/sky/reach.ts` and `web/src/scene/render/overlay.ts`). A moon whose centre is inside a kept system, or inside the selected planet's system (a ruling), is not drawn. A selected planet's orbits and moons are whole. Round one's globe and ring clearing stays underneath.
+- **"How it works"**, Moons, gains a sentence for each, its numbers quoted from `SCENE`.
+- **A dev-only test scene**, `?moons=N` in the development server, repeats a planet's sample moons so overlapping systems exist to look at; the page says it is on, at every size. It is not in the built site.
+
+Checked: 60.0 fps headless, worst frame 17 ms, at 1600 × 900, 1280 × 720 and 375 × 812, on the built site and on the test scene with 14 moons a planet. The sample has no two overlapping systems, so the cut was seen only in the test scene; the real case, such as SPCX beside NVDA, is left for the owner's look on live data, with the moon rule (the design's call for the owner to correct), the cut over a moonless planet's belt, and whether the smallest step reads well.
+
+Merged without an independent line-by-line review: nothing. Each of the five changes had an independent review before it merged.
+
 ## 1. Intent
 
 On Solana, people launch memecoins quoted in tokenized stocks (a coin called WARREN paired against BRK.Bx, for example). SOLarSystem shows that whole corner in one place, as a space scene backed by sortable tables.
