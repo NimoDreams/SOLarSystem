@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeOpenDisclosure } from '../src/cards/disclosure.js';
+import { IssuerTokens } from '../src/cards/IssuerChip.js';
 import { SidePanel } from '../src/cards/SidePanel.js';
 import { SOURCE, sourceLine } from '../src/cards/Figure.js';
 import { when } from '../src/format.js';
@@ -184,5 +185,21 @@ describe('the planet panel', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(search().get('company')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'NVDA' })).toBeNull();
+  });
+});
+
+describe('the issuer site link', () => {
+  it('shows no Site link while the hand-kept list is empty', () => {
+    at('?company=nvidia');
+    panel();
+    expect(screen.queryByRole('link', { name: 'Site' })).toBeNull();
+  });
+  it('shows one with the exact address when the list has the issuer', () => {
+    const issuers = company().issuers;
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <IssuerTokens issuers={issuers} sites={{ 'xstocks-ecosystem': 'https://example.org/' }} />);
+    const a = screen.getByRole('link', { name: 'Site' });
+    expect(a.getAttribute('href')).toBe('https://example.org/');
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
   });
 });

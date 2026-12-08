@@ -1,9 +1,9 @@
 // Issuer chips (visual direction 7.2): a hollow ring in the issuer's colour (3.2), then the name in italic.
-import type { Issuer } from '@solarsystem/shared';
+import { ISSUER_SITES, lookup, type Issuer } from '@solarsystem/shared';
 import { useData } from '../data/store.js';
 import { NA } from '../format.js';
 import { issuerColour, orderIssuers, otherIssuerOrder } from '../table/issuers.js';
-import { AddressLine } from './Links.js';
+import { AddressLine, ExternalLink } from './Links.js';
 import './cards.css';
 
 interface IssuerLike {
@@ -53,8 +53,8 @@ export function IssuerChips({ issuers }: { issuers: IssuerLike[] }) {
   );
 }
 
-/** Each issuer's chip, then its Solana tokens: symbol, shortened mint, copy button and explorer link. */
-export function IssuerTokens({ issuers }: { issuers: Issuer[] }) {
+/** Each issuer's chip, then its site if the hand-kept list has one, then its Solana tokens: symbol, shortened mint, copy button and explorer link. */
+export function IssuerTokens({ issuers, sites = ISSUER_SITES }: { issuers: Issuer[]; sites?: Readonly<Record<string, string>> }) {
   const ordered = useOrderedIssuers(issuers);
   if (ordered.length === 0) return <p className="panel-note">Issuers: {NA}.</p>;
   return (
@@ -62,6 +62,7 @@ export function IssuerTokens({ issuers }: { issuers: Issuer[] }) {
       {ordered.map(({ issuer, colourClass }) => (
         <li key={issuer.id} className="issuer">
           <IssuerChip issuer={issuer} colourClass={colourClass} />
+          <ExternalLink href={lookup(sites, issuer.id)}>Site</ExternalLink>
           <ul className="token-list">
             {issuer.tokens.map((t) => (
               <li key={t.mint} className="token">
