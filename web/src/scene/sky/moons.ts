@@ -1,8 +1,9 @@
 // A planet's moons (visual direction 5.3): exactly its moon bodies in system.json, each on its own orbit outside
-// the belt, longest a moon innermost, so orbits do not swap when volumes change. Every number is in SCENE.
+// the belt, longest a moon innermost, so orbits do not swap when volumes change; past moonOrbitFull moons the orbits
+// pack closer. Every number is in SCENE.
 import type { Body } from '@solarsystem/shared';
 import type { CoinView } from '../../data/merge.js';
-import { SCENE } from '../legend.js';
+import { SCENE, type SceneValues } from '../legend.js';
 import type { BeltShape, SkyMoon } from '../types.js';
 import { piecePoint } from './belt.js';
 import { hash01 } from './hash.js';
@@ -42,6 +43,16 @@ export function moonRadius(share: number, planetRadius: number): number {
 }
 
 /**
+ * The step between a planet's moon orbits, in planet radii, when it has `count` moons: the full step up to
+ * moonOrbitFull moons; past that, packed so the outermost orbit stays where the last of moonOrbitFull was, but never
+ * below moonOrbitStepMin (orbit cut and cap design, cap).
+ */
+export function moonOrbitStep(count: number, s: SceneValues = SCENE): number {
+  if (count <= s.moonOrbitFull) return s.moonOrbitStep;
+  return Math.max(s.moonOrbitStepMin, (s.moonOrbitStep * (s.moonOrbitFull - 1)) / (count - 1));
+}
+
+/**
  * The moons of one planet, innermost first: one per moon body (tier 0) of the planet this minute, never anything
  * else. A row of `rows` (the planet's moons as the moons file or the tables give them, matched by mint) supplies
  * only the name and since when it is a moon; the volume is the body's, else the row's. A body with no row has no
@@ -55,10 +66,11 @@ export function buildMoons(bodies: ReadonlyArray<Body>, rows: ReadonlyArray<Coin
       const row = byMint.get(mint);
       return { mint, name: row?.name ?? null, tierSince: row?.tierSince ?? null, volume: volume ?? row?.volume24hUsd ?? null };
     });
+  const step = moonOrbitStep(moons.length);
   return moons.sort(bySeniority).map((m, k) => ({
     mint: m.mint,
     name: m.name,
-    orbit: SCENE.moonOrbitStart + SCENE.moonOrbitStep * k,
+    orbit: SCENE.moonOrbitStart + step * k,
     radius: moonRadius(moonShare(m.volume), planetRadius),
     share: moonShare(m.volume),
     speed: SCENE.moonSpeedInner - ((SCENE.moonSpeedInner - SCENE.moonSpeedOuter) * Math.min(k, SCENE.moonSpeedSteps)) / SCENE.moonSpeedSteps,

@@ -151,7 +151,7 @@ Label: ticker in display face centred below the belt, then an italic line "N bod
 
 - A small ink disc with a dark half (`#172640`, half-disc rotated about −35°) and an ink outline, on a 2 px paper-coloured halo so it reads over belt and orbit lines.
 - Radius from 3 px up to about a quarter of the planet's radius, driven by volume.
-- Each moon has its own ruled orbit outside the belt: ink at 28%, 0.8 px, with 36 small outward ticks (omit ticks on planets under 20 px unless focused). Orbits start at 2.95 r and step out 0.48 r per moon.
+- Each moon has its own ruled orbit outside the belt: ink at 28%, 0.8 px, with 36 small outward ticks (omit ticks on planets under 20 px unless focused). Orbits start at 2.95 r and step out 0.48 r per moon, up to 6 moons; past 6 the step shrinks so the outermost orbit stays at 5.35 r, where the sixth was, but never below 0.24 r, so from 12 moons on the reach grows again.
 - Orbits share the belt's tilt and squash. Moons move slowly (0.05–0.12 rad/s, outer ones slower).
 - Moons are named in italic only in the focused view.
 
