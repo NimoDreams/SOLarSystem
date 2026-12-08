@@ -101,10 +101,12 @@ control, bidi or zero-width characters; every number that shapes the scene in `S
 
 ## As built (8 Dec 2026)
 
-Plan 9 built the cut and the cap in pull requests #116 to #120, on `main`. Nothing was dropped at the freeze. One
-site-only tag, `site-v9`, carries it; runbook section 21 is its upload. There is no recorder change, no server update,
-no `cdk deploy` and no change to the published files. The parent design records it under "Changes since approval:
-orbit cut and cap (plan 9)". What differs from the text above, or was left to the builder:
+Plan 9 built the cut and the cap in pull requests #116 to #123, on `main`: seven task and fix changes (#116 to #122),
+each independently reviewed, then one whole-plan review, and the fix wave it called for (#123) with a scoped
+re-review. Nothing was dropped at the freeze. One site-only tag, `site-v9`, carries it; runbook section 21 is its
+upload. There is no recorder change, no server update, no `cdk deploy` and no change to the published files. The
+parent design records it under "Changes since approval: orbit cut and cap (plan 9)". What differs from the text
+above, or was left to the builder:
 
 - **The three numbers stay as the design started them:** `SCENE.moonOrbitFull` 6, `SCENE.moonOrbitStepMin` 0.24,
   and the margin `SCENE.orbitClear` 3 (scaled with the planet, as the globe clearing is). None was tuned: the look
@@ -132,12 +134,24 @@ orbit cut and cap (plan 9)". What differs from the text above, or was left to th
   little or no further than one with 6; there a moon arriving or leaving shifts the other orbits a little." and
   "Where two planets’ systems overlap, the one that reaches less far is kept whole: the wider one’s orbit lines stop
   at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a
-  planet shows all its moons and its orbits whole." The number is quoted from `SCENE`.
+  planet shows all its moons and its orbits whole, and a neighbour’s moons inside its system are not drawn while it
+  is selected." The number is quoted from `SCENE`. The last clause was added in the fix wave (ruling 9).
 - **The test scene** the design asked for is a dev-only switch: `?moons=N` (1 to 40) in the development server
   repeats a planet's sample moons, and the page says "Test scene: sample moons repeated", on the wide sky and on a
-  small screen alike (a small change of its own, #120: at first a small screen did not say it). It is not in the
-  built site; a search of the built scripts finds it absent.
-- **Checked:** 60.0 fps headless, worst frame 17 ms, at 1600 x 900, 1280 x 720 and 375 x 812, on the built site and
+  small screen alike. On a small screen it is said by the tables page's notice, above the strip (#122), after #120's
+  note proved to be in the page but covered by the strip's panel at 375 x 812. It is not in the built site; a search
+  of the built scripts finds it absent.
+- **A promotion or demotion on a planet that gives way is drawn uncut for its 1.6 s** (ruling 7). The effects draw
+  after the overlay, so while a moon arrives on or leaves a wide planet beside a smaller one, its new orbit and the
+  moon may be drawn across the smaller neighbour's system until the move ends. Runbook 21.3 lists it among the things
+  that look wrong and are not.
+- **Found by the whole-plan review, and fixed (#123):** with nothing selected, the cut erased only 62% of a line. The
+  clearings (`clearEllipse` and `clearDisc` in the overlay, and a promotion's clearing in the effects) erased with the
+  last fill or stroke colour drawn, and the context keeps it from one frame to the next: with no planet selected that
+  was the last label's translucent sub-line, so a cut line stayed faintly drawn inside the kept system. The globe
+  clearing had done the same since `site-v8`. Each clearing now sets an opaque colour of its own, and a test draws
+  several frames on one kept context with labels on and checks the colour at every clearing.
+- **Checked, before the fix wave:** 60.0 fps headless, worst frame 17 ms, at 1600 x 900, 1280 x 720 and 375 x 812, on the built site and
   on the test scene with 14 moons a planet, with a drag, a selection, a zoomed selection and reduced motion. In the
   look, a wide system's lines stop at a smaller neighbour's edge with a thin clear border, the smaller system is whole,
   a selected planet is whole (zoomed too), and the strip at 375 x 812 and reduced motion show the same.
@@ -158,7 +172,24 @@ Rulings made while building, in order, each with its cost:
    `SCENE` and a re-upload.
 5. **The dev-only note is also shown on a small screen**, as a small reviewed change of its own (#120). Why: the look
    found that at 375 x 812 the page did not say the test scene was on, and the owner's rule has no size exception.
-   Cost: a few lines, dev only.
+   Cost: a few lines, dev only. #120 did not meet the rule: its note was in the page but covered by the strip's panel
+   at 375 x 812 (ruling 6).
+6. **The note must be visible on a small screen, proved in a real browser** (#122). Why: the controller's second look
+   found #120's note in the page text but under the strip's panel, which neither the jsdom test nor a text count
+   could see. Cost: a few lines, dev only.
+7. **A promotion or demotion on a planet that gives way is left uncut for its 1.6 s, and written down** (runbook
+   21.3 and above). Why: it is rare and brief, the globe rule in `site-v8` had the same, and handing the overlay's
+   hidden test to the effects layer is a design change two days before the freeze. Cost if wrong: a brief uncut
+   flash on live data when a moon arrives on a wide planet beside a small one.
+8. **"Reaches little or no further than one with 6" stays as planned and is put to the owner.** It overstates the cap
+   past about 14 moons (at 20 the reach is 7.51 radii). Why: the wording is the plan's, true up to 14 moons, the most
+   the sample or live data has shown is 6, and softer words are the owner's to choose. Cost: one sentence and a
+   re-upload.
+9. **One clause is added to "How it works" for ruling 1**: a selected planet's neighbours' moons inside its system
+   are not drawn. Why: the page should say what ruling 1 does. Cost: the sentence is no longer the plan's verbatim
+   text; the runbook's quotation is updated with it.
+10. **Review Focus 2 (three systems in a chain) stays tested at the geometry only.** Why: the overlay's loop makes the
+    drawing follow from the tested order. Cost if wrong: one overlay test of three overlapping systems.
 
 Left for the owner's eye:
 
@@ -168,3 +199,5 @@ Left for the owner's eye:
   the owner to correct" in the design; the ruling above extends it to the selected planet's system.
 - **A planet with a belt and no moons** also cuts a wider neighbour's lines over its belt.
 - **Whether orbits at the smallest step** (0.24 radii, from 12 moons on) read well on live data.
+- **The sentence "reaches little or no further than one with 6"** in "How it works" (ruling 8): whether to soften it,
+  since past about 14 moons the reach grows well beyond a six-moon planet's.
