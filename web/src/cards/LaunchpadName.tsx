@@ -1,9 +1,9 @@
 // A coin's launchpad where it is named (a token card, the arrivals feed, the tables' Origin column): the one way the
 // phone reaches a launchpad's card (round-two design, 4). The name is untrusted text, compared with FACTORIES only.
+import { launchpadNamed } from '@solarsystem/shared';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { useReplaying } from '../replay/store.js';
 import { useChooseRow } from '../shell/Drawer.js';
-import { launchpadNamed } from './launchpad.js';
 
 /**
  * A coin's origin as written in the data: a control that opens the launchpad's card when the

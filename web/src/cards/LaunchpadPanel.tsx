@@ -1,7 +1,7 @@
 // The launchpad card (round-two design, 4): what one launchpad has in the sky now, summed in the browser from the
 // table files (`launchpadSummary`). Opening it asks for those files; until they are in it says so and shows no figure.
 // All text is React text: names and symbols from the published files are never markup.
-import { LAUNCHPAD_SITES, lookup } from '@solarsystem/shared';
+import { LAUNCHPAD_SITES, launchpadNamed, lookup } from '@solarsystem/shared';
 import { useEffect, useId, useMemo } from 'react';
 import { useData, useStore } from '../data/store.js';
 import { coinLabel, count, money } from '../format.js';
@@ -9,7 +9,7 @@ import { useNow } from '../state/now.js';
 import { useView } from '../state/useView.js';
 import { planetLabel } from '../table/columns.js';
 import { Figure, SOURCE, sourceLine } from './Figure.js';
-import { launchpadNamed, launchpadSummary } from './launchpad.js';
+import { launchpadSummary } from './launchpad.js';
 import { ExternalLink, LinkIcons } from './Links.js';
 
 /** What the card counts, said plainly: no figure on it reads as a lifetime total. */

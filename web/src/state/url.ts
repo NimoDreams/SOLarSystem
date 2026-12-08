@@ -1,5 +1,4 @@
-import { cleanText, isSolanaAddress, type Tier } from '@solarsystem/shared';
-import { launchpadNamed } from '../cards/launchpad.js';
+import { cleanText, isSolanaAddress, launchpadNamed, type Tier } from '@solarsystem/shared';
 import { isConstellationId } from '../constellations/defs.js';
 
 export type Tab = 'planets' | 'moons' | 'asteroids' | 'stars';

@@ -126,6 +126,18 @@ describe('stylesheets', () => {
     expect(gold.sort()).toEqual(['.compass-glow-core', '.compass-glow-edge', '.compass-hot', '.compass-mark-star', '.compass-ping']);
   });
 
+  it("a launchpad's links column keeps its three small tiles on one line, clear of the volume column by a gap", () => {
+    const sheet = css('cards/cards.css');
+    const links = rules(sheet, '.launchpad-coins th:last-child,\n.launchpad-coins td:last-child')[0]!;
+    // Three 16 px tiles and two 6 px gaps (.link-tile-small, .link-icons-small) fit in the column's width.
+    const tile = Number(/width:\s*(\d+)px/.exec(rules(sheet, '.link-tile-small')[0]!)![1]);
+    const gap = Number(/gap:\s*(\d+)px/.exec(rules(sheet, '.link-icons-small')[0]!)![1]);
+    const width = Number(/(?:^|[;\s])width:\s*(\d+)px/.exec(links)![1]);
+    expect(width).toBeGreaterThanOrEqual(3 * tile + 2 * gap);
+    expect(Number(/padding-left:\s*(\d+)px/.exec(links)![1])).toBeGreaterThanOrEqual(8);
+    expect(declares(rules(sheet, '.mini-table td')[0]!, 'white-space', 'nowrap')).toBe(true);
+  });
+
   it('cuts nothing in a constellation\'s table of stars: its cells wrap and are not clipped', () => {
     const sheet = css('cards/cards.css');
     const body = rules(sheet, '.constellation-stars th,\n.constellation-stars td,\n.constellation-stars td .text-button')[0]!;

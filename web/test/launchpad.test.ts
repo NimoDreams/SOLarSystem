@@ -1,6 +1,7 @@
 import type { Tier } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
-import { launchpadNamed, launchpadSummary } from '../src/cards/launchpad.js';
+import { launchpadNamed } from '@solarsystem/shared';
+import { launchpadSummary } from '../src/cards/launchpad.js';
 import type { CoinView, CompanyView } from '../src/data/merge.js';
 
 const co = (id: string, kind: 'planet' | 'star'): CompanyView => ({ id, kind, symbol: id.toUpperCase(), name: `${id} Inc.` }) as unknown as CompanyView;

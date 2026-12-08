@@ -247,8 +247,13 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   };
   const { createRenderer } = p;
   const [tip, setTip] = useState<Tip | null>(null);
-  // The launchpad the Page keys put in focus, until a choice or Enter.
+  // The launchpad the Page keys put in focus, until a choice, Enter, the pointer taking the hover, or a replay.
   const padFocus = useRef<string | null>(null);
+  /** The pointer is over `hit` now: a launchpad in focus that it is not over is no longer in focus. */
+  const hoverBy = (hit: Hit | null): void => {
+    if (padFocus.current !== null && !(hit?.kind === 'launchpad' && hit.dex === padFocus.current)) padFocus.current = null;
+    controller.hover(hit);
+  };
   // What the last Page key selected, for the live region.
   const [announced, setAnnounced] = useState('');
 
@@ -512,6 +517,17 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     };
   }, [selectedPlanet, planetHash, store]);
 
+  // A replay starting takes a launchpad's keyboard focus away, and its ring with it: none is a control in a replay.
+  useEffect(() => {
+    if (!replaying || padFocus.current === null) return;
+    const hover = controller.state().selection.hover;
+    padFocus.current = null;
+    if (hover?.kind === 'launchpad') {
+      controller.hover(null);
+      live.current.push();
+    }
+  }, [replaying, controller]);
+
   // Things that happen (visual direction 5.8, 7.5): each arrival the watcher has not seen, for a planet on screen, is
   // played by the renderer; each launch also rings on the compass, flight or not: when it lands, so at once for one
   // that does not fly. An event for a company the sky does not have as a planet is dropped.
@@ -748,14 +764,14 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       // The strip is not tilted by the visitor: only the sideways part of a drag turns it.
       controller.dragMove(x, compact ? pressedAt.current.y : y);
       if (controller.state().dragging) {
-        controller.hover(null);
+        hoverBy(null);
         setTip(null);
       }
       return;
     }
     if (e.pointerType === 'touch') return;
     const hit = hitAt(x, y);
-    controller.hover(hit);
+    hoverBy(hit);
     if (!compact) setTip(hit === null ? null : tipFor(hit, x, y));
   };
 
@@ -793,6 +809,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       const f = pads[to - order.length]!;
       padFocus.current = f.dex;
       controller.hover({ kind: 'launchpad', dex: f.dex });
+      // Turned to, as a planet stepped to is, at the zoom the view has: the ring alone is often off screen.
+      controller.turnTo(f.dir.az, f.dir.el);
       live.current.push();
       setAnnounced(`${sceneLabel(f.name)}, launchpad ${to - order.length + 1} of ${pads.length}. Enter opens it.`);
       return;
@@ -874,7 +892,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         onLostPointerCapture={(e) => release(e, false)}
         onPointerLeave={() => {
           if (pressing.current !== null) return;
-          controller.hover(null);
+          hoverBy(null);
           setTip(null);
         }}
         onKeyDown={onKeyDown}

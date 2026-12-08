@@ -680,6 +680,54 @@ describe('SkyView: turning, picking and the URL', () => {
       expect(calls.selections.at(-1)).toMatchObject({ planet: second.id, coin: null, star: null, constellation: null });
     });
 
+    it('a launchpad put in focus is turned to, at the zoom the view has', () => {
+      const { calls, sky, model } = setup();
+      const order = byHeat(model);
+      act(() => {
+        window.history.pushState(null, '', `/?company=${encodeURIComponent(order.at(-1)!.id)}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      settle();
+      for (const [i, f] of FACTORIES.entries()) {
+        const zoom = camera(calls).zoom;
+        page(sky, 'PageDown');
+        expect(calls.selections.at(-1)!.hover, f.dex).toEqual({ kind: 'launchpad', dex: f.dex });
+        settle();
+        const want = clampCamera({ az: model.factories[i]!.dir.az, tilt: model.factories[i]!.dir.el, zoom });
+        expect(camera(calls).az, f.dex).toBeCloseTo(want.az, 3);
+        expect(camera(calls).tilt, f.dex).toBeCloseTo(want.tilt, 3);
+        expect(camera(calls).zoom, f.dex).toBeCloseTo(zoom, 6);
+        // It is on screen, where Enter's choice can be seen.
+        const at = project(model.factories[i]!.dir, camera(calls), VP)!;
+        expect(at.x).toBeGreaterThan(0);
+        expect(at.x).toBeLessThan(1600);
+        expect(at.y).toBeGreaterThan(0);
+        expect(at.y).toBeLessThan(900);
+      }
+    });
+
+    it('the pointer taking the hover away ends the focus: the next Page key goes on from the planet, and Enter opens nothing', () => {
+      const { calls, sky, model } = setup();
+      const order = byHeat(model);
+      act(() => {
+        window.history.pushState(null, '', `/?company=${encodeURIComponent(order.at(-1)!.id)}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      page(sky, 'PageDown');
+      page(sky, 'PageDown');
+      expect(calls.selections.at(-1)!.hover).toEqual({ kind: 'launchpad', dex: FACTORIES[1]!.dex });
+      settle();
+      const spot = emptySpot(model, camera(calls));
+      fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: spot.x, clientY: spot.y });
+      runFrame();
+      expect(calls.selections.at(-1)!.hover).toBeNull();
+      expect(fireEvent.keyDown(sky, { key: 'Enter' })).toBe(true);
+      expect(search().get('launchpad')).toBeNull();
+      page(sky, 'PageDown');
+      runFrame();
+      expect(calls.selections.at(-1)!.hover).toEqual({ kind: 'launchpad', dex: FACTORIES[0]!.dex });
+    });
+
     it('announces the planet: "<name>, heat rank 2 of 107"', () => {
       const { sky, model } = setup();
       const order = byHeat(model);
@@ -1433,6 +1481,22 @@ describe('SkyView: replaying', () => {
     for (let i = 0; i < planets + 1; i++) fireEvent.keyDown(sky, { key: 'PageDown' });
     expect(calls.selections.at(-1)?.hover?.kind).not.toBe('launchpad');
     expect(search().get('company')).not.toBeNull();
+  });
+
+  it('a replay starting ends a launchpad\'s keyboard focus and its ring', () => {
+    const { calls, go } = setup();
+    const sky = screen.getByRole('application');
+    const planets = calls.models.at(-1)!.planets.length;
+    for (let i = 0; i < planets + 1; i++) fireEvent.keyDown(sky, { key: 'PageDown' });
+    runFrame();
+    expect(calls.selections.at(-1)!.hover).toEqual({ kind: 'launchpad', dex: FACTORIES[0]!.dex });
+    go({ type: 'seek', t: L - H });
+    runFrame();
+    expect(calls.selections.at(-1)!.hover).toBeNull();
+    go({ type: 'live' });
+    runFrame();
+    expect(fireEvent.keyDown(sky, { key: 'Enter' })).toBe(true);
+    expect(search().get('launchpad')).toBeNull();
   });
 
   it('gives the renderer the replayed model and plays the replayed launch, once', () => {

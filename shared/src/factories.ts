@@ -6,3 +6,9 @@ export const FACTORIES: ReadonlyArray<{ dex: string; name: string }> = [
   { dex: 'raydium-launchlab', name: 'Raydium LaunchLab' },
   { dex: 'meteora-dbc', name: 'Meteora' },
 ];
+
+/** The launchpad whose dex id is exactly `dex`, one of the five; null for anything else, whatever its type. */
+export function launchpadNamed(dex: unknown): { dex: string; name: string } | null {
+  if (typeof dex !== 'string') return null;
+  return FACTORIES.find((f) => f.dex === dex) ?? null;
+}

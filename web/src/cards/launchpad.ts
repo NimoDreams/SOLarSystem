@@ -1,13 +1,7 @@
 // What a launchpad has in the sky now (round-two design, 4): summed in the browser from each memecoin row's
 // `originDex`, which is untrusted text and is only ever compared with the five dex ids in FACTORIES. Pure: no React.
-import { FACTORIES } from '@solarsystem/shared';
+import { launchpadNamed } from '@solarsystem/shared';
 import type { CoinView, CompanyView } from '../data/merge.js';
-
-/** The launchpad whose dex id is exactly `dex`, one of the five; null for anything else, whatever its type. */
-export function launchpadNamed(dex: unknown): { dex: string; name: string } | null {
-  if (typeof dex !== 'string') return null;
-  return FACTORIES.find((f) => f.dex === dex) ?? null;
-}
 
 export interface LaunchpadSummary {
   dex: string;
