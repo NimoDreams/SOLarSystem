@@ -489,6 +489,24 @@ describe('promotions and demotions', () => {
     expect(last).toBeCloseTo(2 * Math.PI, 3);
   });
 
+  it('a promotion\u2019s clearing erases fully on every frame, whatever colours the overlay or the frame before left', () => {
+    // The overlay draws on the same kept context first and leaves its own colours (an orbit line, a label's
+    // translucent sub-line); destination-out erases by the source's alpha, so the clearing must set its own.
+    const opaque = (c: string): boolean => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c);
+    const fx = createEffects({ reducedMotion: false, glow: GLOW });
+    fx.move(promoted(), 0);
+    const r = recorder();
+    for (const share of [0.2, 0.5, 0.8]) {
+      r.ctx.fillStyle = 'rgba(233, 223, 198, 0.62)';
+      r.ctx.strokeStyle = ORBIT_STYLE;
+      const from = r.calls.length;
+      fx.draw(scene(r.ctx, share * SCENE.promoteSec, { p: { at: AT } }, CAM, { coins: { m: asMoon } }));
+      const clears = r.calls.slice(from).filter((c) => c.comp === 'destination-out' && (c.op === 'fill' || c.op === 'stroke'));
+      expect(clears.map((c) => c.op), `${share}`).toEqual(['stroke', 'fill']);
+      for (const c of clears) expect(opaque(c.op === 'fill' ? c.fill : c.stroke), `${share} ${c.op}`).toBe(true);
+    }
+  });
+
   it('on a demotion the old orbit fades, whole, to nothing', () => {
     let last = 2;
     for (const share of [0.05, 0.4, 0.8, 1 - 1e-4]) {

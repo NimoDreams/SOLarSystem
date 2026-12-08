@@ -89,6 +89,8 @@ export const SCENE = {
   moonOrbitStepMin: 0.24,
   // The clear margin round a globe and its rings, in reference px: every orbit line but a selected planet's own passes
   // behind it, and a moon whose centre is in it is not drawn unless its planet is selected (polish design, goal 1).
+  // It is also the margin a system's edge adds beyond its outermost orbit, where a wider neighbour's lines stop and its
+  // moons are not drawn (orbit cut and cap design, "Cut").
   orbitClear: 3,
   // A constellation vertex ticker's box, and a selected planet's moon name's and note's, is this many times its text
   // size tall, a line of text: the box decides which side of its star or moon is free, and whether the text is hidden
@@ -310,7 +312,7 @@ export const LEGEND: ReadonlyArray<{
       `growing on a logarithmic scale up to ${pct(s.moonRadiusShare)} of its planet's radius at ${usd(s.moonVolumeMaxUsd)} or more. ` +
       `Around a small planet, where that share is under ${s.moonRadiusMin} pixels, every moon is drawn at ${s.moonRadiusMin} pixels. ` +
       'Moons further out move more slowly, down to a slowest pace that the outermost moons share. ' +
-      'Where two planets\u2019 systems overlap, the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole. ' +
+      'Where two planets\u2019 systems overlap, the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole, and a neighbour\u2019s moons inside its system are not drawn while it is selected. ' +
       "On the wide sky a selected planet's moons are named beside them, and a name is left out while it would cover a note, the planet's label or another name; the panel lists every moon. " +
       'With reduced motion turned on moons stand still, so what is hidden stays hidden. ' +
       'While a planet is selected its moons and belt stand still where they were, and when it is closed they move on from there. ' +

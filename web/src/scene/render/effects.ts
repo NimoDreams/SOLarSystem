@@ -15,7 +15,7 @@ import { pieceSpeed } from '../sky/belt.js';
 import { hash01 } from '../sky/hash.js';
 import { planetScale, projectTo, type Projected } from '../sky/project.js';
 import type { BeltShape, Camera, Dir, SceneEvent, SkyModel, SkyPlanet, Viewport } from '../types.js';
-import { MOON_DARK_TURN, MOON_HALO, ORBIT_STYLE, ORBIT_WIDTH } from './overlay.js';
+import { CLEAR_STYLE, MOON_DARK_TURN, MOON_HALO, ORBIT_STYLE, ORBIT_WIDTH } from './overlay.js';
 
 const TAU = 2 * Math.PI;
 const RAD = Math.PI / 180;
@@ -378,6 +378,8 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
       if (m.kind === 'promoted') {
         // The overlay has drawn the orbit and the moon whole: what it drew of them is cleared first.
         ctx.globalCompositeOperation = 'destination-out';
+        ctx.strokeStyle = CLEAR_STYLE;
+        ctx.fillStyle = CLEAR_STYLE;
         ctx.lineWidth = ORBIT_WIDTH * hair + 2;
         ctx.beginPath();
         ctx.ellipse(end.x, end.y, a, b, now.belt.tilt, 0, TAU);
