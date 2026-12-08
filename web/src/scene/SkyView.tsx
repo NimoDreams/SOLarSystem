@@ -329,7 +329,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         state.drawn = shownNow;
       }
       const s = controller.state();
-      state.renderer.setCamera(s.camera);
+      // A zoom on the selected planet is not a turn: the edge veil does not rise for it.
+      state.renderer.setCamera(s.camera, s.zooming);
       // The hint shows on the wide sky until the selected planet is first turned (the overlay looks for the planet).
       state.renderer.setTurnHint(!compact && !s.turned);
       // The zoom rule, told to React only when it changes.

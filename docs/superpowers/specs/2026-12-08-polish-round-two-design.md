@@ -305,11 +305,19 @@ was left to the builder:
   planet and shows no count. On the wide sky the compass dots dim too; on the phone strip the planets dim.
 - **The turn area** is bounded by whichever is further out, the belt's outer edge or the outermost moon orbit: moons
   sit outside the belt, and the design also says a press on a moon is included. The hint pulses over 2 seconds
-  (`SCENE.hintPulseSec`) and never falls below 35% (`SCENE.hintAlphaMin`).
+  (`SCENE.hintPulseSec`) and never falls below 35% (`SCENE.hintAlphaMin`); "How it works" says it fades slowly in
+  and out, every `SCENE.hintPulseSec` seconds.
 - **Keys:** `]` turns the same way as a drag to the right, `[` the other way, 15 degrees a press
   (`SCENE.turnKeyDeg`). `+` and `=` zoom in and `-` zooms out, 1.25 times a press (`SCENE.keyZoomStep`), while the
   sky has the keyboard, like the other sky keys. "How it works" says "the plus and minus keys".
 - **The cursor:** the grab hand looks the same inside and outside the orbits, because the sky already used it.
 - **Zoom:** at most twice the selection's view (`SCENE.selectZoomMax`); the wheel and a trackpad pinch zoom by
   `SCENE.wheelZoomRate`. Dragging the sky away, or any new aim of the camera, returns the zoom to 1.
-- **Beyond the plan's interfaces:** one internal renderer method, `setTurnHint`.
+  After the sky is dragged or turned away (an arrow key, say), zoom is off and the ruled line hidden until the planet
+  is selected again, though it stays selected. Opening a launchpad from a selected planet lets its focus go as
+  stepping back does: the current direction at the landing zoom, so nothing moves by itself afterwards.
+- **No veil for a zoom:** the edge veil does not rise while the camera eases to a zoom on a selected planet (the
+  wheel, a pinch, plus or minus), though keeping the planet beside the panel moves the view a little sideways; a turn
+  to a selection or a search, and a drag of the sky, keep their veil.
+- **Beyond the plan's interfaces:** one internal renderer method, `setTurnHint`, and a second, optional argument to
+  `setCamera` saying the camera is easing to a zoom (the controller's `zooming`).

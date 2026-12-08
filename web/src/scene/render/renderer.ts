@@ -170,6 +170,8 @@ export const createRenderer: RendererFactory = (host, o) => {
   let calmAz = 0;
   let calmTilt = 0;
   let calmAt = Number.NaN;
+  /** The camera is easing to a zoom on its focus: the veil takes it as no turn, so it falls and does not rise. */
+  let zooming = false;
   // What every halo shares: the sprite, the gold, and the pulse, which stands still under reduced motion.
   const haloShared: Record<string, IUniform> = {
     uMap: { value: sprite },
@@ -486,7 +488,8 @@ export const createRenderer: RendererFactory = (host, o) => {
       const flies = e.flight && mayFly(e.factory, factory !== undefined, o.reducedMotion, effects.flying(clockSec));
       effects.launch({ companyId: p.id, from: flies ? factory!.dir : null, landing: landingOf(p.pieces, e.mint), mint: e.mint, belt: p.belt }, clockSec);
     },
-    setCamera(c) {
+    setCamera(c, zoom = false) {
+      zooming = zoom;
       if (c.az === cam.az && c.tilt === cam.tilt && c.zoom === cam.zoom) return;
       cam = { az: c.az, tilt: c.tilt, zoom: c.zoom };
       changed = true;
@@ -561,7 +564,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       effects.draw({ ctx: overCtx, cam, vp, timeSec, clockSec, planet: planetNow, coin: coinNow });
       if (calmVeil !== null) {
         // The first frame has no turn to measure: calmStep keeps the level for its NaN.
-        calm = calmStep(calm, turnedDeg(calmAz, calmTilt, cam.az, cam.tilt), clockSec - calmAt);
+        calm = calmStep(calm, zooming ? 0 : turnedDeg(calmAz, calmTilt, cam.az, cam.tilt), clockSec - calmAt);
         calmAz = cam.az;
         calmTilt = cam.tilt;
         calmAt = clockSec;
