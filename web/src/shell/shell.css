@@ -332,13 +332,10 @@
   outline-offset: 1px;
 }
 
-.compass-issuer-xstocks { fill: var(--issuer-xstocks); }
-.compass-issuer-ondo { fill: var(--issuer-ondo); }
-.compass-issuer-backpack { fill: var(--issuer-backpack); }
-.compass-issuer-4 { fill: var(--issuer-4); }
-.compass-issuer-5 { fill: var(--issuer-5); }
-.compass-issuer-6 { fill: var(--issuer-6); }
-.compass-issuer-unknown { fill: var(--issuer-unknown); }
+/* A planet's dot is ink: the strip draws no issuer colour (round-two design, 2). */
+.compass-dot {
+  fill: var(--ink);
+}
 
 /* ---- The search box on the tables page: at the right of the masthead; under 900 px the full width under the wordmark. */
 .masthead {

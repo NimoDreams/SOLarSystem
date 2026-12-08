@@ -88,7 +88,9 @@ Gold means "something is happening". Do not use it for decoration or for an issu
 
 ### 3.2 Issuer colours
 
-One colour per issuer, used everywhere that issuer appears: planet rings, star glow, panel chips, table chips, compass strip marks.
+One colour per issuer, used for its star glow and its panel and table chips. Planet rings and compass strip dots are ink (5.2, 7.5).
+
+*Note, 8 Dec 2026 (polish round two):* planet rings and the compass strip's dots were drawn in issuer colours until round two. The owner judged that who issued a planet's tokens matters less in the sky than first thought, and the cards already say it, so the sky's rings and the strip's dots no longer carry an issuer colour.
 
 | Issuer | Colour |
 |---|---|
@@ -130,7 +132,9 @@ Scene text shrinks more slowly than geometry grows when zooming: divide the font
 
 Drawn as an engraved globe, back to front:
 
-1. **Issuer atmosphere.** For each issuer: a flat disc of the issuer colour at 10% (18% on hover or selection), and a solid ring in the issuer colour, width `max(1.6, r × 0.045)`. First ring at `r + 5`; a second issuer's ring sits outside it at `r + 8 + r × 0.07`. Two issuers therefore read as two bands. **Three or more issuers (owner's decision, 4 Dec 2026; not mocked):** every issuer gets a ring, and the rings thin to fit. They share the band two rings occupy, from `r + 5` to `r + 8 + r × 0.115`: for `n` issuers the band is cut into `n` rings and `n − 1` gaps of equal width, `band / (2n − 1)`, never thinner than 1 px (the band grows outward if it must). Rings run innermost first in the fixed issuer order of 3.2, so an issuer keeps its place from planet to planet. The most seen on live data is four.
+1. **Issuer atmosphere.** A planet with at least one issuer has a flat ink disc at 10% (18% on hover or selection) and a single solid ring in ink, its inner edge at `r + 5`. Its width says how many issuers there are: `max(1.6, r × 0.045) × (1 + 0.6 × (min(n, 4) − 1))` for `n` issuers, so the ring of four issuers or more is 2.8 times the one-issuer width. A planet with no issuer has neither. No issuer colour is drawn on a planet.
+
+   *Note, 8 Dec 2026 (polish round two):* until round two every issuer had a ring of its own in its colour (two issuers as two bands; three or more thinned to share the band from `r + 5` to `r + 8 + r × 0.115`, innermost first in the order of 3.2). The owner replaced them with the one ink ring.
 2. **Body.** Disc in the body colour at 82% over paper.
 3. **Latitude lines.** Lower-half elliptical arcs, ink at 34%, 0.7 px, spaced 0.14 r (0.07 r in the focused view), tilted by 70% of the planet's ring tilt.
 4. **Band lines.** Three heavier arcs in the dark companion colour at 70%, width `max(1, r × 0.05)`, at −0.35 r, +0.15 r and +0.5 r.
@@ -322,7 +326,7 @@ All camera moves ease exponentially at a rate of about 4.2 per second (most of t
 
 - The camera turns so the planet sits about 13% of the screen width left of centre, leaving the right for the panel, and zooms by `min(3.4, 150 / radius)`.
 - Every other planet is dimmed by a paper-coloured veil at 72%. Stars stay visible.
-- Detail added: latitude lines double in density; every moon is named; italic leader-line annotations appear: "new arrivals" at the belt's outer edge (gold), "oldest" at its inner edge, and each issuer's name beside its ring in the issuer colour.
+- Detail added: latitude lines double in density; every moon is named; italic leader-line annotations appear: "new arrivals" at the belt's outer edge (gold), "oldest" at its inner edge, and one ink note above the planet that names its issuers ("Issued by xStocks and Ondo"; with four or more, the first three "and N more"), its leader rising from the ring. An issuer with no name is not named; with none named there is no note.
 - The planet panel opens (7.2).
 
 *Note, 7 Dec 2026 (polish round one):* a moon's name sits right of its moon, else left, and is not drawn while it would cover a note ("new arrivals", "oldest", an issuer's name), the planet's label or another moon's name; the notes and the label never move. The selected planet's ticker and "N bodies" line carry the paper halo, so they read when a moon passes behind them.
@@ -378,7 +382,7 @@ Header "New arrivals" in small caps with a glowing gold dot. Six rows, newest on
 A ruled strip 1,200 px wide, centred near the bottom, showing the whole circle flattened: the centre is azimuth 0° ("HOTTEST NOW" in gold small caps) and both ends are directly behind the viewer ("QUIET").
 
 - A baseline with ticks every 5°, longer at 15° and 45°.
-- Each planet is a dot in its first issuer's colour, radius `1.3 + planetRadius × 0.13`. Surging planets get a gold glow; the selected planet a white ring.
+- Each planet is an ink dot, radius `1.3 + planetRadius × 0.13` (until 8 Dec 2026 the dot took its first issuer's colour). Surging planets get a gold glow; the selected planet a white ring.
 - Each constellation is a small gold eight-point mark above the dots.
 - The current view is a pair of white brackets with a faint ink fill between them, wrapping around the ends.
 - A launch landing on a planet sends an expanding gold ring from its dot, so activity behind the viewer is noticeable.

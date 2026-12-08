@@ -1,4 +1,5 @@
 // Small hand-made sky models for the picking and controller tests.
+import { PALETTE } from '../../src/scene/palette.js';
 import { beltShape } from '../../src/scene/sky/belt.js';
 import type { BeltPieces, Dir, SkyConstellation, SkyModel, SkyMoon, SkyPlanet, SkyStar } from '../../src/scene/types.js';
 
@@ -30,7 +31,7 @@ export function planet(id: string, dir: Dir, radius: number, o: Partial<SkyPlane
     place: { dir, radius, slot: 0 },
     body: '#888888',
     dark: '#444444',
-    rings: [{ colour: '#7fc0ae', issuer: 'xStocks', radius: radius + 5, width: 2 }],
+    rings: [{ colour: PALETTE['--ink'], issuer: 'Issued by xStocks', radius: radius + 5, width: 2 }],
     bodies: 0,
     belt: { ...beltShape(id, radius), tilt: 0, squash: 0.4 },
     pieces: pieces([]),

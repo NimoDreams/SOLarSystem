@@ -316,7 +316,7 @@ describe('the overlay in the strip (call 10): text never smaller than SCENE.stri
     expect(Math.min(...r.texts.map((t) => sizeOf(t.font)))).toBeLessThan(SCENE.stripTextMinPx);
     const drawn = r.texts.map((t) => t.text);
     expect(drawn.some((t) => t.includes('bodies'))).toBe(true);
-    for (const want of ['MCD', 'Moonish', 'xStocks', 'new arrivals', 'oldest', 'Solana', 'B', 'A', 'pump.fun']) expect(drawn, want).toContain(want);
+    for (const want of ['MCD', 'Moonish', 'Issued by xStocks', 'new arrivals', 'oldest', 'Solana', 'B', 'A', 'pump.fun']) expect(drawn, want).toContain(want);
   });
 
   it('compact: every text is at least the floor; a selected planet keeps its name but draws no callouts, a selected constellation its name but no vertex tickers', () => {
@@ -328,7 +328,7 @@ describe('the overlay in the strip (call 10): text never smaller than SCENE.stri
     for (const t of r.texts) expect(sizeOf(t.font), t.text).toBeGreaterThanOrEqual(SCENE.stripTextMinPx);
     expect(drawn.some((t) => t.includes('bodies'))).toBe(false);
     // No issuer, moon-name or belt notes (the panel lists them), and no vertex ticker of the constellation.
-    for (const gone of ['Moonish', 'xStocks', 'new arrivals', 'oldest', 'B']) expect(drawn, gone).not.toContain(gone);
+    for (const gone of ['Moonish', 'Issued by xStocks', 'new arrivals', 'oldest', 'B']) expect(drawn, gone).not.toContain(gone);
   });
 
   it('wide draws the double frame: two strokeRect calls in ink-35', () => {
@@ -506,14 +506,12 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
 
 describe('a selected planet\u2019s moon names keep off its notes and label (polish design, goal 5)', () => {
   const MOONS = ['Phobos', 'Deimos', 'Callisto'];
-  const ISSUERS = ['xStocks', 'Backed'];
+  /** The one ink note that names the planet's two issuers. */
+  const ISSUERS = ['Issued by xStocks and Backed'];
   /** A selected planet with a belt, two named issuers and three named moons, at 1 css px per reference px. */
   const full = planet('sel', { az: 10, el: 20 }, 30, {
     bodies: 12,
-    rings: [
-      { colour: '#7fc0ae', issuer: ISSUERS[0]!, radius: 35, width: 2 },
-      { colour: '#c07f9e', issuer: ISSUERS[1]!, radius: 38, width: 2 },
-    ],
+    rings: [{ colour: PALETTE['--ink'], issuer: ISSUERS[0]!, radius: 35, width: 2.56 }],
     pieces: pieces([
       { mint: 'p1', t: 0.2, phase: 0 },
       { mint: 'p2', t: 0.9, phase: 2 },
@@ -525,7 +523,7 @@ describe('a selected planet\u2019s moon names keep off its notes and label (poli
     ],
   });
   /** One with no belt, no named issuer and no moons. */
-  const bare = planet('bare', { az: 10, el: 20 }, 30, { rings: [{ colour: '#7fc0ae', issuer: '', radius: 35, width: 2 }] });
+  const bare = planet('bare', { az: 10, el: 20 }, 30, { rings: [{ colour: PALETTE['--ink'], issuer: '', radius: 35, width: 2 }] });
 
   function sky(p: typeof full, timeSec: number): OverlayScene {
     return {
@@ -584,6 +582,19 @@ describe('a selected planet\u2019s moon names keep off its notes and label (poli
     }
   });
 
+  it('names the issuers in one note in ink, and draws nothing in an issuer\u2019s colour', () => {
+    const issuerColours = new Set<string>(Object.entries(PALETTE).filter(([k]) => k.startsWith('--issuer-')).map(([, v]) => v));
+    const r = recorder({ perPx: true });
+    createOverlay().draw(r.ctx, sky(full, 0));
+    const notes = r.texts.filter((t) => t.text.startsWith('Issued by'));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.text).toMatch(/^Issued by .+ and .+$/);
+    expect(notes[0]!.colour).toBe(PALETTE['--ink']);
+    for (const t of r.texts) expect(issuerColours.has(t.colour), t.text).toBe(false);
+    for (const c of r.calls) expect(issuerColours.has(c.colour), c.text).toBe(false);
+    for (const s of r.strokes) expect(issuerColours.has(s.colour)).toBe(false);
+  });
+
   it('every moon is named at some moment in that span', () => {
     const named = new Set<string>();
     const sides = new Set<string>();
@@ -623,7 +634,7 @@ describe('a selected planet\u2019s moon names keep off its notes and label (poli
     // The fixed boxes are the label alone: drawNotes returns none.
     const lone = planet('lone', { az: 10, el: 20 }, 30, {
       bodies: 3,
-      rings: [{ colour: '#7fc0ae', issuer: '', radius: 35, width: 2 }],
+      rings: [{ colour: PALETTE['--ink'], issuer: '', radius: 35, width: 2 }],
       moons: full.moons,
     });
     const label = ['LONE', '3 bodies'];

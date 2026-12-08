@@ -149,21 +149,18 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // The model on screen: the newest content at the places of the layout last applied (the re-rank beat).
   const [shown, setShown] = useState<SkyModel | null>(null);
   const onScreen = shown ?? model;
-  // The compass's dots: each planet in its first issuer's colour, named by its ticker, where it is on screen.
-  const dots = useMemo((): CompassPlanet[] => {
-    const byId = new Map(companies.map((c) => [c.id, c]));
-    return onScreen.planets.map((pl) => {
-      const first = orderIssuers(byId.get(pl.id)?.issuers ?? [], others)[0];
-      return {
+  // The compass's dots: each planet in ink, named by its ticker, where it is on screen.
+  const dots = useMemo(
+    (): CompassPlanet[] =>
+      onScreen.planets.map((pl) => ({
         id: pl.id,
         az: pl.place.dir.az,
         radius: pl.place.radius,
-        colour: first === undefined ? '--issuer-unknown' : issuerColour(first, others.get(first.id) ?? -1),
         surging: pl.surging,
         label: planetLabel(pl.ticker, pl.name) || sceneLabel(pl.id),
-      };
-    });
-  }, [onScreen, companies, others]);
+      })),
+    [onScreen],
+  );
   // The compass's constellation marks, at each centre's azimuth.
   const marks = useMemo(
     (): CompassConstellation[] => onScreen.constellations.map((c) => ({ id: c.id, name: sceneLabel(c.name), az: c.centre.az })),
