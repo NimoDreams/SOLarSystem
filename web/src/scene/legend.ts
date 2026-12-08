@@ -321,11 +321,11 @@ export const LEGEND: ReadonlyArray<{
   },
   {
     id: 'factories',
-    title: 'Factories and launches',
+    title: 'Launchpads and launches',
     text: (s = SCENE) =>
-      'The factories below the band are the launchpads where memecoins are made. ' +
-      "When a memecoin launches, a gold point flies from its factory to the outer edge of its planet's belt, and a thin gold ring marks where it lands. " +
-      'A memecoin from any other launchpad has no factory and appears with the ring alone. ' +
+      'The launchpads below the band, each drawn as a rocket on its pad, are where memecoins are made. ' +
+      "When a memecoin launches, a gold point flies from its launchpad to the outer edge of its planet's belt, and a thin gold ring marks where it lands. " +
+      'A memecoin from a launchpad not drawn in the sky appears with the ring alone. ' +
       `At most ${s.maxFlights} flights are shown at once: in a burst, the rest land with the ring alone. ` +
       'With reduced motion turned on, every launch shows its ring without the flight. ' +
       "Every launch also sends a gold ring out from its planet's dot on the compass as it lands. " +

@@ -1,5 +1,5 @@
 // The over layer, drawn with the 2D canvas above the WebGL scene: moon orbits and moons (visual direction 5.3),
-// constellation lines, names and vertex tickers (5.7), planet labels (5.2), factories (5.8), hover and selection rings, the focused planet's moon names and leader-line
+// constellation lines, names and vertex tickers (5.7), planet labels (5.2), launchpads (5.8), hover and selection rings, the focused planet's moon names and leader-line
 // notes (6.1), and the double frame (5.1). Every text from the published files passes through `sceneLabel` and is
 // drawn with `fillText`.
 import { count } from '../../format.js';
@@ -7,6 +7,7 @@ import { SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
 import { piecePoint, piecePosition } from '../sky/belt.js';
 import { coinName, placeMoonNames, placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../sky/labels.js';
+import { strokeLaunchpad } from '../sky/launchpadIcon.js';
 import { moonPosition } from '../sky/moons.js';
 import { planetScale, project } from '../sky/project.js';
 import type { Camera, Selection, SkyConstellation, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
@@ -25,9 +26,11 @@ export const MOON_HALO = 2;
 const TRACKING = 0.25;
 const LABEL_GAP = 7;
 const SUB_STYLE = ink(0.62);
-const FACTORY_HATCH_STYLE = ink(0.5);
-const FACTORY_NAME_STYLE = ink(0.78);
-const FACTORY_WIDTH = 34;
+const LAUNCHPAD_NAME_STYLE = ink(0.78);
+/** A launchpad's square box, its line width at the reference size, and the gap from the box to its name, in reference px. */
+const LAUNCHPAD_SIZE = 34;
+const LAUNCHPAD_LINE = 1.1;
+const LAUNCHPAD_NAME_GAP = 4;
 const STAR_RING = 9;
 /** The double frame (visual direction 5.1): inset in reference px, and line width in css px. */
 const FRAME = [
@@ -555,55 +558,26 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     ctx.globalAlpha = 1;
   }
 
-  /** A launchpad: a small line-drawn factory with a saw-tooth roof and one chimney, its name below in italic. */
+  /**
+   * The launchpads (round-two design, goal 4): each a rocket on its pad in ink, its square box LAUNCHPAD_SIZE
+   * reference px wide centred on its place (where a launch's flight starts), its name below in italic.
+   */
   function drawFactories(ctx: CanvasRenderingContext2D, s: OverlayScene): void {
     for (const f of s.model.factories) {
       const at = project(f.dir, s.cam, s.vp);
       if (at === null) continue;
       const px = s.vp.scale * planetScale(s.cam.zoom, at.z);
-      const k = (FACTORY_WIDTH * px) / 34;
-      if (at.x < -60 * k || at.x > s.vp.w + 60 * k || at.y < -40 * k || at.y > s.vp.h + 40 * k) continue;
-      const hair = s.cam.zoom ** -0.6;
-      ctx.save();
-      ctx.translate(at.x - 17 * k, at.y - 13 * k);
-      ctx.scale(k, k);
-      ctx.beginPath();
-      ctx.moveTo(0, 26);
-      ctx.lineTo(0, 7);
-      ctx.lineTo(8, 13);
-      ctx.lineTo(8, 7);
-      ctx.lineTo(16, 13);
-      ctx.lineTo(16, 7);
-      ctx.lineTo(24, 13);
-      ctx.lineTo(26, 13);
-      ctx.lineTo(26, 0);
-      ctx.lineTo(31, 0);
-      ctx.lineTo(31, 13);
-      ctx.lineTo(34, 13);
-      ctx.lineTo(34, 26);
-      ctx.closePath();
-      ctx.fillStyle = PALETTE['--paper'];
-      ctx.fill();
-      ctx.lineJoin = 'miter';
-      ctx.strokeStyle = PALETTE['--ink'];
-      ctx.lineWidth = 1.1 * hair;
-      ctx.stroke();
-      ctx.strokeStyle = FACTORY_HATCH_STYLE;
-      ctx.lineWidth = 0.6 * hair;
-      ctx.beginPath();
-      for (let x = 3; x < 34; x += 2.8) {
-        ctx.moveTo(x, 16);
-        ctx.lineTo(x, 24);
-      }
-      ctx.stroke();
-      ctx.restore();
+      const size = LAUNCHPAD_SIZE * px;
+      const half = size / 2;
+      if (at.x < -half - 60 * px || at.x > s.vp.w + half + 60 * px || at.y < -half - 40 * px || at.y > s.vp.h + half + 40 * px) continue;
+      strokeLaunchpad(ctx, at.x, at.y + half, size, PALETTE['--ink'], LAUNCHPAD_LINE * px * s.cam.zoom ** -0.6);
       if (!s.fonts) continue;
-      const size = tx(TYPE['--size-sub-label'] * px * s.cam.zoom ** -0.75);
-      ctx.font = italic(size);
+      const tsize = tx(TYPE['--size-sub-label'] * px * s.cam.zoom ** -0.75);
+      ctx.font = italic(tsize);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillStyle = FACTORY_NAME_STYLE;
-      ctx.fillText(sceneLabel(f.name), at.x, at.y + 13 * k + 6 * k);
+      ctx.fillStyle = LAUNCHPAD_NAME_STYLE;
+      ctx.fillText(sceneLabel(f.name), at.x, at.y + half + LAUNCHPAD_NAME_GAP * px);
     }
   }
 
