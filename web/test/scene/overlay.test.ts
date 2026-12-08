@@ -1081,10 +1081,12 @@ describe('a smaller neighbour\u2019s system is kept whole (orbit cut and cap des
   /** Index of the first globe disc cleared: a destination-out fill straight after an arc. */
   const firstDisc = (ops: Op[]): number => ops.findIndex((o, i) => isClear(o) && ops[i - 1]?.op === 'arc');
   /** Whether a moon is drawn with its centre at `c`: an arc of the moon's radius there. */
-  const drawnAt = (ops: Op[], c: { x: number; y: number }): boolean => ops.some((o) => o.op === 'arc' && near(o.x, c.x) && near(o.y, c.y) && o.r === 4);
+  /** Whether a moon is drawn with its centre at `c`: an arc of the moon's own radius (`c.r`, from the fixture) there. */
+  const drawnAt = (ops: Op[], c: { x: number; y: number; r: number }): boolean => ops.some((o) => o.op === 'arc' && near(o.x, c.x) && near(o.y, c.y) && o.r === c.r);
   const moonAt = (p: SkyPlanet, i: number, c: { x: number; y: number }) => {
     const q = moonPosition(p.belt, p.moons[i]!, 0);
-    return { x: c.x + q.x * p.place.radius, y: c.y + q.y * p.place.radius };
+    // At 1 css px per reference px a moon's disc is its radius.
+    return { x: c.x + q.x * p.place.radius, y: c.y + q.y * p.place.radius, r: p.moons[i]!.radius };
   };
   const strokeAfter = (ops: Op[], i: number): number => (ops.slice(i).find((o) => o.op === 'stroke') as { alpha: number }).alpha;
 
@@ -1193,15 +1195,42 @@ describe('a smaller neighbour\u2019s system is kept whole (orbit cut and cap des
 
   it('draws the same with changed false after a draw with changed true: the kept order and edges are used', () => {
     for (const selected of [undefined, 'w', 's']) {
+      // One scene, one model and one planets array: a redraw with changed false takes the kept path.
+      const sc = sky({ selected });
       const o = createOverlay();
       const first = recorder();
-      o.draw(first.ctx, sky({ selected }));
+      o.draw(first.ctx, sc);
+      expect(edgeClearsAt(first.ops, S), selected ?? 'none').toHaveLength(1);
       for (let k = 0; k < 2; k++) {
         const again = recorder();
-        o.draw(again.ctx, sky({ selected, changed: false }));
+        o.draw(again.ctx, { ...sc, changed: false });
         expect(again.ops, `${selected ?? 'none'} ${k}`).toEqual(first.ops);
       }
     }
+  });
+
+  it('the edges are worked out only when the scene changed: a placement altered under changed false still uses the kept ones', () => {
+    // The renderer moves `placed` only with changed true; here it is moved without, to show which edges are drawn.
+    const sc = sky();
+    const s = sc.model.planets.findIndex((p) => p.id === 's');
+    const o = createOverlay();
+    o.draw(recorder().ctx, sc);
+    const MOVED = { x: S.x - 200, y: S.y + 100 };
+    sc.placed.x[s] = MOVED.x;
+    sc.placed.y[s] = MOVED.y;
+    const kept = recorder();
+    o.draw(kept.ctx, { ...sc, changed: false });
+    // The kept edge is still at S (and still hides W's moon there); the order is kept too: W's lines, then S's edge.
+    expect(edgeClearsAt(kept.ops, S)).toHaveLength(1);
+    expect(edgeClearsAt(kept.ops, MOVED)).toEqual([]);
+    expect(Math.max(...linesAt(kept.ops, W))).toBeLessThan(edgeClearsAt(kept.ops, S)[0]!);
+    expect(drawnAt(kept.ops, moonAt(wide, 4, W))).toBe(false);
+    // With changed true the edge follows the placement, and W's moon is drawn again.
+    const fresh = recorder();
+    o.draw(fresh.ctx, { ...sc, changed: true });
+    expect(edgeClearsAt(fresh.ops, S)).toEqual([]);
+    expect(edgeClearsAt(fresh.ops, MOVED)).toHaveLength(1);
+    expect(drawnAt(fresh.ops, moonAt(wide, 4, W))).toBe(true);
   });
 
   it('a new model with changed false is not drawn with the edges of the one before', () => {
