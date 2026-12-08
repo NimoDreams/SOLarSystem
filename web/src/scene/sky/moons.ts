@@ -67,10 +67,11 @@ export function buildMoons(bodies: ReadonlyArray<Body>, rows: ReadonlyArray<Coin
 }
 
 /**
- * Where a moon is at `timeSec`, in planet radii from the planet's centre: on its own orbit, which shares the belt's
- * tilt and squash. The overlay draws moons here and the picking looks for them here.
+ * Where a moon is at `timeSec`, turned by `turn` radians, in planet radii from the planet's centre: on its own orbit,
+ * which shares the belt's tilt and squash. The overlay draws moons here and the picking looks for them here; for a
+ * planet held or turned (sky/stance.ts) they pass its own time and turn.
  */
-export function moonPosition(belt: BeltShape, m: SkyMoon, timeSec: number): { x: number; y: number; near: boolean } {
+export function moonPosition(belt: BeltShape, m: SkyMoon, timeSec: number, turn = 0): { x: number; y: number; near: boolean } {
   // The orbit is a belt whose inner and outer edges are both the orbit: its t = 0 is the orbit itself.
-  return piecePoint({ inner: m.orbit, outer: m.orbit, squash: belt.squash, tilt: belt.tilt }, 0, m.phase + m.speed * timeSec);
+  return piecePoint({ inner: m.orbit, outer: m.orbit, squash: belt.squash, tilt: belt.tilt }, 0, m.phase + m.speed * timeSec + turn);
 }

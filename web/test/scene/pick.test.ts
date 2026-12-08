@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
-import { pick } from '../../src/scene/pick.js';
+import { insideSystem, pick } from '../../src/scene/pick.js';
 import { launchpadSize } from '../../src/scene/sky/launchpadIcon.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import { planetOnScreen, project, unproject, viewportOf } from '../../src/scene/sky/project.js';
+import { AT_REST } from '../../src/scene/sky/stance.js';
 import type { Camera, SkyPlanet } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
@@ -192,5 +193,67 @@ describe('pick: a launchpad (round-two design, 4)', () => {
   it('one behind the viewer is not picked', () => {
     const behind = { ...pad, dir: { az: 180, el: -15 } };
     expect(pick({ ...model([], []), factories: [behind] }, cam, vp, vp.w / 2, vp.h / 2, null, 0)).toBeNull();
+  });
+});
+
+describe('a selected planet held and turned (round-two design, 5)', () => {
+  it('pick with a stance hits a moon and a piece where they are drawn with the same stance, and not where they would be without it', () => {
+    const stance = { lag: 30, turn: 1.1 };
+    const t = 50;
+    const at = planetOnScreen(big.place.dir, cam, vp)!;
+    const unit = big.place.radius * at.px;
+    const m = moonPosition(big.belt, big.moons[0]!, t - stance.lag, stance.turn);
+    expect(pick(sky, cam, vp, at.x + m.x * unit, at.y + m.y * unit, 'big', t, stance)).toEqual({ kind: 'moon', companyId: 'big', mint: 'moon1' });
+    const unheld = moonPosition(big.belt, big.moons[0]!, t);
+    expect(pick(sky, cam, vp, at.x + unheld.x * unit, at.y + unheld.y * unit, 'big', t, stance)).not.toEqual({ kind: 'moon', companyId: 'big', mint: 'moon1' });
+    const p = piecePosition(big.belt, big.pieces, 2, t - stance.lag, stance.turn);
+    expect(pick(sky, cam, vp, at.x + p.x * unit, at.y + p.y * unit, 'big', t, stance)).toEqual({ kind: 'body', companyId: 'big', mint: 'piece3' });
+    // The default is AT_REST: the scene's own time, unturned.
+    const m0 = moonAt(big, 0, t);
+    expect(pick(sky, cam, vp, m0.x, m0.y, 'big', t)).toEqual(pick(sky, cam, vp, m0.x, m0.y, 'big', t, AT_REST));
+  });
+
+  describe('insideSystem', () => {
+    const tilted = (o: Partial<SkyPlanet>): SkyPlanet => {
+      const p = planet('sys', { az: 0, el: 0 }, 40, o);
+      return { ...p, belt: { ...p.belt, tilt: 0.3, squash: 0.4 } };
+    };
+    const beltOnly = tilted({ pieces: pieces([{ mint: 'x', t: 0.5, phase: 0 }]) });
+    const moonsOnly = tilted({ moons: [moon('m1', 2.95, 0), moon('m2', 3.43, 1)] });
+    const both = tilted({ moons: [moon('m1', 2.95, 0)], pieces: pieces([{ mint: 'x', t: 0.5, phase: 0 }]) });
+
+    it('is null for a planet with no moons and no pieces', () => {
+      const bare = tilted({});
+      const at = planetOnScreen(bare.place.dir, cam, vp)!;
+      expect(insideSystem(bare, cam, vp, at.x, at.y)).toBeNull();
+    });
+
+    it('at the planet’s centre gives the long radius of its outermost orbit in css px', () => {
+      const at = planetOnScreen(beltOnly.place.dir, cam, vp)!;
+      const unit = 40 * at.px;
+      expect(insideSystem(beltOnly, cam, vp, at.x, at.y)!.r).toBeCloseTo(beltOnly.belt.outer * unit, 9);
+      expect(insideSystem(moonsOnly, cam, vp, at.x, at.y)!.r).toBeCloseTo(3.43 * unit, 9);
+      // The moons' orbits lie outside the belt: with both, the outermost orbit is the outer moon's.
+      expect(insideSystem(both, cam, vp, at.x, at.y)!.r).toBeCloseTo(Math.max(2.95, both.belt.outer) * unit, 9);
+    });
+
+    it('follows the tilted ellipse: just outside it along the short axis is null though within the long radius', () => {
+      const at = planetOnScreen(moonsOnly.place.dir, cam, vp)!;
+      const a = 3.43 * 40 * at.px;
+      const b = a * 0.4;
+      // The short axis, turned with the tilt; the long axis along (cos, sin).
+      const sx = -Math.sin(0.3);
+      const sy = Math.cos(0.3);
+      expect(insideSystem(moonsOnly, cam, vp, at.x + sx * (b - 1), at.y + sy * (b - 1))).not.toBeNull();
+      expect(b + 1).toBeLessThan(a);
+      expect(insideSystem(moonsOnly, cam, vp, at.x + sx * (b + 1), at.y + sy * (b + 1))).toBeNull();
+      expect(insideSystem(moonsOnly, cam, vp, at.x + Math.cos(0.3) * (a - 1), at.y + Math.sin(0.3) * (a - 1))).not.toBeNull();
+      expect(insideSystem(moonsOnly, cam, vp, at.x + Math.cos(0.3) * (a + 1), at.y + Math.sin(0.3) * (a + 1))).toBeNull();
+    });
+
+    it('is null for a planet behind the viewer', () => {
+      const behind = { ...moonsOnly, place: { ...moonsOnly.place, dir: { az: 180, el: 0 } } };
+      expect(insideSystem(behind, cam, vp, vp.w / 2, vp.h / 2)).toBeNull();
+    });
   });
 });

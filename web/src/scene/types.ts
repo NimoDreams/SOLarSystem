@@ -1,3 +1,4 @@
+import type { Stance } from './sky/stance.js';
 import type { PlanetPlace } from './sky/layout.js';
 
 /** A direction in the sky, in degrees: azimuth in (-180, 180], right positive; elevation up positive. */
@@ -163,6 +164,13 @@ export interface SkyRenderer {
   setSelection(s: Selection): void;
   /** The open launchpad's highlight, or null for none: the sky as usual. */
   setHighlight(h: Highlight | null): void;
+  /**
+   * Where to read each planet's stance (sky/stance.ts), given once: its moons and belt are drawn at `timeSec - lag`,
+   * turned by `turn`. Until it is given every planet is at rest.
+   */
+  setStances(of: (planetId: string) => Readonly<Stance>): void;
+  /** Whether the selected planet shows its turn hint (round-two design, 5): on until it is first turned. */
+  setTurnHint(on: boolean): void;
   /** The drawing area in css px and the device pixel ratio to draw at. */
   resize(vp: Viewport, dpr: number): void;
   /**

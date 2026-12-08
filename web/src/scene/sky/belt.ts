@@ -68,12 +68,13 @@ export function piecePoint(shape: BeltShape, t: number, angle: number): { x: num
 }
 
 /**
- * Where belt piece `i` is at `timeSec`, in planet radii from the planet's centre: its phase plus its drift, on the
- * tilted ellipse. The belt shader does the same sums; the picking and the overlay's rings use this.
+ * Where belt piece `i` is at `timeSec`, turned by `turn` radians, in planet radii from the planet's centre: its phase
+ * plus its drift plus the turn, on the tilted ellipse. The belt shader does the same sums; the picking and the
+ * overlay's rings use this. For a planet held or turned (sky/stance.ts) they pass its own time and turn.
  */
-export function piecePosition(shape: BeltShape, pieces: BeltPieces, i: number, timeSec: number): { x: number; y: number; near: boolean } {
+export function piecePosition(shape: BeltShape, pieces: BeltPieces, i: number, timeSec: number, turn = 0): { x: number; y: number; near: boolean } {
   const t = pieces.t[i]!;
-  return piecePoint(shape, t, pieces.phase[i]! + pieceSpeed(shape, t) * timeSec);
+  return piecePoint(shape, t, pieces.phase[i]! + pieceSpeed(shape, t) * timeSec + turn);
 }
 
 /** Brightness of an asteroid or fresh piece: 24h volume on a log scale. A missing volume counts as none. */

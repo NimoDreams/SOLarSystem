@@ -1,4 +1,4 @@
-import { buildRules, FACTORIES, keys, type ArrivalEvent, type TableRow } from '@solarsystem/shared';
+import { buildRules, FACTORIES, keys, type ArrivalEvent, type Body, type TableRow } from '@solarsystem/shared';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
 import { money } from '../../src/format.js';
 import { coinName, planetLabel } from '../../src/scene/sky/labels.js';
 import { starDir } from '../../src/scene/sky/layout.js';
+import { AT_REST, type Stance } from '../../src/scene/sky/stance.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import { planetOnScreen, project } from '../../src/scene/sky/project.js';
 import { SCENE } from '../../src/scene/legend.js';
@@ -77,6 +78,9 @@ function fakeRenderer() {
     sizes: [] as Array<{ vp: Viewport; dpr: number }>,
     frames: [] as number[],
     disposed: 0,
+    /** Each planet's stance, as the renderer was told to read it (AT_REST until it is told). */
+    stance: (_id: string): Readonly<Stance> => AT_REST,
+    hints: [] as boolean[],
   };
   const factory: RendererFactory = (host, o) => {
     calls.hosts.push(host);
@@ -88,6 +92,8 @@ function fakeRenderer() {
       setCamera: (c) => void calls.cameras.push(c),
       setSelection: (s) => void calls.selections.push(s),
       setHighlight: (h) => void calls.highlights.push(h),
+      setStances: (of) => void (calls.stance = of),
+      setTurnHint: (on) => void calls.hints.push(on),
       resize: (vp, dpr) => void calls.sizes.push({ vp, dpr }),
       frame: (t) => void calls.frames.push(t),
       dispose: () => void (calls.disposed += 1),
@@ -331,10 +337,10 @@ describe('SkyView', () => {
     expect(planets).toBeGreaterThan(1);
     expect(stars).toBeGreaterThan(1000);
     const sky = screen.getByRole('application');
-    expect(sky.getAttribute('aria-label')).toBe(`The sky: ${planets} planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.`);
+    expect(sky.getAttribute('aria-label')).toBe(`The sky: ${planets} planets, ${stars.toLocaleString('en-US')} stars. The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.`);
     // One of each is not "1 planets".
     store.update({ companies: [SAMPLE.companies!.find((c) => c.kind === 'planet')!, SAMPLE.companies!.find((c) => c.kind === 'star')!] });
-    expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.');
+    expect(sky.getAttribute('aria-label')).toBe('The sky: 1 planet, 1 star. The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.');
   });
 
   it('puts no text from the data into the page: the host has no children of its own', () => {
@@ -482,7 +488,10 @@ describe('SkyView: turning, picking and the URL', () => {
     const t = time(calls);
     expect(t).toBeGreaterThan(1);
     const centre = planetOnScreen(hot.place.dir, camera(calls), VP)!;
-    const m = moonPosition(hot.belt, hot.moons[0]!, t);
+    // Where its held planet draws it.
+    const st = calls.stance(hot.id);
+    expect(st.lag).toBeGreaterThan(0);
+    const m = moonPosition(hot.belt, hot.moons[0]!, t - st.lag, st.turn);
     const unit = hot.place.radius * centre.px;
     click(sky, centre.x + m.x * unit, centre.y + m.y * unit);
     expect(search().get('company')).toBe(hot.id);
@@ -494,7 +503,7 @@ describe('SkyView: turning, picking and the URL', () => {
     const pushes = vi.spyOn(window.history, 'pushState');
     const spot = emptySpot(model, camera(calls));
     // Not this planet's moon or piece either.
-    expect(pick(model, camera(calls), VP, spot.x, spot.y, hot.id, time(calls))).toBeNull();
+    expect(pick(model, camera(calls), VP, spot.x, spot.y, hot.id, time(calls), calls.stance(hot.id))).toBeNull();
     click(sky, spot.x, spot.y);
     expect(pushes).toHaveBeenCalledTimes(1);
     expect(window.location.search).toBe('');
@@ -754,7 +763,7 @@ describe('SkyView: turning, picking and the URL', () => {
       expect(sky.getAttribute('role')).toBe('application');
       expect(sky.getAttribute('aria-roledescription')).toBe('sky map');
       expect(sky.getAttribute('aria-label')).toBe(
-        `The sky: ${model.planets.length} planets, ${model.stars.length.toLocaleString('en-US')} stars. The arrow keys turn it. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.`,
+        `The sky: ${model.planets.length} planets, ${model.stars.length.toLocaleString('en-US')} stars. The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt. Page Down and Page Up step through the planets, hottest first, then the launchpads: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora; Enter opens the launchpad in focus. Search and the tables reach everything else.`,
       );
     });
 
@@ -908,16 +917,17 @@ describe('SkyView: turning, picking and the URL', () => {
     const unit = hot.place.radius * centre.px;
     let found: { x: number; y: number; mint: string } | null = null;
     for (let i = 0; i < hot.pieces.mints.length && found === null; i++) {
-      const o = piecePosition(hot.belt, hot.pieces, i, time(calls));
+      const st = calls.stance(hot.id);
+      const o = piecePosition(hot.belt, hot.pieces, i, time(calls) - st.lag, st.turn);
       const x = centre.x + o.x * unit;
       const y = centre.y + o.y * unit;
-      const hit = pick(model, camera(calls), VP, x, y, hot.id, time(calls));
+      const hit = pick(model, camera(calls), VP, x, y, hot.id, time(calls), st);
       if (hit?.kind === 'body' && hit.mint === hot.pieces.mints[i]) found = { x, y, mint: hit.mint };
     }
     expect(found).not.toBeNull();
     // Until then the point is read as if the planet had no belt: whatever lies under the piece, if anything.
     const beltless = { ...model, planets: model.planets.map((p) => (p.id === hot.id ? { ...p, pieces: { ...p.pieces, mints: [] } } : p)) };
-    const under = pick(beltless, camera(calls), VP, found!.x, found!.y, hot.id, time(calls));
+    const under = pick(beltless, camera(calls), VP, found!.x, found!.y, hot.id, time(calls), calls.stance(hot.id));
     expect(under?.kind).not.toBe('body');
     fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: found!.x, clientY: found!.y });
     runFrame(0);
@@ -1888,14 +1898,17 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
     const t = time(calls);
     const centre = planetOnScreen(withMoons.place.dir, cam, SVP)!;
     const unit = withMoons.place.radius * centre.px;
-    const m = moonPosition(withMoons.belt, withMoons.moons[0]!, t);
+    // The strip holds a selected planet too.
+    const st = calls.stance(withMoons.id);
+    const m = moonPosition(withMoons.belt, withMoons.moons[0]!, t - st.lag, st.turn);
     const moonAt = { x: centre.x + m.x * unit, y: centre.y + m.y * unit };
-    expect(pick(model, cam, SVP, moonAt.x, moonAt.y, withMoons.id, t)).toMatchObject({ kind: 'moon' });
+    expect(pick(model, cam, SVP, moonAt.x, moonAt.y, withMoons.id, t, st)).toMatchObject({ kind: 'moon' });
     tap(sky, moonAt.x, moonAt.y);
     expect(search().get('coin')).toBeNull();
     goTo(`?company=${withMoons.id}`);
     settle();
-    const piece = piecePosition(withMoons.belt, withMoons.pieces, 0, time(calls));
+    const held = calls.stance(withMoons.id);
+    const piece = piecePosition(withMoons.belt, withMoons.pieces, 0, time(calls) - held.lag, held.turn);
     const pieceAt = { x: centre.x + piece.x * unit, y: centre.y + piece.y * unit };
     tap(sky, pieceAt.x, pieceAt.y);
     expect(search().get('coin')).toBeNull();
@@ -2123,5 +2136,176 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
       expect(camera(calls)).toEqual(dragged);
       expect(azGap(camera(calls).az, end.dir.az)).toBeGreaterThan(1);
     });
+  });
+});
+
+describe('SkyView: a selected planet held and turned in the hand (round-two design, 5)', () => {
+  const VP: Viewport = { w: 1600, h: 900, scale: 1 };
+  function setup() {
+    const { calls, factory } = fakeRenderer();
+    const store = fakeStore(SAMPLE);
+    renderWith(store, <SkyView createRenderer={factory} />);
+    sizeHost(1600, 900);
+    runFrame();
+    const sky = screen.getByRole('application');
+    return { calls, store, sky, model: calls.models[0]! };
+  }
+  const settle = (n = 80): void => {
+    for (let i = 0; i < n; i++) runFrame(100);
+  };
+  const camera = (calls: ReturnType<typeof fakeRenderer>['calls']): Camera => calls.cameras.at(-1)!;
+  const time = (calls: ReturnType<typeof fakeRenderer>['calls']): number => calls.frames.at(-1)!;
+  const search = (): URLSearchParams => new URLSearchParams(window.location.search);
+  /** Selects the planet with moons and a belt through the URL and lets the camera arrive. */
+  function holdOne(calls: ReturnType<typeof fakeRenderer>['calls'], model: SkyModel): SkyPlanet {
+    const hot = model.planets.find((p) => p.moons.length > 0 && p.pieces.mints.length > 0 && p.heatRank !== null)!;
+    act(() => {
+      window.history.pushState(null, '', `/?company=${hot.id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    settle();
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id });
+    return hot;
+  }
+  /** Where a moon of `p` is drawn on screen now, on its planet's held clock. */
+  function moonOnScreen(calls: ReturnType<typeof fakeRenderer>['calls'], p: SkyPlanet, i: number): { x: number; y: number } {
+    const centre = planetOnScreen(p.place.dir, camera(calls), VP)!;
+    const st = calls.stance(p.id);
+    const o = moonPosition(p.belt, p.moons[i]!, time(calls) - st.lag, st.turn);
+    const unit = p.place.radius * centre.px;
+    return { x: centre.x + o.x * unit, y: centre.y + o.y * unit };
+  }
+
+  it('holds the selected planet still while the scene clock runs on, and lets it go from where it stood', () => {
+    const { calls, model } = setup();
+    const hot = holdOne(calls, model);
+    const at = time(calls) - calls.stance(hot.id).lag;
+    settle(20);
+    expect(time(calls)).toBeGreaterThan(at + 1);
+    expect(time(calls) - calls.stance(hot.id).lag).toBeCloseTo(at, 9);
+    act(() => {
+      window.history.pushState(null, '', '/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    runFrame(100);
+    // Let go where the last frame drew it: the first frame after moves it on by that frame's 0.1 s alone.
+    const from = time(calls) - calls.stance(hot.id).lag;
+    expect(from).toBeCloseTo(at + 0.1, 9);
+    settle(10);
+    expect(time(calls) - calls.stance(hot.id).lag).toBeCloseTo(from + 1, 6);
+  });
+
+  it('a model update that adds a moon to the held planet draws it at the held time', () => {
+    const { calls, store, model } = setup();
+    const hot = holdOne(calls, model);
+    const at = time(calls) - calls.stance(hot.id).lag;
+    const mint = 'NewMoon1111111111111111111111111111111111111';
+    store.update({
+      companies: SAMPLE.companies!.map((c) => (c.id === hot.id ? { ...c, planet: { ...c.planet!, bodies: [...c.planet!.bodies, [mint, 0, 1, 50_000, 1e6] as Body] } } : c)),
+    });
+    settle(10);
+    const now = calls.models.at(-1)!.planets.find((p) => p.id === hot.id)!;
+    expect(now.moons.some((m) => m.mint === mint)).toBe(true);
+    expect(calls.selections.at(-1)).toMatchObject({ planet: hot.id });
+    expect(time(calls) - calls.stance(hot.id).lag).toBeCloseTo(at, 9);
+  });
+
+  it('tells the renderer to show the hint until the first turn, and again for the next planet selected', () => {
+    const { calls, sky, model } = setup();
+    const hot = holdOne(calls, model);
+    expect(calls.hints.at(-1)).toBe(true);
+    fireEvent.keyDown(sky, { key: ']' });
+    runFrame();
+    expect(calls.hints.at(-1)).toBe(false);
+    expect(calls.stance(hot.id).turn).toBeCloseTo((-SCENE.turnKeyDeg * Math.PI) / 180, 9);
+    fireEvent.keyDown(sky, { key: '[' });
+    runFrame();
+    expect(calls.stance(hot.id).turn).toBeCloseTo(0, 9);
+    const other = model.planets.find((p) => p.id !== hot.id && p.moons.length > 0)!;
+    act(() => {
+      window.history.pushState(null, '', `/?company=${other.id}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    runFrame();
+    expect(calls.hints.at(-1)).toBe(true);
+  });
+
+  it('a drag inside the orbits turns the system, not the sky; the grab hand inside, the grabbing hand while turning', () => {
+    const { calls, sky, model } = setup();
+    const hot = holdOne(calls, model);
+    const cam = camera(calls);
+    const centre = planetOnScreen(hot.place.dir, cam, VP)!;
+    expect(sky.classList.contains('sky-grab')).toBe(false);
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: centre.x, clientY: centre.y });
+    expect(sky.classList.contains('sky-grab')).toBe(true);
+    expect(sky.classList.contains('sky-grabbing')).toBe(false);
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: centre.x, clientY: centre.y });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: centre.x + 40, clientY: centre.y });
+    expect(sky.classList.contains('sky-grabbing')).toBe(true);
+    runFrame();
+    expect(camera(calls)).toEqual(cam);
+    expect(calls.stance(hot.id).turn).toBeLessThan(0);
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: centre.x + 40, clientY: centre.y });
+    // Not a click: the planet stays selected, and nothing carries on.
+    expect(search().get('company')).toBe(hot.id);
+    expect(sky.classList.contains('sky-grabbing')).toBe(false);
+    expect(sky.classList.contains('sky-grab')).toBe(true);
+    const turned = calls.stance(hot.id).turn;
+    settle(10);
+    expect(camera(calls)).toEqual(cam);
+    expect(calls.stance(hot.id).turn).toBe(turned);
+    // Far outside the orbits: no grab hand, and a drag there turns the sky.
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: 40, clientY: 40 });
+    expect(sky.classList.contains('sky-grab')).toBe(false);
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 40, clientY: 40 });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: 90, clientY: 40 });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 90, clientY: 40 });
+    runFrame();
+    expect(camera(calls).az).not.toBeCloseTo(cam.az, 3);
+    expect(calls.stance(hot.id).turn).toBe(turned);
+  });
+
+  it('a press on a moon that does not move still selects the moon, where its held planet draws it', () => {
+    const { calls, sky, model } = setup();
+    const hot = holdOne(calls, model);
+    fireEvent.keyDown(sky, { key: ']' });
+    runFrame();
+    const at = moonOnScreen(calls, hot, 0);
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x + 2, clientY: at.y });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x + 2, clientY: at.y });
+    expect(search().get('coin')).toBe(hot.moons[0]!.mint);
+  });
+
+  it('compact: the strip holds the selected planet still, but nothing turns it, and there is no hint and no grab hand', () => {
+    const W = 375;
+    const H = 308;
+    const SVP: Viewport = { w: W, h: H, scale: Math.min(W / 1600, H / 900) };
+    const { calls, factory } = fakeRenderer();
+    renderWith(fakeStore(SAMPLE), <SkyView compact createRenderer={factory} />);
+    sizeHost(W, H);
+    runFrame();
+    const sky = screen.getByRole('application');
+    const hot = holdOne(calls, calls.models[0]!);
+    const at = time(calls) - calls.stance(hot.id).lag;
+    settle(10);
+    expect(time(calls) - calls.stance(hot.id).lag).toBeCloseTo(at, 9);
+    expect(calls.hints.length).toBeGreaterThan(0);
+    expect(calls.hints.every((h) => !h)).toBe(true);
+    fireEvent.keyDown(sky, { key: ']' });
+    expect(calls.stance(hot.id).turn).toBe(0);
+    const centre = planetOnScreen(hot.place.dir, camera(calls), SVP)!;
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: centre.x, clientY: centre.y });
+    expect(sky.classList.contains('sky-grab')).toBe(false);
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: centre.x, clientY: centre.y });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: centre.x + 40, clientY: centre.y });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: centre.x + 40, clientY: centre.y });
+    expect(calls.stance(hot.id).turn).toBe(0);
+    expect(sky.getAttribute('aria-label')).not.toContain('[ and ]');
+  });
+
+  it('says the [ and ] keys in its label on the wide sky', () => {
+    const { sky } = setup();
+    expect(sky.getAttribute('aria-label')).toContain('With a planet selected, the [ and ] keys turn its moons and belt.');
   });
 });

@@ -1,7 +1,7 @@
 import type { Body } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
-import { beltShape, buildPieces, piecePoint, pieceSpeed, pieceT } from '../../src/scene/sky/belt.js';
+import { beltShape, buildPieces, piecePoint, piecePosition, pieceSpeed, pieceT } from '../../src/scene/sky/belt.js';
 import { hash01 } from '../../src/scene/sky/hash.js';
 
 const MINT = 'So11111111111111111111111111111111111111112';
@@ -211,5 +211,28 @@ describe('buildPieces', () => {
     expect(p.mints).toHaveLength(2000);
     for (const arr of [p.t, p.size, p.alpha]) for (const v of arr) expect(Number.isFinite(v)).toBe(true);
     expect(SCENE.ringlets).toHaveLength(4);
+  });
+});
+
+describe('piecePosition with a turn (round-two design, 5)', () => {
+  const shape = { inner: 1.55, outer: 2.45, squash: 0.4, tilt: -0.1 };
+  const pieces = buildPieces([[MINT, 1, NOW - 3 * DAY, 10_000, 5_000], ['other', 2, NOW - DAY, 10, 1]], NOW);
+  it('a turn of 0.3 puts the piece where a piece of phase 0.3 greater is', () => {
+    // Float64, so the greater phase is not rounded to a float32.
+    const turned = { ...pieces, phase: Float64Array.from(pieces.phase, (p) => p + 0.3) as unknown as Float32Array };
+    for (const i of [0, 1]) {
+      for (const t of [0, 9, 300]) {
+        const a = piecePosition(shape, pieces, i, t, 0.3);
+        const b = piecePosition(shape, turned, i, t);
+        expect(a.x).toBeCloseTo(b.x, 9);
+        expect(a.y).toBeCloseTo(b.y, 9);
+        expect(a.near).toBe(b.near);
+      }
+    }
+  });
+  it('with no turn it is where it always was', () => {
+    const t = pieces.t[0]!;
+    expect(piecePosition(shape, pieces, 0, 50, 0)).toEqual(piecePosition(shape, pieces, 0, 50));
+    expect(piecePosition(shape, pieces, 0, 50)).toEqual(piecePoint(shape, t, pieces.phase[0]! + pieceSpeed(shape, t) * 50));
   });
 });

@@ -1,6 +1,7 @@
 // The asteroid belts (visual direction 5.4): one set of points per planet, each point one memecoin. The vertex
-// shader puts a piece on its tilted ellipse exactly as `piecePoint` and `pieceSpeed` of sky/belt.ts do, so what is
-// drawn is where the model says it is. Each belt is drawn in two halves, the far one before the globe and the near
+// shader puts a piece on its tilted ellipse exactly as `piecePoint` and `pieceSpeed` of sky/belt.ts do, on its
+// planet's own clock and turned by its stance (sky/stance.ts) as `piecePosition` is, so what is drawn is where the
+// model says it is. Each belt is drawn in two halves, the far one before the globe and the near
 // one after it, and its glowing pieces once more as the soft sprite.
 import { BufferAttribute, BufferGeometry, Points, ShaderMaterial, Vector2, Vector3, Vector4, type IUniform, type Texture } from 'three';
 import { SCENE } from '../legend.js';
@@ -22,6 +23,7 @@ uniform float uDpr;
 uniform vec4 uShape; // inner, outer (planet radii), squash, tilt (radians)
 uniform vec2 uDrift; // rad/s at the inner edge, and the power it falls off with
 uniform float uTime;
+uniform vec2 uStance; // the planet's stance: its lag behind the scene's time (s), and its turn (radians)
 uniform float uNear; // 1 draws the half in front of the planet, 0 the half behind it
 uniform float uFade; // 1, or less under the veil another planet's selection lays on this one
 uniform vec3 uDust;
@@ -38,7 +40,7 @@ varying vec3 vColour;
 
 void main() {
   float rho = uShape.x + aT * (uShape.y - uShape.x);
-  float angle = aPhase + uDrift.x * pow(rho / uShape.x, -uDrift.y) * uTime;
+  float angle = aPhase + uDrift.x * pow(rho / uShape.x, -uDrift.y) * (uTime - uStance.x) + uStance.y;
   float s = sin(angle);
   bool hide = (s > 0.0) != (uNear > 0.5);
 #ifdef GLOW
@@ -93,6 +95,8 @@ export interface Belt {
   show(visible: boolean): void;
   /** How much of its light shows: 1, or less under a veil. */
   fade(k: number): void;
+  /** The planet's stance (sky/stance.ts): its pieces are drawn at the scene time less `lag`, turned by `turn`. */
+  stance(lag: number, turn: number): void;
   /**
    * The open launchpad's coins (null: none open): a piece whose mint is not among them is drawn at SCENE.highlightDim
    * of its brightness. Called when the highlight or the model changes, never per frame; the same answer uploads nothing.
@@ -152,6 +156,7 @@ export function createBelts(sprite: Texture): Belts {
         uPx: { value: 1 },
         uShape: { value: new Vector4(p.belt.inner, p.belt.outer, p.belt.squash, p.belt.tilt) },
         uFade: { value: 1 },
+        uStance: { value: new Vector2() },
       };
       const anyGlow = p.pieces.glow.some((g) => g === 1);
       const points = (near: boolean, glow: boolean, at: number): Points => {
@@ -179,6 +184,9 @@ export function createBelts(sprite: Texture): Belts {
         },
         fade(k) {
           planet['uFade']!.value = k;
+        },
+        stance(lag, turn) {
+          (planet['uStance']!.value as Vector2).set(lag, turn);
         },
         light(mints) {
           let moved = false;

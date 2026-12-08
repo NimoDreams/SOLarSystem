@@ -26,6 +26,17 @@
   cursor: grabbing;
 }
 
+/* Over a selected planet's system, which a drag turns (round-two design, 5): the grab hand, and the grabbing hand
+   while it turns. The wide sky only: the strip never sets these. */
+.sky.sky-grab {
+  cursor: grab;
+}
+
+.sky.sky-grabbing,
+.sky.sky-grab:active {
+  cursor: grabbing;
+}
+
 /* The arrow keys and Esc act while the sky has the focus. The ring sits inside the edge, where it is never clipped,
    and is drawn by a layer above the canvases: an outline of the host itself is painted under them and never shows. */
 .sky:focus-visible {

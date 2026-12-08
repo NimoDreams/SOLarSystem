@@ -71,7 +71,7 @@ const GLOW = () => ({}) as CanvasImageSource;
 function scene(
   ctx: CanvasRenderingContext2D,
   clockSec: number,
-  planets: Record<string, { at: Dir; belt?: BeltShape }>,
+  planets: Record<string, { at: Dir; belt?: BeltShape; lag?: number; turn?: number }>,
   cam: Camera = CAM,
   o: { timeSec?: number; coins?: Record<string, Partial<CoinNow> & { as: 'piece' | 'moon' }>; hints?: number[] } = {},
 ): EffectsScene {
@@ -95,6 +95,8 @@ function scene(
       out.el = p.at.el;
       out.radius = 20;
       out.belt = p.belt ?? BELT;
+      out.lag = p.lag ?? 0;
+      out.turn = p.turn ?? 0;
       return true;
     },
   };
@@ -173,6 +175,42 @@ describe('createEffects', () => {
     const hashed = 2 * Math.PI * hash01('fresh-mint', 'landing');
     expect(Math.cos(ringAt(null, 'fresh-mint'))).toBeCloseTo(Math.cos(hashed), 6);
     expect(Math.sin(ringAt(null, 'fresh-mint'))).toBeCloseTo(Math.sin(hashed), 6);
+  });
+
+  it('on a held and turned planet the ring lands where its belt is drawn: at its own time, turned (round-two design, 5)', () => {
+    const centre = { x: 0, y: 0, z: 0 };
+    projectTo(centre, 0, 0, CAM, VP);
+    const fx = createEffects({ reducedMotion: false, glow: GLOW });
+    fx.launch({ companyId: 'p', from: null, landing: { phase: 1.25, t: 0.5 }, mint: 'b', belt: BELT }, 0);
+    const r = recorder();
+    fx.draw(scene(r.ctx, 0.5, { p: { at: { az: 0, el: 0 }, lag: 30, turn: 0.4 } }, CAM, { timeSec: 40 }));
+    const [x, y] = r.of('arc')[0]!.args as [number, number];
+    const want = 1.25 + pieceSpeed(BELT, 0.5) * (40 - 30) + 0.4;
+    const got = Math.atan2(y - centre.y, x - centre.x);
+    expect(Math.cos(got)).toBeCloseTo(Math.cos(want), 6);
+    expect(Math.sin(got)).toBeCloseTo(Math.sin(want), 6);
+  });
+
+  it('on a held and turned planet a promotion ends on the moon where the overlay draws it (round-two design, 5)', () => {
+    const moon: SkyMoon = { mint: 'm', name: null, orbit: 3, radius: 4, share: 0, speed: 0.1, phase: 0.7 };
+    const fx = createEffects({ reducedMotion: false, glow: GLOW });
+    const from = emptyCoin();
+    from.phase = 2;
+    from.t = 0.5;
+    fx.move({ kind: 'promoted', companyId: 'p', mint: 'm', from }, 0);
+    const r = recorder();
+    fx.draw(scene(r.ctx, SCENE.promoteSec * 0.99, { p: { at: { az: 0, el: 0 }, belt: { ...BELT, squash: 0.4, tilt: 0.2 }, lag: 25, turn: -0.6 } }, CAM, {
+      timeSec: 60,
+      coins: { m: { as: 'moon', phase: moon.phase, speed: moon.speed, orbit: moon.orbit, radius: moon.radius, index: 0 } },
+    }));
+    const centre = { x: 0, y: 0, z: 0 };
+    projectTo(centre, 0, 0, CAM, VP);
+    const px = VP.scale * planetScale(CAM.zoom, centre.z);
+    const at = moonPosition({ ...BELT, squash: 0.4, tilt: 0.2 }, moon, 60 - 25, -0.6);
+    const mx = centre.x + at.x * 20 * px;
+    const my = centre.y + at.y * 20 * px;
+    // The moon's disc is drawn there.
+    expect(r.of('arc').some((c) => Math.hypot(c.args[0]! - mx, c.args[1]! - my) < 1e-6)).toBe(true);
   });
 
   it('drops a launch whose planet left the model, in the air or ringing', () => {

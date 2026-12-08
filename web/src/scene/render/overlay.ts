@@ -1,7 +1,8 @@
 // The over layer, drawn with the 2D canvas above the WebGL scene: moon orbits and moons (visual direction 5.3),
 // constellation lines, names and vertex tickers (5.7), planet labels (5.2), launchpads (5.8), hover and selection rings, the focused planet's moon names and leader-line
-// notes (6.1), the open launchpad's highlight (round-two design, 4), and the double frame (5.1). Every text from the
-// published files passes through `sceneLabel` and is drawn with `fillText`.
+// notes (6.1), the open launchpad's highlight (round-two design, 4), a selected planet's turn hint (round-two design,
+// 5), and the double frame (5.1). Moons and belt rings are placed on their planet's own clock and turn (sky/stance.ts).
+// Every text from the published files passes through `sceneLabel` and is drawn with `fillText`.
 import { count } from '../../format.js';
 import { SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
@@ -10,6 +11,7 @@ import { coinName, placeMoonNames, placeTickers, planetLabel, sceneLabel, visibl
 import { launchpadSize, strokeLaunchpad } from '../sky/launchpadIcon.js';
 import { moonPosition } from '../sky/moons.js';
 import { planetOnScreen, project } from '../sky/project.js';
+import { AT_REST, outermostOrbit, type Stance } from '../sky/stance.js';
 import type { Camera, Highlight, Selection, SkyConstellation, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
 import { globeExtent } from './globe.js';
 
@@ -62,6 +64,10 @@ const NAME_SIZE = 15;
 const NAME_GAP = 12;
 /** Where the issuer note leaves its ring: up and to the right. */
 const ISSUER_NOTE_ANGLE = (-60 * Math.PI) / 180;
+/** The turn hint's arrowheads: length along the orbit and half-width across it, and line width, in hairlines. */
+const HINT_LENGTH = 6;
+const HINT_HALF = 4;
+const HINT_WIDTH = 1.3;
 
 /** Where each planet of the model is on screen this frame, in the model's order. */
 export interface Placed {
@@ -88,7 +94,14 @@ export interface OverlayScene {
   changed: boolean;
   /** The open launchpad's highlight; none (or absent) draws the sky as usual. */
   highlight?: Highlight | null;
+  /** The selected planet shows its turn hint (round-two design, 5): the wide sky only, until it is first turned. */
+  turnHint: boolean;
+  /** Each planet's stance (sky/stance.ts); absent, every planet is at rest. */
+  stance?: (planetId: string) => Readonly<Stance>;
 }
+
+/** A planet's stance in a scene. */
+const stanceIn = (s: OverlayScene, id: string): Readonly<Stance> => s.stance?.(id) ?? AT_REST;
 
 /**
  * The line an open launchpad's planet carries under its label: how many of the launchpad's coins it has in the sky
@@ -258,8 +271,9 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   ): void {
     const unit = p.place.radius * px;
     const focused = s.selection.planet === p.id;
+    const st = stanceIn(s, p.id);
     for (const m of p.moons) {
-      const at = moonPosition(p.belt, m, s.timeSec);
+      const at = moonPosition(p.belt, m, s.timeSec - st.lag, st.turn);
       const mx = x + at.x * unit;
       const my = y + at.y * unit;
       if (hidden(mx, my)) continue;
@@ -302,8 +316,9 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     ctx.font = italic(size);
     const unit = p.place.radius * px;
     const names = p.moons.map((m) => coinName(m.name, m.mint));
+    const st = stanceIn(s, p.id);
     const moons = p.moons.map((m, i) => {
-      const at = moonPosition(p.belt, m, s.timeSec);
+      const at = moonPosition(p.belt, m, s.timeSec - st.lag, st.turn);
       return { x: x + at.x * unit, y: y + at.y * unit, r: m.radius * px, w: ctx.measureText(names[i]!).width };
     });
     const places = placeMoonNames(moons, fixed, { gap: SCENE.moonNameGap * hair, h: size * SCENE.tickerLine });
@@ -374,10 +389,45 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       if (mint === null) continue;
       const i = p.pieces.mints.indexOf(mint);
       if (i < 0) continue;
-      const at = piecePosition(p.belt, p.pieces, i, s.timeSec);
+      const st = stanceIn(s, p.id);
+      const at = piecePosition(p.belt, p.pieces, i, s.timeSec - st.lag, st.turn);
       const unit = p.place.radius * px;
       ring(ctx, x + at.x * unit, y + at.y * unit, (p.pieces.size[i]! / 2) * px + 4 * hair, colour, width * hair);
     }
+  }
+
+  /**
+   * The selected planet's turn hint (round-two design, 5): two small gold arrowheads at the left and right ends of its
+   * outermost orbit, each pointing along the orbit the way its moons go round, fading between hintAlphaMin and full
+   * over hintPulseSec on the scene's own clock (which runs on while the planet is held); steady under reduced motion.
+   * Only on the wide sky, while `turnHint` is on, for a planet with moons or pieces.
+   */
+  function drawTurnHint(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number, hair: number): void {
+    if (!s.turnHint || compact) return;
+    const rho = outermostOrbit(p);
+    if (!(rho > 0)) return;
+    const a = rho * p.place.radius * px;
+    const ct = Math.cos(p.belt.tilt);
+    const st = Math.sin(p.belt.tilt);
+    const wave = 0.5 + 0.5 * Math.cos((2 * Math.PI * s.timeSec) / SCENE.hintPulseSec);
+    ctx.globalAlpha = o.reducedMotion || !Number.isFinite(wave) ? 1 : SCENE.hintAlphaMin + (1 - SCENE.hintAlphaMin) * wave;
+    ctx.strokeStyle = PALETTE['--gold'];
+    ctx.lineWidth = HINT_WIDTH * hair;
+    const length = HINT_LENGTH * hair;
+    const half = HINT_HALF * hair;
+    for (const side of [1, -1]) {
+      // The end of the long axis, and the way round the orbit there (its tangent, the way the angle grows).
+      const ex = x + side * a * ct;
+      const ey = y + side * a * st;
+      const dx = -side * st;
+      const dy = side * ct;
+      ctx.beginPath();
+      ctx.moveTo(ex - dx * length + dy * half, ey - dy * length - dx * half);
+      ctx.lineTo(ex, ey);
+      ctx.lineTo(ex - dx * length - dy * half, ey - dy * length + dx * half);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** How lit a constellation is now: toward 1 while it is hovered or selected, over `lineEaseSec` (at once when still). */
@@ -703,6 +753,10 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         }
       }
       frame = null;
+      if (chosen >= 0 && placed.seen[chosen] === 1) {
+        const px = placed.px[chosen]! * placed.k[chosen]!;
+        drawTurnHint(ctx, s, model.planets[chosen]!, placed.x[chosen]!, placed.y[chosen]!, px, px * hairOfZoom);
+      }
 
       drawConstellationLines(ctx, s);
       drawFactories(ctx, s);
