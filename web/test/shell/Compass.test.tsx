@@ -110,7 +110,7 @@ describe('the compass strip', () => {
     expect(isFollowing()).toBe(true);
     const vp: Viewport = { w: 1600, h: 900, scale: 1 };
     const half = halfViewDeg({ az: 0, tilt: 0, zoom: 1 }, vp);
-    expect(half).toBeCloseTo((Math.atan(800 / 953) * 180) / Math.PI);
+    expect(half).toBeCloseTo((2 * Math.atan(1600 / (4 * 953)) * 180) / Math.PI);
 
     move({ az: 0, tilt: 0, zoom: 1 }, vp);
     expect(fills[0]!.getAttribute('visibility')).toBe('visible');

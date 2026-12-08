@@ -126,7 +126,8 @@ void main() {
     return;
   }
   float yc = y * uCam.z - z * uCam.y;
-  vec2 p = uMiddle + vec2(uFocal * x / zc, -uFocal * yc / zc);
+  float kp = 2.0 / (1.0 + zc);
+  vec2 p = uMiddle + vec2(uFocal * x * kp, -uFocal * yc * kp);
   gl_Position = projectionMatrix * vec4(p, 0.0, 1.0);
   float wave = uTwinkle * sin(uTime * (0.7 + 1.6 * aSeed) + 40.0 * aSeed);
 #ifdef GLOW

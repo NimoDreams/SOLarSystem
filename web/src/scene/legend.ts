@@ -184,6 +184,12 @@ const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 const countWord = (n: number): string => COUNT_WORDS[n] ?? String(n);
 
 /**
+ * How many degrees of sky the opening view shows across a window of the reference frame's width (1600 px), with focal
+ * length `focal` in reference px: the stereographic projection's `2 * 2 atan(w / (4 f))`, rounded.
+ */
+const viewAcrossDeg = (focal: number): number => Math.round((4 * Math.atan(1600 / (4 * focal)) * 180) / Math.PI);
+
+/**
  * What each mark of the sky means, printed on "How it works". Every number in a text comes from SCENE, the rules or
  * REPLAY_LEGEND; a text takes them as arguments (the real ones by default) so a test can build it from others. An
  * entry shown in 'constellations' or 'replay' is printed only once that is on.
@@ -315,9 +321,10 @@ export const LEGEND: ReadonlyArray<{
   {
     id: 'not-drawn',
     title: 'What is not drawn',
-    text: (_s = SCENE, r = RULES) =>
+    text: (s = SCENE, r = RULES) =>
       `Faded memecoins, quiet for more than ${r.fadeAfterDays.value} days, are not drawn. They stay in the tables, and one that trades again returns to its belt. ` +
-      'The sky goes all the way round you: the planets behind you, with their memecoins, are still there, a turn away.',
+      'The sky goes all the way round you: the planets behind you, with their memecoins, are still there, a turn away. ' +
+      `In the opening view about ${viewAcrossDeg(s.focalRef)} degrees of it show from side to side (more on a very wide window), drawn as a stereographic map: the edges of the view are stretched only a little, so they keep close pace with the middle while the sky turns.`,
   },
   {
     id: 'keys',

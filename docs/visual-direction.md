@@ -20,9 +20,11 @@ What the owner valued, in their words: the atlas is "easy to look at for extende
 
 - The viewer is at the origin looking outward. Every object has a direction: azimuth (left/right, full circle) and elevation (up/down).
 - Azimuth 0° is "straight ahead" and is where the app opens.
-- Projection is a simple perspective (gnomonic) camera with a horizontal field of view of 80° at rest (focal length 953 px in the reference frame).
+- Projection is stereographic: a direction θ from the centre of the view is drawn `2 f tan(θ / 2)` from it, with focal length f = 953 px in the reference frame, so the horizontal field of view is about 91° at rest at 1600 px. The wide sky, the phone strip, the stars' shader and picking all use it.
 - The viewer can turn the full 360° left and right. Tilt is limited to ±30°.
 - No flying. The camera only turns and narrows its field of view (zoom).
+
+*Note, 8 Dec 2026 (polish round two):* the projection was a simple perspective (gnomonic) camera, `f tan(θ)`, 80° across at rest. It stretched the edges of the view, so while the sky turned they moved about 1.7 times as fast as the centre, which was uncomfortable to watch. The stereographic projection keeps the centre's size and moves the edges about 1.2 times the centre.
 
 ### 2.2 Where things sit
 
@@ -48,7 +50,7 @@ A small planet with a recent spike must be able to reach the first screen (the o
 
 Spacing: each planet claims an arc proportional to `radius × 3.4 + 34`, and all arcs are normalised to fill the full circle. Big planets therefore get more room and belts rarely collide. Elevation alternates in pairs (two up, two down): ±1.5° for planets with radius over 28 px, a random ±3° to ±9° for smaller ones.
 
-A planet's on-screen scale is `zoom × (0.55 + 0.45 / z)` where `z` is its depth along the view axis (1 at screen centre). This damps the edge stretch of the projection.
+A planet's on-screen scale is `zoom × (0.55 + 0.45 × 2 / (1 + z))` where `z` is its depth along the view axis (1 at screen centre). This damps the edge stretch of the projection. (Under the gnomonic projection, before 8 Dec 2026, it was `zoom × (0.55 + 0.45 / z)`.)
 
 Draw planets smallest first so large ones overlap small ones.
 

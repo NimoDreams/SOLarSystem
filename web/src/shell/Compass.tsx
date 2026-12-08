@@ -4,9 +4,12 @@
 // the function the strip gives it, which moves a few attributes; while planets glide to new ranks it moves their dots
 // the same way. A launch sends a gold ring out from its planet's dot.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type MouseEvent, type ReactNode } from 'react';
-import { SCENE } from '../scene/legend.js';
+import { halfViewDeg } from '../scene/sky/project.js';
 import type { Camera, Viewport } from '../scene/types.js';
 import './shell.css';
+
+/** Half the field of view across, in degrees: the projection's own, so the bracket matches the view. */
+export { halfViewDeg };
 
 /** A planet as the strip draws it. `colour` is its first issuer's colour property (`--issuer-…`); `label` its name for assistive technology. */
 export interface CompassPlanet {
@@ -62,7 +65,6 @@ const MARK_SIDE = 12;
 const MARK_Y = 22;
 /** The width drawn for before the strip is measured (and where nothing measures it, as in tests). */
 const UNMEASURED = 1200;
-const RAD = Math.PI / 180;
 
 /** A dot's radius: `1.3 + planetRadius × 0.13` (visual direction 7.5). */
 export const dotRadius = (planetRadius: number): number => 1.3 + planetRadius * 0.13;
@@ -72,12 +74,6 @@ const xOf = (az: number, w: number): number => ((az + 180) / 360) * w;
 
 /** An azimuth wrapped into [-180, 180). */
 const wrap = (az: number): number => az - 360 * Math.floor((az + 180) / 360);
-
-/** Half the field of view across, in degrees: where the edge of the screen is from the centre. */
-export function halfViewDeg(camera: Camera, vp: Viewport): number {
-  const focal = SCENE.focalRef * vp.scale * camera.zoom;
-  return focal > 0 ? Math.atan(vp.w / 2 / focal) / RAD : 180;
-}
 
 /** An eight-point star round (0, 0) as a path: points `outer` out on the axes and diagonals, `inner` between them. */
 function eightPoint(outer: number, inner: number): string {
