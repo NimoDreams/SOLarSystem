@@ -133,8 +133,11 @@ describe('stylesheets', () => {
     const tile = Number(/width:\s*(\d+)px/.exec(rules(sheet, '.link-tile-small')[0]!)![1]);
     const gap = Number(/gap:\s*(\d+)px/.exec(rules(sheet, '.link-icons-small')[0]!)![1]);
     const width = Number(/(?:^|[;\s])width:\s*(\d+)px/.exec(links)![1]);
-    expect(width).toBeGreaterThanOrEqual(3 * tile + 2 * gap);
-    expect(Number(/padding-left:\s*(\d+)px/.exec(links)![1])).toBeGreaterThanOrEqual(8);
+    const padding = Number(/padding-left:\s*(\d+)px/.exec(links)![1]);
+    expect(padding).toBeGreaterThanOrEqual(8);
+    // Every box is border-box (base.css): the padding is inside the width, so the tiles have what is left.
+    expect(declares(css('theme/base.css'), 'box-sizing', 'border-box')).toBe(true);
+    expect(width - padding).toBeGreaterThanOrEqual(3 * tile + 2 * gap);
     expect(declares(rules(sheet, '.mini-table td')[0]!, 'white-space', 'nowrap')).toBe(true);
   });
 
