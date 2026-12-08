@@ -365,8 +365,11 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
   const small = planet('small', { az: 12, el: 21 }, 10, { moons: [moon('s1', 2.95, 0.5)] });
   const BIG = { x: 800, y: 450 };
 
-  /** The scene in the model's order (smallest first): `smallAt` places the small planet, `seen` is [small, big]. */
-  function pair(o: { selected?: string; smallAt?: { x: number; y: number }; seen?: [number, number] } = {}): OverlayScene {
+  /**
+   * The scene in the model's order (smallest first): `smallAt` places the small planet, `seen` is [small, big], and
+   * `smallPx` and `smallK` are the small planet's css px per reference px and glide size (1 when not given).
+   */
+  function pair(o: { selected?: string; smallAt?: { x: number; y: number }; seen?: [number, number]; smallPx?: number; smallK?: number } = {}): OverlayScene {
     const at = o.smallAt ?? { x: 900, y: 400 };
     const m = model([big, small]);
     expect(m.planets.map((p) => p.id)).toEqual(['small', 'big']);
@@ -375,8 +378,8 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
       placed: {
         x: Float32Array.of(at.x, BIG.x),
         y: Float32Array.of(at.y, BIG.y),
-        px: Float32Array.of(1, 1),
-        k: Float32Array.of(1, 1),
+        px: Float32Array.of(o.smallPx ?? 1, 1),
+        k: Float32Array.of(o.smallK ?? 1, 1),
         seen: Uint8Array.from(o.seen ?? [1, 1]),
       },
       cam: { ...CAM, zoom: 1 },
@@ -481,6 +484,23 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
     expect(arcsAtMoon(run(pair()))).toBeGreaterThan(0);
     // A planet that is not seen hides nothing.
     expect(arcsAtMoon(run(pair({ smallAt, seen: [0, 1] })))).toBeGreaterThan(0);
+  });
+
+  it('a gliding planet clears, and hides a neighbour\u2019s moon, at the size it has reached: px times k', () => {
+    const at = moonPosition(big.belt, big.moons[0]!, 0);
+    const m = { x: BIG.x + at.x * big.place.radius, y: BIG.y + at.y * big.place.radius };
+    const unscaled = globeExtent(small) + SCENE.orbitClear;
+    const r = unscaled * 2 * 1.5;
+    // The small planet at 2 css px per reference px, drawn mid-glide at 1.5 times that size (k).
+    const glide = (dx: number): OverlayScene => pair({ smallAt: { x: m.x + dx, y: m.y }, smallPx: 2, smallK: 1.5 });
+    const smallClears = (ops: Op[], dx: number): number[] => clears(ops).filter((q) => q.x === Math.fround(m.x + dx)).map((q) => q.r);
+    expect(smallClears(run(glide(r - 0.5)), r - 0.5)).toEqual([r]);
+    const arcsAtMoon = (ops: Op[]): number => ops.filter((o) => o.op === 'arc' && Math.abs(o.x - m.x) < 1e-3 && Math.abs(o.y - m.y) < 1e-3).length;
+    // Its moon is inside the scaled disc but outside the disc at px alone, and at k alone: hidden only by the scaled one.
+    expect(r - 0.5).toBeGreaterThan(unscaled * 2);
+    expect(arcsAtMoon(run(glide(r - 0.5)))).toBe(0);
+    // Just outside the scaled disc the moon is drawn.
+    expect(arcsAtMoon(run(glide(r + 0.5)))).toBeGreaterThan(0);
   });
 });
 
@@ -597,6 +617,32 @@ describe('a selected planet\u2019s moon names keep off its notes and label (poli
     expect(() => createOverlay().draw(r.ctx, sky(bare, 0))).not.toThrow();
     expect(r.texts.map((t) => t.text)).toEqual(['BARE', '0 bodies']);
     expect(r.calls.filter((c) => c.kind === 'stroke').map((c) => c.text)).toEqual(['BARE', '0 bodies']);
+  });
+
+  it('a selected planet with moons but no belt and no named issuer keeps every moon name off its label, and draws no note', () => {
+    // The fixed boxes are the label alone: drawNotes returns none.
+    const lone = planet('lone', { az: 10, el: 20 }, 30, {
+      bodies: 3,
+      rings: [{ colour: '#7fc0ae', issuer: '', radius: 35, width: 2 }],
+      moons: full.moons,
+    });
+    const label = ['LONE', '3 bodies'];
+    const ov = createOverlay();
+    const named = new Set<string>();
+    for (const t of TIMES) {
+      const r = recorder({ perPx: true });
+      expect(() => ov.draw(r.ctx, sky(lone, t)), `at ${t}`).not.toThrow();
+      const drawn = r.texts.map((x) => x.text);
+      for (const want of label) expect(drawn.filter((x) => x === want), `${want} at ${t}`).toHaveLength(1);
+      // No note: only the label and moon names are written.
+      for (const x of drawn) expect([...label, ...MOONS], `${x} at ${t}`).toContain(x);
+      const fixed = r.texts.filter((x) => label.includes(x.text)).map(boxOf);
+      for (const n of r.texts.filter((x) => MOONS.includes(x.text))) {
+        named.add(n.text);
+        for (const f of fixed) expect(overlap(boxOf(n), f), `${n.text} at ${t}`).toBe(false);
+      }
+    }
+    expect([...named].sort()).toEqual([...MOONS].sort());
   });
 
   it('compact still draws no moon names and no notes', () => {

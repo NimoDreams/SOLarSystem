@@ -86,7 +86,8 @@ export const SCENE = {
   // size tall, a line of text: the box decides which side of its star or moon is free, and whether the text is hidden
   // (polish design, goals 4 and 5).
   tickerLine: 1.2,
-  // The gap between a selected planet's moon and its name, in reference px (polish design, goal 5).
+  // The gap between a selected planet's moon and its name, in hairlines: scaled with the planet and the zoom as the
+  // orbit lines are (polish design, goal 5).
   moonNameGap: 5,
   moonRadiusMin: 3,
   moonRadiusShare: 0.25,
@@ -271,7 +272,10 @@ export const LEGEND: ReadonlyArray<{
       `A moon's size is how much it traded over ${ROLLING_WINDOW}: a radius of ${s.moonRadiusMin} pixels at ${usd(s.moonVolumeMinUsd)} or less, ` +
       `growing on a logarithmic scale up to ${pct(s.moonRadiusShare)} of its planet's radius at ${usd(s.moonVolumeMaxUsd)} or more. ` +
       `Around a small planet, where that share is under ${s.moonRadiusMin} pixels, every moon is drawn at ${s.moonRadiusMin} pixels. ` +
-      'Moons further out move more slowly, down to a slowest pace that the outermost moons share.',
+      'Moons further out move more slowly, down to a slowest pace that the outermost moons share. ' +
+      'A moon passing behind another planet is not drawn until it comes out; selecting its planet shows all its moons and its orbits whole. ' +
+      "On the wide sky a selected planet's moons are named beside them, and a name is left out while it would cover a note, the planet's label or another name; the panel lists every moon. " +
+      'With reduced motion turned on moons stand still, so what is hidden stays hidden.',
   },
   {
     id: 'stars',
@@ -292,7 +296,7 @@ export const LEGEND: ReadonlyArray<{
       'Which stock sits at which point means nothing: the choice is arbitrary, and it is not a ranking or a recommendation. ' +
       'When a stock at a point is no longer a star, another stock takes its place; with none left, the lines still meet there and no star is drawn. ' +
       'The constellations are hand-made tributes, not data. ' +
-      `Hovering one brightens it. On the wide sky, selecting one turns the sky to it and zooms in ${s.constellationZoom} times, names the stock at each point and lists them in the panel. ` +
+      `Hovering one brightens it. On the wide sky, selecting one turns the sky to it and zooms in ${s.constellationZoom} times, names the stock at each point where its ticker has room (one with no free side is left out) and lists them all in the panel. ` +
       'In the sky strip on a small screen, selecting one turns the strip up to it without zooming in, and only the panel names its stocks. ' +
       'With reduced motion turned on its lines stay still.',
   },

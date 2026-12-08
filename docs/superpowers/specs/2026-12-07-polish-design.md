@@ -98,5 +98,7 @@ What differs from the text above, or was left to the builder:
 - **Left for round two**: a moon of an unselected planet can pass over that planet's own ticker; a selected planet's
   moon can pass behind the issuer notes' leader lines, and a moon name can run across them; a ticker can touch a
   selected member star's selection ring; and, older than this round, turning reduced motion on during a glide leaves
-  a followed camera target at the mid-glide place. Tighter orbits and the owner-kept token list stay follow-ups as
-  above.
+  a followed camera target at the mid-glide place. Under reduced motion moons stand still, so what goals 1 and 5
+  hide stays hidden, not momentary: a moon behind another planet until its own planet is selected, a blocked moon
+  name while its planet stays selected (the panel lists every moon); whether to hide less there is left for round two
+  to decide. Tighter orbits and the owner-kept token list stay follow-ups as above.

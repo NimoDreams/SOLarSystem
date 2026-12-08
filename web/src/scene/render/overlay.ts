@@ -446,8 +446,9 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
 
   /**
    * The selected constellation's vertex tickers, placed by `placeTickers` among its vertices and lines in view (a line
-   * with an end behind the viewer blocks nothing), clear of the selected star's own label. Returns the right-most x they reach: every ticker drawn, and the
-   * selected star's own label when that star is seated here; negative infinity when there is none.
+   * with an end behind the viewer blocks nothing), clear of the selected star's own label. Returns the right-most x
+   * they reach: every ticker drawn, and the selected star's own label when that star is seated here; negative infinity
+   * when there is none.
    */
   function drawTickers(
     ctx: CanvasRenderingContext2D,

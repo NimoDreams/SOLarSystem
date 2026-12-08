@@ -117,7 +117,7 @@ describe('LEGEND', () => {
 
   it('says what selecting a constellation does on the wide sky and in the sky strip', () => {
     const t = LEGEND.find((e) => e.id === 'constellations')!.text();
-    expect(t).toContain(`On the wide sky, selecting one turns the sky to it and zooms in ${String(SCENE.constellationZoom)} times, names the stock at each point`);
+    expect(t).toContain(`On the wide sky, selecting one turns the sky to it and zooms in ${String(SCENE.constellationZoom)} times, names the stock at each point where its ticker has room (one with no free side is left out) and lists them all in the panel`);
     expect(t).toContain('In the sky strip on a small screen, selecting one turns the strip up to it without zooming in, and only the panel names its stocks');
   });
 
