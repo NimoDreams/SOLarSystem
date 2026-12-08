@@ -2,6 +2,7 @@
 // exist, and the page says so. Every use is behind `import.meta.env.DEV`, so a production build leaves this file out.
 import type { Body } from '@solarsystem/shared';
 import type { CompanyView } from '../data/merge.js';
+import { replayLabel, replayMode } from './replay.js';
 
 export const STRESS_LABEL = 'Stress test: sample bodies repeated';
 export const MOONS_LABEL = 'Test scene: sample moons repeated';
@@ -63,4 +64,10 @@ export function repeatMoons(companies: ReadonlyArray<CompanyView>, perPlanet: nu
 export function testSceneNote(stress: number | null, replayLabel: string | null, crowded: number | null): string | null {
   const labels = [stress !== null ? STRESS_LABEL : replayLabel, crowded !== null ? MOONS_LABEL : null].filter((l) => l !== null);
   return labels.join('; ') || null;
+}
+
+/** The same note, read from a page's query string: what the tables page says while a test scene is on (dev only). */
+export function testSceneNoteFor(search: string): string | null {
+  const mode = replayMode(search);
+  return testSceneNote(stressTarget(search), mode === null ? null : replayLabel(mode), moonsTarget(search));
 }
