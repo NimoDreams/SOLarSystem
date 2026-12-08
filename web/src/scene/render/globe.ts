@@ -63,7 +63,8 @@ export function drawGlobe(p: SkyPlanet, look: GlobeLook): HTMLCanvasElement {
   const hair = look.zoom > 0 ? look.zoom ** -0.6 : 1;
   ctx.setTransform(resolution, 0, 0, resolution, side / 2, side / 2);
 
-  // 1. Issuer atmosphere: a faint disc and a solid ring for each issuer. A ring's radius is its inner edge.
+  // 1. Issuer atmosphere: a faint disc and a solid ring, in ink, when the planet has an issuer. A ring's radius is its
+  // inner edge.
   for (const ring of p.rings) {
     ctx.fillStyle = withAlpha(ring.colour, look.lit ? DISC_ALPHA_LIT : DISC_ALPHA);
     ctx.beginPath();

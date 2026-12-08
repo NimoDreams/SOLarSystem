@@ -38,6 +38,10 @@ export const SCENE = {
   starCapMaxUsd: 1_000_000_000_000,
   maxFlights: 12,
   labelMaxChars: 24,
+  // A planet's one issuer ring (round-two design, 2): wider by issuerRingStep of the one-issuer width for each issuer
+  // more, up to issuerRingWidest issuers.
+  issuerRingStep: 0.6,
+  issuerRingWidest: 4,
 
   // Events (visual direction 5.2, 5.8, 7.5): an arrival is shown when it is new to the list and the list before was
   // seen at most arrivalGapSec earlier on the data's clock (a longer gap starts afresh); a launch also needs to be
@@ -238,10 +242,10 @@ export const LEGEND: ReadonlyArray<{
   {
     id: 'rings',
     title: 'Rings',
-    text: () =>
-      "Each ring around a planet is one issuer of its tokens, in that issuer's colour, the same colour it has in the tables. " +
-      'Rings run from the inside out in the same issuer order on every planet. ' +
-      'When a planet has many issuers, its rings get thinner so that they fit together around it.',
+    text: (s = SCENE) =>
+      'A planet whose stock tokens come from at least one issuer wears a single ring in the ink of the sky. ' +
+      `Its width says how many issuers there are: for each issuer after the first it is ${pct(s.issuerRingStep)} wider than a single issuer's ring, up to ${s.issuerRingWidest} issuers, so a planet with more than that wears the widest ring. ` +
+      'A selected planet names its issuers in a note above it. The cards and tables show each issuer by name, beside its colour.',
   },
   {
     id: 'body-colour',

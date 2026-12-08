@@ -10,9 +10,9 @@ import type { Camera, Viewport } from '../../src/scene/types.js';
 afterEach(cleanup);
 
 const PLANETS: CompassPlanet[] = [
-  { id: 'nvidia', az: 0, radius: 46, colour: '--issuer-xstocks', surging: true, label: 'NVDA' },
-  { id: 'tesla', az: 12.5, radius: 20, colour: '--issuer-ondo', surging: false, label: 'TSLA' },
-  { id: 'apple', az: -170, radius: 7, colour: '--issuer-unknown', surging: false, label: 'AAPL' },
+  { id: 'nvidia', az: 0, radius: 46, surging: true, label: 'NVDA' },
+  { id: 'tesla', az: 12.5, radius: 20, surging: false, label: 'TSLA' },
+  { id: 'apple', az: -170, radius: 7, surging: false, label: 'AAPL' },
 ];
 
 /** A strip whose camera the test moves: `move` calls what the strip asked to be told, as the sky's frames do. */
@@ -51,12 +51,14 @@ function placeStrip(strip: Element): void {
 }
 
 describe('the compass strip', () => {
-  it('has one dot per planet, each named by its ticker, in its first issuer\'s colour, sized by its planet', () => {
+  it('has one dot per planet, each named by its ticker, in ink, sized by its planet', () => {
     const { strip } = setup();
     const dots = within(strip).getAllByRole('listitem');
     expect(dots.map((d) => d.getAttribute('aria-label')).sort()).toEqual(['AAPL', 'NVDA', 'TSLA']);
+    // Every dot has the ink fill class and none an issuer's colour.
+    for (const d of dots) expect(d.getAttribute('class')).toBe('compass-dot');
+    expect(strip.querySelectorAll('[class*="compass-issuer-"]')).toHaveLength(0);
     const nvda = within(strip).getByRole('listitem', { name: 'NVDA' });
-    expect(nvda.getAttribute('class')).toBe('compass-dot compass-issuer-xstocks');
     expect(Number(nvda.getAttribute('r'))).toBeCloseTo(1.3 + 46 * 0.13);
     expect(dotRadius(7)).toBeCloseTo(2.21);
     // Azimuth 0 in the middle of the 1,200 px drawn before measuring; -170 near the left end.
@@ -145,6 +147,12 @@ describe('the compass strip', () => {
     expect(rings[0]!.closest('[aria-hidden="true"]')).not.toBeNull();
     // Each ring is in its dot's group, so it moves with the dot while the planet glides.
     expect(rings[0]!.parentElement).toBe(within(strip).getByRole('listitem', { name: 'TSLA' }).parentElement);
+  });
+
+  it('fills every dot with the ink, and keeps no issuer colour for the strip', () => {
+    const sheet = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'shell', 'shell.css'), 'utf8');
+    expect(sheet).toMatch(/\.compass-dot \{\s*fill: var\(--ink\);/);
+    expect(sheet).not.toContain('compass-issuer-');
   });
 
   it('grows and fades a launch ring over the landing ring\'s time, and holds it still under reduced motion', () => {

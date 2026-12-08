@@ -43,7 +43,7 @@ const NOTE_REACH = 22;
 const NOTE_RISE = 24;
 const NOTE_TAIL = 10;
 const NOTE_GAP = 4;
-/** Clear space between the focused planet's top and its lowest issuer note, and between notes, in reference px. */
+/** Clear space between the focused planet's top and its issuer note, in reference px. */
 const NOTE_CLEAR = 18;
 const NOTE_LINE_STYLE = ink(0.6);
 const NOTE_LINE_WIDTH = 0.7;
@@ -56,7 +56,7 @@ const LINE_GLOW = 6;
 /** Its name: size in reference px, and the gap between the shape's right edge and the name. */
 const NAME_SIZE = 15;
 const NAME_GAP = 12;
-/** Where the issuer notes leave their rings: up and to the right. */
+/** Where the issuer note leaves its ring: up and to the right. */
 const ISSUER_NOTE_ANGLE = (-60 * Math.PI) / 180;
 
 /** Where each planet of the model is on screen this frame, in the model's order. */
@@ -294,7 +294,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
 
   /**
    * The focused planet's leader-line notes (visual direction 6.1): "new arrivals" at the belt's outer edge in gold
-   * (the zone where launches land), "oldest" at its inner edge, and each issuer's name beside its ring in its colour.
+   * (the zone where launches land), "oldest" at its inner edge, and one note in ink naming its issuers, led from its ring.
    * Returns the box of every note's text it wrote.
    */
   function drawNotes(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number): Box[] {
@@ -320,29 +320,24 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       out.push(note(ctx, k, h, { x: ix, y: iy }, { x: elbow, y: iy + NOTE_RISE * k }, -1, 'oldest', OLDEST_STYLE, NOTE_LINE_STYLE));
     }
 
-    // Issuer notes above the planet, clear of the globe and the belt: the outermost ring's note nearest, so no
-    // leader crosses another.
-    const named = p.rings.filter((r) => sceneLabel(r.issuer) !== '');
-    if (named.length === 0) return out;
-    const outerMid = (named.at(-1)!.radius + named.at(-1)!.width / 2) * px;
-    const top = y - Math.max(beltDrop(p) * unit, globeExtent(p) * px) - NOTE_CLEAR * k;
-    const textX = x + outerMid * Math.cos(ISSUER_NOTE_ANGLE) + NOTE_REACH * k;
-    const line = size * 1.5;
-    named.forEach((r, i) => {
-      const mid = (r.radius + r.width / 2) * px;
-      const anchor = { x: x + mid * Math.cos(ISSUER_NOTE_ANGLE), y: y + mid * Math.sin(ISSUER_NOTE_ANGLE) };
-      const row = top - (named.length - 1 - i) * line;
-      ctx.strokeStyle = r.colour;
-      ctx.beginPath();
-      ctx.moveTo(anchor.x, anchor.y);
-      ctx.lineTo(anchor.x, row);
-      ctx.lineTo(textX - NOTE_GAP * k, row);
-      ctx.stroke();
-      ctx.textAlign = 'left';
-      const text = sceneLabel(r.issuer);
-      haloText(ctx, text, textX, row, r.colour, k);
-      out.push({ x: textX, y: row - h / 2, w: ctx.measureText(text).width, h });
-    });
+    // The issuer note above the planet, clear of the globe and the belt, its leader from the ring up and to the right.
+    // Its text was made from names through `sceneLabel` (see SkyPlanet.rings).
+    const ring = p.rings[0];
+    const text = ring?.issuer ?? '';
+    if (ring === undefined || text === '') return out;
+    const mid = (ring.radius + ring.width / 2) * px;
+    const anchor = { x: x + mid * Math.cos(ISSUER_NOTE_ANGLE), y: y + mid * Math.sin(ISSUER_NOTE_ANGLE) };
+    const row = y - Math.max(beltDrop(p) * unit, globeExtent(p) * px) - NOTE_CLEAR * k;
+    const textX = anchor.x + NOTE_REACH * k;
+    ctx.strokeStyle = NOTE_LINE_STYLE;
+    ctx.beginPath();
+    ctx.moveTo(anchor.x, anchor.y);
+    ctx.lineTo(anchor.x, row);
+    ctx.lineTo(textX - NOTE_GAP * k, row);
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    haloText(ctx, text, textX, row, PALETTE['--ink'], k);
+    out.push({ x: textX, y: row - h / 2, w: ctx.measureText(text).width, h });
     return out;
   }
 

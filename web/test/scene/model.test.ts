@@ -11,7 +11,7 @@ import { factoryDirs, starDir } from '../../src/scene/sky/layout.js';
 import { beltShape } from '../../src/scene/sky/belt.js';
 import { buildSky, seatModel, seatPlanet } from '../../src/scene/sky/model.js';
 import { moonRadius } from '../../src/scene/sky/moons.js';
-import { issuerRings } from '../../src/scene/sky/rings.js';
+import { issuerRing } from '../../src/scene/sky/rings.js';
 import { company, planetEntry, system } from '../data-fixtures.js';
 import { sampleFiles } from '../data-fixtures.js';
 
@@ -81,24 +81,46 @@ describe('buildSky', () => {
     expect([standIn.body, standIn.dark]).toEqual(['#9aa0a8', '#4a4f58']);
   });
 
-  it("puts a planet's issuers on rings in issuer order, each in its palette colour", () => {
+  it("gives a planet with issuers one ring in ink, as wide as its count of issuers says, its note naming them in issuer order", () => {
     const issuer = (id: string, name: string) => ({ id, name, tokens: [] });
     const cs = views([
       company({
         id: 'p',
-        issuers: [issuer('zeta-co', 'Zeta'), issuer('unknown', 'Unknown'), issuer('ondo-tokenized-assets', 'Ondo'), issuer('xstocks-ecosystem', 'xStocks')],
+        issuers: [issuer('zeta-co', 'Zeta'), issuer('ondo-tokenized-assets', 'Ondo'), issuer('xstocks-ecosystem', 'xStocks')],
         planet: planetEntry(),
       }),
     ]);
     const [p] = buildSky({ companies: cs, moons: [], nowSec: NOW }).planets;
-    const geometry = issuerRings(p!.place.radius, 4);
-    expect(p!.rings).toEqual([
-      { colour: PALETTE['--issuer-xstocks'], issuer: 'xStocks', ...geometry[0] },
-      { colour: PALETTE['--issuer-ondo'], issuer: 'Ondo', ...geometry[1] },
-      { colour: PALETTE['--issuer-4'], issuer: 'Zeta', ...geometry[2] },
-      { colour: PALETTE['--issuer-unknown'], issuer: 'Unknown', ...geometry[3] },
-    ]);
+    expect(p!.rings).toHaveLength(1);
+    expect(p!.rings[0]!.colour).toBe(PALETTE['--ink']);
+    expect(p!.rings[0]).toEqual({ colour: PALETTE['--ink'], issuer: 'Issued by xStocks, Ondo and Zeta', ...issuerRing(p!.place.radius, 3) });
     expect(p!.body).toBe(planetColours('p').body);
+  });
+
+  it('gives a planet with no issuer no ring', () => {
+    const [p] = buildSky({ companies: views([company({ id: 'p', issuers: [], planet: planetEntry() })]), moons: [], nowSec: NOW }).planets;
+    expect(p!.rings).toEqual([]);
+  });
+
+  it('an issuer with an empty name still widens the ring, but is not named; with only such issuers there is a ring and no note', () => {
+    const issuer = (id: string, name: string) => ({ id, name, tokens: [] });
+    const one = views([company({ id: 'p', issuers: [issuer('ondo-tokenized-assets', 'Ondo'), issuer('blank-co', '\u200b')], planet: planetEntry() })]);
+    const [p] = buildSky({ companies: one, moons: [], nowSec: NOW }).planets;
+    expect(p!.rings).toEqual([{ colour: PALETTE['--ink'], issuer: 'Issued by Ondo', ...issuerRing(p!.place.radius, 2) }]);
+    const none = views([company({ id: 'q', issuers: [issuer('blank-co', '')], planet: planetEntry() })]);
+    const [q] = buildSky({ companies: none, moons: [], nowSec: NOW }).planets;
+    expect(q!.rings).toEqual([{ colour: PALETTE['--ink'], issuer: '', ...issuerRing(q!.place.radius, 1) }]);
+  });
+
+  it('six issuers: a ring no wider than four issuers\u2019, a note that ends "and 3 more", and no issuer colour', () => {
+    const names = ['xStocks', 'Ondo', 'Backpack', 'Delta', 'Echo', 'Foxtrot'];
+    const cs = views([company({ id: 'p', issuers: names.map((n, i) => ({ id: `issuer-${i}`, name: n, tokens: [] })), planet: planetEntry() })]);
+    const [p] = buildSky({ companies: cs, moons: [], nowSec: NOW }).planets;
+    expect(p!.rings).toHaveLength(1);
+    expect(p!.rings[0]!.width).toBe(issuerRing(p!.place.radius, 4)!.width);
+    expect(p!.rings[0]!.issuer).toMatch(/^Issued by .+, .+, .+ and 3 more$/);
+    const issuerColours = Object.entries(PALETTE).filter(([k]) => k.startsWith('--issuer-')).map(([, v]) => v);
+    expect(issuerColours).not.toContain(p!.rings[0]!.colour);
   });
 
   it("gives each planet its own moons, the belt the rest, and carries its ticker, rank and surge", () => {
@@ -247,13 +269,14 @@ describe('seatPlanet and seatModel: the newest content at the places on screen',
     return buildSky({ companies, moons, nowSec: meta.generatedAt });
   }
   const sky = sampleSky();
-  const big = [...sky.planets].reverse().find((p) => p.moons.length > 0 && p.rings.length > 1)!;
+  const big = [...sky.planets].reverse().find((p) => p.moons.length > 0 && p.rings.length > 0 && p.rings[0]!.width > issuerRing(p.place.radius, 1)!.width)!;
   const small = sky.planets[0]!;
 
   it('works out again, for the new size, all that the size shapes, exactly as buildSky does', () => {
     const seated = seatPlanet(big, small.place);
     expect(seated.place).toBe(small.place);
-    expect(seated.rings.map((r) => ({ radius: r.radius, width: r.width }))).toEqual(issuerRings(small.place.radius, big.rings.length));
+    const factor = big.rings[0]!.width / issuerRing(big.place.radius, 1)!.width;
+    expect(seated.rings.map((r) => ({ radius: r.radius, width: r.width }))).toEqual([issuerRing(small.place.radius, Math.round((factor - 1) / 0.6 + 1))]);
     expect(seated.rings.map((r) => [r.colour, r.issuer])).toEqual(big.rings.map((r) => [r.colour, r.issuer]));
     expect(seated.belt).toEqual(beltShape(big.id, small.place.radius));
     expect(seated.moons.map((m) => m.radius)).toEqual(big.moons.map((m) => moonRadius(m.share, small.place.radius)));

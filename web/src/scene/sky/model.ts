@@ -10,8 +10,9 @@ import { buildPieces, beltShape } from './belt.js';
 import { seatConstellations } from './constellations.js';
 import { GREY, planetColours } from './colour.js';
 import { factoryDirs, layoutPlanets, starDir, type PlanetPlace } from './layout.js';
+import { sceneLabel } from './labels.js';
 import { buildMoons, moonRadius } from './moons.js';
-import { issuerRings } from './rings.js';
+import { issuerNote, issuerRing, reseatIssuerRing } from './rings.js';
 
 /** A star without market data (visual direction 5.6). */
 export const UNLIT_STAR = PALETTE['--star-unlit'];
@@ -32,17 +33,16 @@ const bySize = (a: SkyPlanet, b: SkyPlanet): number => a.place.radius - b.place.
 const samePlace = (a: PlanetPlace, b: PlanetPlace): boolean => a.radius === b.radius && a.slot === b.slot && a.dir.az === b.dir.az && a.dir.el === b.dir.el;
 
 /**
- * A planet at another place and size: what its size shapes (its issuer rings, its belt's extent, its moons' sizes)
+ * A planet at another place and size: what its size shapes (its issuer ring, its belt's extent, its moons' sizes)
  * is worked out again for the new radius, exactly as `buildSky` works it out; everything else is the planet's own.
  * The place it has gives the planet itself.
  */
 export function seatPlanet(p: SkyPlanet, place: PlanetPlace): SkyPlanet {
   if (samePlace(place, p.place)) return p;
-  const geometry = issuerRings(place.radius, p.rings.length);
   return {
     ...p,
     place,
-    rings: p.rings.map((r, k) => ({ colour: r.colour, issuer: r.issuer, ...geometry[k]! })),
+    rings: p.rings.map((r) => ({ colour: r.colour, issuer: r.issuer, ...reseatIssuerRing(r, p.place.radius, place.radius) })),
     belt: beltShape(p.id, place.radius),
     moons: p.moons.map((m) => ({ ...m, radius: moonRadius(m.share, place.radius) })),
   };
@@ -87,7 +87,7 @@ export function buildSky(i: {
   const planets = planetViews.map((c): SkyPlanet => {
     const place = places.get(c.id)!;
     const issuers = orderIssuers(c.issuers, others);
-    const geometry = issuerRings(place.radius, issuers.length);
+    const ring = issuerRing(place.radius, issuers.length);
     const colours = c.unlisted ? { ...GREY } : planetColours(c.id);
     const bodies = c.planet?.bodies ?? [];
     return {
@@ -100,7 +100,8 @@ export function buildSky(i: {
       place,
       body: colours.body,
       dark: colours.dark,
-      rings: issuers.map((iss, k) => ({ colour: colourOf(iss), issuer: iss.name, ...geometry[k]! })),
+      // One ring in ink however many issuers; the selected planet's note names them (round-two design, 2).
+      rings: ring === null ? [] : [{ colour: PALETTE['--ink'], issuer: issuerNote(issuers.map((iss) => sceneLabel(iss.name))), ...ring }],
       bodies: bodies.length,
       belt: beltShape(c.id, place.radius),
       pieces: buildPieces(bodies, i.nowSec),

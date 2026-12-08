@@ -1,4 +1,4 @@
-// Issuer colours (visual direction 3.2): one colour per issuer, everywhere it appears.
+// Issuer colours (visual direction 3.2): one colour per issuer, on its chips in cards and tables and on its star glow. Planet rings and compass dots are ink.
 
 interface IssuerLike {
   id: string;

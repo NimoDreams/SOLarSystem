@@ -69,8 +69,10 @@ export interface SkyPlanet {
   body: string;
   dark: string;
   /**
-   * One ring per issuer, innermost first. `radius` is the ring's INNER edge in css px (as `issuerRings` gives it),
-   * `width` its width; `issuer` is the issuer's name, null when the data has none.
+   * The issuer ring: none when the planet has no issuer, else one, in ink, as wide as its count of issuers says
+   * (round-two design, 2). `radius` is the ring's INNER edge in css px (as `issuerRing` gives it), `width` its width;
+   * `issuer` is the note that names the issuers ("Issued by xStocks and Ondo", made by `issuerNote` from names already
+   * through `sceneLabel`), '' when none has a name.
    */
   rings: Array<{ colour: string; issuer: string | null; radius: number; width: number }>;
   /** Every body of the planet: moons, asteroids and dust. */

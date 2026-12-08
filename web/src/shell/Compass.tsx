@@ -11,12 +11,11 @@ import './shell.css';
 /** Half the field of view across, in degrees: the projection's own, so the bracket matches the view. */
 export { halfViewDeg };
 
-/** A planet as the strip draws it. `colour` is its first issuer's colour property (`--issuer-…`); `label` its name for assistive technology. */
+/** A planet as the strip draws it: a dot in ink (round-two design, 2). `label` is its name for assistive technology. */
 export interface CompassPlanet {
   id: string;
   az: number;
   radius: number;
-  colour: string;
   surging: boolean;
   label: string;
 }
@@ -273,7 +272,7 @@ export function Compass(p: {
                 }}
               >
                 {d.surging && <circle className="compass-surge" cx={x} cy={DOT_Y} r={r * SURGE_GLOW} fill={`url(#${glowId})`} />}
-                <circle className={`compass-dot compass-${d.colour.slice(2)}`} cx={x} cy={DOT_Y} r={r} role="listitem" aria-label={d.label} data-az={d.az}>
+                <circle className="compass-dot" cx={x} cy={DOT_Y} r={r} role="listitem" aria-label={d.label} data-az={d.az}>
                   <title>{d.label}</title>
                 </circle>
                 {d.id === selected && <circle className="compass-selected" cx={x} cy={DOT_Y} r={r + SELECTED_GAP} />}
