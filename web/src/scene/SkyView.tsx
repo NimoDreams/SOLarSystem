@@ -24,7 +24,7 @@ import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
 import { AT_REST } from './sky/stance.js';
-import { repeatBodies, STRESS_LABEL, stressTarget } from './stress.js';
+import { MOONS_LABEL, moonsTarget, repeatBodies, repeatMoons, STRESS_LABEL, stressTarget } from './stress.js';
 import type { BeltPieces, Camera, Dir, Highlight, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from './types.js';
 import { ZoomRule } from './ZoomRule.js';
 import '../cards/cards.css';
@@ -145,6 +145,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // Dev only: `?stress=N` repeats the belt bodies until N exist, and `?replaySample=` replays the sample's launches
   // (a production build drops both and their labels).
   const [stress] = useState(() => (import.meta.env.DEV ? stressTarget(window.location.search) : null));
+  const [crowded] = useState(() => (import.meta.env.DEV ? moonsTarget(window.location.search) : null));
   const [replay] = useState(() => (import.meta.env.DEV ? replayMode(window.location.search) : null));
   const [turns, setTurns] = useState(0);
   const generatedAt = meta?.generatedAt ?? null;
@@ -152,10 +153,12 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // things that happened since the last step. The same arrays until the sky time or the data changes.
   const sky = useReplaySky({ companies: data.companies, moons, nowSec: generatedAt });
   const companies = useMemo(() => {
-    if (import.meta.env.DEV && stress !== null) return repeatBodies(sky.companies, stress);
-    if (import.meta.env.DEV && replay !== null) return replayCompanies(sky.companies, hottestOf(sky.companies), turns);
-    return sky.companies;
-  }, [sky.companies, stress, replay, turns]);
+    let base = sky.companies;
+    if (import.meta.env.DEV && stress !== null) base = repeatBodies(base, stress);
+    else if (import.meta.env.DEV && replay !== null) base = replayCompanies(base, hottestOf(base), turns);
+    if (import.meta.env.DEV && crowded !== null) base = repeatMoons(base, crowded);
+    return base;
+  }, [sky.companies, stress, crowded, replay, turns]);
   // The data's own time (the replayed moment while replaying), so the same files give the same picture; read only
   // when the arrays change. A replayed launch is then fresh at its own time, as a live one is.
   const at = useRef(sky.nowSec);
@@ -1033,7 +1036,11 @@ export function SkyView(p: SkyViewProps): JSX.Element {
           selectConstellation={selectConstellation}
           selectedConstellation={view.constellation}
           foot={FEATURES.replay ? <Scrubber /> : null}
-          note={import.meta.env.DEV && stress !== null ? STRESS_LABEL : import.meta.env.DEV && replay !== null ? replayLabel(replay) : null}
+          note={
+            import.meta.env.DEV
+              ? [stress !== null ? STRESS_LABEL : replay !== null ? replayLabel(replay) : null, crowded !== null ? MOONS_LABEL : null].filter((l) => l !== null).join('; ') || null
+              : null
+          }
         />
       )}
     </div>

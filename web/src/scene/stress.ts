@@ -4,9 +4,11 @@ import type { Body } from '@solarsystem/shared';
 import type { CompanyView } from '../data/merge.js';
 
 export const STRESS_LABEL = 'Stress test: sample bodies repeated';
+export const MOONS_LABEL = 'Test scene: sample moons repeated';
 
 const TIER_MOON = 0;
 const MAX = 200_000;
+const MAX_MOONS = 40;
 
 /** The number of belt bodies `?stress=` asks for, or null when it asks for none. */
 export function stressTarget(search: string): number | null {
@@ -32,4 +34,27 @@ export function repeatBodies(companies: ReadonlyArray<CompanyView>, target: numb
     }
   }
   return companies.map((c, i) => (c.planet === undefined || c.planet === null || extra[i]!.length === 0 ? c : { ...c, planet: { ...c.planet, bodies: [...c.planet.bodies, ...extra[i]!] } }));
+}
+
+/** The moons per planet `?moons=` asks for (1 to 40), or null when it asks for none. */
+export function moonsTarget(search: string): number | null {
+  const raw = new URLSearchParams(search).get('moons');
+  if (raw === null || !/^\d{1,2}$/.test(raw)) return null;
+  const n = Number(raw);
+  return n > 0 && n <= MAX_MOONS ? n : null;
+}
+
+/** The companies with each planet's own moon bodies cycled, as copies with new mints, until it has `perPlanet` moons. */
+export function repeatMoons(companies: ReadonlyArray<CompanyView>, perPlanet: number): CompanyView[] {
+  return companies.map((c) => {
+    if (c.planet === undefined || c.planet === null) return c;
+    const own = c.planet.bodies.filter((b) => b[1] === TIER_MOON);
+    if (own.length === 0 || own.length >= perPlanet) return c;
+    const extra: Body[] = [];
+    for (let i = 0; own.length + extra.length < perPlanet; i += 1) {
+      const b = own[i % own.length]!;
+      extra.push([`${b[0]}~${Math.floor(i / own.length) + 1}`, b[1], b[2], b[3], b[4]]);
+    }
+    return { ...c, planet: { ...c.planet, bodies: [...c.planet.bodies, ...extra] } };
+  });
 }
