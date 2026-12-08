@@ -18,7 +18,7 @@ All times are UTC, as the site shows them.
 
 **Point:** everything in one place.
 
-1. Open the site and touch nothing for a few seconds. On screen: the planets in three loose rows with their belts and moons, the stars, the factories below, the lower part of the Solana constellation near the top (the CoinGecko one is out of view to the left, the Superteam one to the right), the compass strip with the scrubber, "New arrivals", and "Data by CoinGecko API" at the bottom right.
+1. Open the site and touch nothing for a few seconds. On screen: the planets in three loose rows with their belts and moons, the stars, the launchpads below (each a small rocket on its pad), the lower part of the Solana constellation near the top (the CoinGecko one is out of view to the left, the Superteam one to the right), the compass strip with the scrubber, "New arrivals", and "Data by CoinGecko API" at the bottom right.
 2. Press on empty sky and drag sideways a little to show that the sky goes all the way round.
 
 **Data:** the live published files.
@@ -27,7 +27,7 @@ All times are UTC, as the site shows them.
 
 **Point:** live, and discovery is one click.
 
-1. Wait for a new row at the top of "New arrivals". When a launch comes from one of the five factories, a gold point flies from the factory to its planet's belt and a gold ring lands; a ring also spreads from that planet's dot on the compass strip.
+1. Wait for a new row at the top of "New arrivals". When a launch comes from one of the five launchpads, a gold point flies from the launchpad to its planet's belt and a gold ring lands; a ring also spreads from that planet's dot on the compass strip.
 2. In that row, click the planet's ticker. The sky turns to the planet, zooms in and its panel opens.
 
 **Data:** live launches. Launches come often but not on a timetable: if none flies during the take, click the planet ticker of the newest row in "New arrivals" anyway; its time is shown in the row.
@@ -38,7 +38,7 @@ All times are UTC, as the site shows them.
 
 1. Press `/` and type the ticker `nvda`. Check that the first row of the list ends `NVDA · Planet`, then press Return. The sky turns to Nvidia and its panel opens: Solana price, liquidity and 24h volume, the all-chains market cap labelled as such, the issuers, the memecoins by tier, and its moons.
 2. Rest the mouse on a figure in the panel: it says its source and the time of its file.
-3. In the panel's moon list, click a moon. Its card opens: price, liquidity, 24h volume, age, origin launchpad, holders, mint and freeze authority, locked liquidity, each with its time, and links to GeckoTerminal and Solscan.
+3. In the panel's moon list, click a moon. Its card opens: price, liquidity, 24h volume, age, origin launchpad, holders, mint and freeze authority, locked liquidity, each with its time, and three small link icons: Solscan, DEX Screener and GeckoTerminal.
 4. Press Esc to close the card, and Esc again to step back to the wide view.
 
 **Data:** live. Nvidia had moons on 6 Dec 2026; if it has none on the day, choose a planet that has (the Moons tab of the tables lists them).

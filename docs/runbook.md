@@ -40,7 +40,7 @@ What it costs, about $21 to $24 a month in `us-east-1`:
 What it deliberately does not include yet (a later plan adds them):
 
 - No custom domain. The site lives on the `cloudfront.net` address the stack prints.
-- On a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v7` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, `site-v7` is `site-v6` with the three constellations set higher, and `site-v5` and `site-v6` were tagged but never uploaded). Before `site-v1` it showed a one-page placeholder with a live status line.
+- On a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v7` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, `site-v7` is `site-v6` with the three constellations set higher, and `site-v5` and `site-v6` were tagged but never uploaded); from `site-v8` on, the sky turns without its edges racing, a planet has one ink ring for its issuers, a memecoin's card has three small link icons, the launchpads are rocket pads that open a card, and a selected planet holds still and can be turned and zoomed (section 20). Before `site-v1` it showed a one-page placeholder with a live status line.
 - Before `recorder-v7` there was no replay file: from `recorder-v7` on the publisher also writes the recorded states for replay, every 30 minutes (section 18).
 
 ## 1. Before you start
@@ -1518,6 +1518,7 @@ The site and the server are released separately, and a site release can be rolle
 | `site-v5` | Tagged but never uploaded: `site-v7` replaces it. `recorder-v5`, `recorder-v6` and `recorder-v7`, as `site-v4`: on `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. The constellations, search, the tables' source lines and the strip on a phone work on all three (19.1). |
 | `site-v6` | Tagged but never uploaded: `site-v7` replaces it. The same as `site-v5`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. The three constellations, search, the tables' source lines and the strip on a phone work on all three (19.1). |
 | `site-v7` | The same as `site-v6`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. The three constellations, search, the tables' source lines and the strip on a phone work on all three (19.1). |
+| `site-v8` | The same as `site-v7`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. Everything new in it works on all three (20.1). |
 
 So before going back to a site release, check in the table that it reads the server release that is running (`readlink /opt/solarsystem/current` on the server shows it). If it does not, roll the server back first. From `recorder-v6` on, going back to `site-v1` therefore means rolling the server back to `recorder-v5` first (16.6).
 
@@ -2109,3 +2110,100 @@ If not:
 If `site-v7` misbehaves, upload `site-v4` again: check out `site-v4`, build as in 17.2 and upload as in 17.3, with `site-v4` in place of `site-v3` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then `git checkout main`.
 
 The server needs nothing: no server step came with `site-v7`, and any server release in the table in 15.7 serves both `site-v4` and `site-v7` alike. A link shared in the meantime that ends `?constellation=solana`, `?constellation=coingecko` or `?constellation=superteam` simply opens the sky of `site-v4` without a constellation, and a phone gets the tables alone again. To go forward again later, do 19.2 once more.
+
+## 20. Polish round two (release site-v8)
+
+Two rounds of polish were built after `site-v7`. Round one was never tagged, so `site-v8` carries both, and it is the release to upload here.
+
+`site-v8` makes turning the sky comfortable: the edges of the view no longer race ahead of the middle, and they dim softly while the sky turns. A planet has one cream ring for its issuers instead of one coloured ring each. A memecoin's card has three small link icons, for Solscan, DEX Screener and GeckoTerminal. The launchpads are drawn as rockets on their pads and open a card of what they have in the sky now. A selected planet holds still, turns when dragged, and zooms with the wheel. This release is the page only. 20.1 says what changes, 20.2 builds and uploads it, 20.3 is what to check in the browser, and 20.4 how to go back. About 20 minutes in all.
+
+### 20.1 What changes and what does not
+
+- **The page only.** No server update, no `solarsystem-update` command, no `cdk deploy`, nothing to run on the server. The server stays on the release it runs. `site-v8` reads `recorder-v5`, `recorder-v6` and `recorder-v7` (the table in 15.7), exactly as `site-v7` does, and reads nothing new from the published files.
+- **Round one (never uploaded on its own).** Moon orbits pass behind other planets instead of across them, and a selected planet's orbits are drawn whole. A selected planet's moon names keep off its notes and label. A selected constellation's tickers no longer run into each other or lie on its lines (the Superteam fault 19.3 mentions). The phone strip follows a selected planet when the planets re-rank, and has one frame, not two.
+- **Turning is comfortable.** The sky is drawn with a different map projection, so the edges move only a little faster than the middle as it turns, and on a window 1600 pixels wide about 91 degrees of sky show from side to side instead of about 80. On the wide sky the edges also fade softly toward the paper while the sky turns, by hand or to a selection or a search, and clear when it stops. Not on the phone strip, and not with "Reduce motion" on.
+- **Issuers.** A planet with at least one issuer has one ring in the cream ink, wider for more issuers (up to four). A selected planet names its issuers in one note, such as `Issued by xStocks and Ondo`. The dots on the compass strip are ink, not issuer colours. The coloured issuer chips on cards and tables stay. Stars still glow in their first issuer's colour (an open question for you; 20.3 says more).
+- **Rises and falls are marked.** A 24h change has `▲` or `▼` before the figure, in the tables and on the cards, as well as its green or red.
+- **Link icons.** A memecoin's card shows three small icons, Solscan, DEX Screener and GeckoTerminal, in place of the `Solscan` and `GeckoTerminal` text links. Each opens the site in a new tab. A stock token's card shows the Solscan icon. The three icon files are part of the site, served from it like the fonts; the Content-Security-Policy does not change.
+- **Launchpads.** What the site called factories are now launchpads, each drawn as a rocket on its pad, in the same places. Clicking one, or its name on a memecoin's card, in "New arrivals" or in a table's Origin column, opens its card on the right: its coins in the sky now as moons and belt asteroids, their combined 24h volume and liquidity, the planets with most of them and its biggest coins. While the card is open the planets with none of its coins dim, and the others say how many they have. Nothing moves. A link can open it: it ends `?launchpad=pump-fun` (or `stonkfun`, `letsbonk-fun`, `raydium-launchlab`, `meteora-dbc`). The card opens only on the live sky, not during a replay.
+- **Sites of issuers and launchpads.** The page can link an issuer and a launchpad to its own site, from a list kept by hand in the code. An entry is added only with your yes, each address opened and checked first; with no entry there is no link.
+- **A selected planet you can hold.** Its moons and belt stand still while it is selected and move on from there when it is closed. On the wide sky a drag that starts inside its outermost orbit turns its moons and belt instead of the sky; `[` and `]` do the same, 15 degrees a press. The wheel, a trackpad pinch and the plus and minus keys zoom in on it, up to twice the view selecting it gives. The phone strip gets the stillness only.
+
+### 20.2 Build and upload the site
+
+Do 17.2, and then 17.3 up to but not including its last two steps ("Check the page itself is the new one" and the paragraph after it, which sends you back to the main branch): this section ends with those two, below. Use `site-v8` in place of `site-v3` everywhere (in `git ls-remote` and `git checkout`). Nothing on the server is needed for this step.
+
+What differs from `site-v3`, described there:
+
+- `ls web/dist web/dist/assets`: the same four names under `web/dist`, and now **20** files under `web/dist/assets` (`site-v7` had 17): three `.js` (`index-`, `SkyView-`, `renderer-`), two `.css` (`index-`, `SkyView-`), the same twelve fonts, and three icons: `solscan-` and `geckoterminal-` ending in `.svg`, and `dexscreener-` ending in `.png`. About 1.3 MB in all. If `web/dist/assets` holds a different number of files, do not upload: tell the agents what `ls` printed.
+- **Upload 1 (the assets):** among the `(dryrun) upload:` lines must be the new `index-` and `SkyView-` `.js` files, the two `.css` files and the three icons. The `renderer-` file and the fonts may be listed or not. No `delete` line.
+- **Upload 2 (the pages):** usually all three pages (`index.html`, `404.html`, `404.css`) and **no `delete` line**. If `index.html` is not among them, use the check under "If the dry run lists fewer uploads than you expect" in 15.5 before going on. If there is any `delete` line, do not run the upload: stop and ask the agents.
+- **"Check the sky's two script files are served"** is unchanged: expect `HTTP/2 200` for both names.
+
+**One check more: the three icons are served, as images.** Right after "Check the sky's two script files are served", with `$SITE` still set:
+
+```
+ls web/dist/assets | grep -E '^(solscan|geckoterminal|dexscreener)-'
+```
+
+Expect three names, like `dexscreener-AbC123xY.png`, `geckoterminal-AbC123xY.svg` and `solscan-AbC123xY.svg`. For each of the three, in place of `<that name>`:
+
+```
+curl -sI "$SITE/assets/<that name>" | grep -i -E '^(HTTP|content-type)'
+```
+
+Expect two lines each time: `HTTP/2 200`, then `content-type: image/svg+xml` for the two `.svg` files and `content-type: image/png` for the `.png`. A `404` means upload 1 did not finish: do it again, then check again. Any other `content-type` (such as `binary/octet-stream`) means the browser will not show that icon: tell the agents which name and what was printed.
+
+**Finish with "Check the page itself is the new one" from 17.3.** It is the step that tells you the new page is really being served. Wait a minute after upload 2, then, with `web/dist` still holding the `site-v8` build:
+
+```
+grep -o 'assets/[^"]*\.js' web/dist/index.html
+curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'
+```
+
+Each prints one line like `assets/index-AbC123xY.js`. **The same path twice:** the new page is live; go on. **Two different paths:** CloudFront is still handing out its stored copy of the old page. Do the two commands under "Two different paths" in 17.3 (send `index.html` again by name, then the invalidation), wait a minute and compare again; they must now print the same path. Doing the uploads again does not help.
+
+Then go back to the main branch (`git checkout main`) and run checks 1 to 4 of 15.6, which are unchanged.
+
+### 20.3 Checks in the browser
+
+Wait a minute after 20.2. Use a browser window at least 900 pixels wide and at least 800 pixels tall, with "Reduce motion" off (System Settings, Accessibility, Display):
+
+```
+open "$SITE"
+```
+
+The address is in the address bar; keep it out of screenshots you share. Expect the sky as in 17.4, the scrubber as in 18.4 and the constellations, search and strip as in 19.3, with these differences: the factories of 17.4 are now launchpads, drawn as rockets; and on a selected Superteam constellation no two tickers run into each other or lie on a line. Then the checks below.
+
+1. **The sky turns without the edges racing.** Press on empty sky and drag slowly sideways, then fast. Things at the left and right edges move only a little faster than those in the middle, and nothing at the edges stretches out of shape. While it turns, the edges fade softly toward the paper; when you stop, they clear again within about a second. Click a planet far to one side: the edges fade during the turn to it as well. It should feel calm to watch. If it still makes you queasy, tell the agents.
+2. **A planet has one cream ring.** Look at the planets: each that has an issuer has one ring in the same cream colour as the lines and text, wider on planets with more issuers, and no coloured rings. The dots on the compass strip are cream too. Click Nvidia (or any planet with several issuers): above it a note in the same ink names them, like `Issued by xStocks and Ondo` (with four or more, the first three and `and N more`). In the panel, the issuers still have their coloured chips beside their names.
+3. **Rises and falls are marked.** Click "Tables": in the Moons tab, each 24h change starts with a small `▲` (green) or `▼` (red). Open a planet's panel and a memecoin's card: their 24h change has the mark too.
+4. **The three icons on a coin's card open the right pages.** In the Moons tab, click a row: the sky turns to its planet and the memecoin's card opens. Under its address it shows three small square icons on dark tiles, in this order: Solscan, DEX Screener, GeckoTerminal. Rest the mouse on each: its name shows as a tooltip. Click each one: it opens a new tab on that site, on a page for that same coin (the name or symbol on the page matches the card). Close the three tabs. The `Open on …` text links, where the card has them, are still there. On the same card, the line starting `Quoted in` (the stock token the coin is paired with) ends with a single Solscan icon, in place of the old `Solscan` text link; the planet's panel lists each issuer's tokens with a Solscan icon too.
+5. **A rocket pad opens its card and dims the other planets.** Below the planets, a little right of the middle, the launchpad labelled `pump.fun` is now a small line drawing of a rocket beside a tower on a platform (stars show through its lines). Click it. A card opens on the right with the heading `pump.fun` (in capitals) and the line `Launchpad · in the sky now`, a sentence saying it counts only coins in the sky now, and, after a few seconds of `Loading the figures.` the first time, its moons, belt asteroids, combined 24h volume and liquidity, a table of planets with the most of its coins and one of its biggest coins, each coin with the three small icons. The address now ends `?launchpad=pump-fun`. Over the sky, the planets with none of its coins dim (by brightness, never colour), each planet with its coins carries a line under its label like `12 from this launchpad now`, and the pad itself turns gold; the compass dots of the dimmed planets dim too. Nothing moves. Click a planet in the card's table: its panel opens and the dimming ends. Open the card again, then press Esc: the card closes, the sky is bright again and the address loses `?launchpad=`. Finally, click `pump-fun` after `launched on` on a memecoin's card, or in the Origin column of the Asteroids tab: the same card opens.
+6. **A selected planet stands still, turns when dragged and zooms with the wheel.** Click Tesla (or any planet with moons and a belt) in the sky itself, not from the tables, so the sky has the keyboard. Its moons and belt stop where they are, while the planets around it keep moving. Two small gold arrowheads on its outermost orbit, at the left and right ends, fade slowly in and out. Press inside that orbit (on the belt, say) and drag sideways: the moons and belt turn round the planet together and the sky does not move; the arrowheads go and do not come back. Let go: it stays exactly where you left it. Press outside the orbit and drag: the sky turns as usual. Press `]` and `[`: the system turns a step each press. Now roll the mouse wheel up over the sky (or pinch out on the trackpad): the view zooms in on the planet, up to about twice, and no further; rolling back stops at the view you started from. A short ruled line at the bottom left, just above the compass box, has a tick at each end and a marker that moves with the zoom. The plus and minus keys do the same. Press Esc: the panel closes, the zoom and the line go, and the moons and belt move on from where they were.
+7. **On a phone.** Make the window narrower than 900 pixels and reload, as in 19.3 check 12. Click a planet in the strip: its moons and belt stand still; there are no arrowheads and no zoom. In the Asteroids tab, click a `pump-fun` in the Origin column: the launchpad card opens, and in the strip the planets with none of its coins dim. Esc closes it.
+8. **"How it works".** "Reading the sky" has the entry "Launchpads and launches" (it was "Factories and launches"). It and the other entries now say how a launchpad's card counts, that a selected planet stands still and can be turned and zoomed, and that the edges fade while the sky turns.
+
+Things that look wrong and are not:
+
+- **Stars still glow in colours.** The issuer colours left the planets' rings and the compass dots, but each lit star still glows in its first issuer's colour. That is as built. Whether stars should turn to cream too is an open question for you.
+- **No link to an issuer's or a launchpad's own site.** The list is kept by hand, and an entry goes in only with your yes; with no entry there is no link. That is intended.
+- **A launchpad's name reads `pump-fun` on cards, in the feed and in the tables, and `pump.fun` as the card's heading.** The lists show the id, as before this release; the card shows the name.
+- **A launchpad that has no coins in the sky now dims every planet**, and its card says `None of its coins are in the sky now.`
+- **The pointer is the same open hand inside and outside a selected planet's orbits.** The sky already used it for dragging; the arrowheads are the sign that the system can be turned.
+- **A launchpad cannot be opened during a replay.** Its name on a card is plain text then, and the pads cannot be clicked: its figures are "in the sky now".
+
+If not:
+
+- **Coloured rings round the planets and no rocket pads** on a wide window: the old page is still being served. Compare script names as at the end of 20.2; if they differ, do the two commands under "Two different paths" in 17.3.
+- **A coin's card shows empty boxes or broken images where the icons should be:** do the icon check in 20.2 again. If it passes, open the browser's console as in 15.6 ("If not") and tell the agents the first red line, with the site address replaced by `<site>`.
+- **The launchpad card says `The figures could not be loaded.`:** reload the page. If it stays, open the browser's console as in 15.6 ("If not") and tell the agents the first red line, with the site address replaced by `<site>`.
+- **The keys do nothing on a selected planet:** the sky may not have the keyboard (after choosing the planet from the tables or search, it can still be there). Click the selected planet itself in the sky, then try again. A planet with no moons and no belt does not turn and shows no arrowheads.
+- **The wheel does nothing:** a planet must be selected; with none, the wheel does what it did before.
+- Anything else that is wrong: as under "If not" in 17.4.
+
+### 20.4 Going back
+
+If `site-v8` misbehaves, upload `site-v7` again: check out `site-v7`, build as in 17.2 and upload as in 17.3, with `site-v7` in place of `site-v3` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then do "Check the page itself is the new one" from 17.3, with `web/dist` holding the `site-v7` build: if the two paths differ, do the two commands under "Two different paths" there. Then `git checkout main`.
+
+The server needs nothing: no server step came with `site-v8`, and any server release in the table in 15.7 serves both `site-v7` and `site-v8` alike. A link shared in the meantime that ends `?launchpad=pump-fun` (or any other launchpad) simply opens the sky of `site-v7` without the card. The three icon files stay in the bucket, unused. To go forward again later, do 20.2 once more.

@@ -32,12 +32,12 @@ What the owner valued, in their words: the atlas is "easy to look at for extende
 |---|---|---|
 | Planets | By heat rank, see 2.3 | A band around eye level, within about ±9° |
 | Constellations | Fixed, hand-placed | About +19° to +20° (above the band) |
-| Factories | Fixed, evenly spaced 72° apart starting at +6° | −15° (below the band) |
+| Launchpads (until 8 Dec 2026 called factories) | Fixed, evenly spaced 72° apart starting at +6° | −15° (below the band) |
 | Stars | Fixed per stock, spread over the whole circle | Spread between about −55° and +55° |
 
 Everything selectable must sit inside the reachable tilt range.
 
-*Note, 5 Dec 2026 (owner's first look):* planets now sit in three loose rows, from about −10° to +16°, not in one band within ±9° (2.3). Factories stay at −15°, below the lower row. When constellations are built, their place at about +19° to +20° must be checked against the upper row.
+*Note, 5 Dec 2026 (owner's first look):* planets now sit in three loose rows, from about −10° to +16°, not in one band within ±9° (2.3). Factories (now launchpads, 5.8) stay at −15°, below the lower row. When constellations are built, their place at about +19° to +20° must be checked against the upper row.
 
 ### 2.3 Planet placement: two separate signals
 
@@ -79,16 +79,18 @@ Heat ranks are recomputed on a slow beat (every few minutes, not on every trade)
 | Dust particle | `rgba(150, 165, 190, 0.32)` |
 | Asteroid glow | `#cfdcf2` |
 | Shadow hatching | `rgba(6, 11, 22, 0.85)` |
-| Up / down numbers | `#9fcaa0` / `#dc8c80` |
+| Up / down numbers | `#9fcaa0` / `#dc8c80`, always after a `▲` or `▼` |
 | Selection and focus rings | `#ffffff` |
 
 Background treatment: flat paper colour, about 70 large soft blotches, a fine noise grain blended as overlay at 22%, and a vignette darkening the corners to 60%. Render this once to an image, not per frame.
 
 Gold means "something is happening". Do not use it for decoration or for an issuer.
 
+*Note, 8 Dec 2026 (polish round two):* colour never says a thing alone. A 24h change has `▲` or `▼` before the figure, in the tables and on the cards, so the green and red, close in lightness, are not the only sign. Every use of gold was checked: each already has a word or a shape beside it, so nothing was added. Every text colour in `web/src/theme/tokens.css` reaches 4.5 to 1 against the paper; a test holds it.
+
 ### 3.2 Issuer colours
 
-One colour per issuer, used for its star glow and its panel and table chips. Planet rings and compass strip dots are ink (5.2, 7.5).
+One colour per issuer, used for its star glow and its panel and table chips. Planet rings and compass strip dots are ink (5.2, 7.5). Whether the star glow should turn to ink too is open, for the owner (5.6).
 
 *Note, 8 Dec 2026 (polish round two):* planet rings and the compass strip's dots were drawn in issuer colours until round two. The owner judged that who issued a planet's tokens matters less in the sky than first thought, and the cards already say it, so the sky's rings and the strip's dots no longer carry an issuer colour.
 
@@ -181,7 +183,7 @@ When an asteroid crosses the moon bar it brightens, leaves the belt outward alon
 
 Every star is a real tokenized stock. There are no decorative stars. Expect roughly a hundred in view at once.
 
-- **With market data:** a warm white core (`#fff8e8`, radius 0.75–2 px) with a soft glow in the issuer colour (radius 3–12 px, about 50%). Gentle twinkle of ±12%.
+- **With market data:** a warm white core (`#fff8e8`, radius 0.75–2 px) with a soft glow in the issuer colour (radius 3–12 px, about 50%). Gentle twinkle of ±12%. *Note, 8 Dec 2026:* round two took the issuer colours off the planets' rings and the strip's dots, not off the stars; the glow is still the first issuer's colour, and whether it turns to ink is open, for the owner.
 - **Without market data:** a small grey point (`#7d8798`, 40%), no glow.
 - **Hover:** a thin ink ring of radius 9 px and a tooltip: ticker, issuer in its colour, price or "no market data".
 - **Click:** a white ring, an italic ticker label beside it, and the star card in the panel. The camera does not move.
@@ -300,6 +302,8 @@ One per launchpad: pump.fun, StonkFun, LetsBonk, Raydium LaunchLab, Meteora.
 - *Note, 8 Dec 2026 (polish round two):* until round two each launchpad was drawn as a small factory (saw-tooth roof, one chimney, vertical wall hatching, ink outline on paper fill, 34 px wide) and the site called them "factories" or "asteroid factories". The owner approved the rocket pad drawing on 8 Dec 2026, and the site now calls them launchpads ("rocket launchpad" where the glossary introduces them). Names inside the code still say factory.
 - **Launch trace (approved):** each new token leaves its launchpad as a bright gold point with a soft glow and flies an arc to the outer edge of its planet's belt in about 2.5 seconds, easing out. A dashed gold line (3 on, 4 off) draws behind it. On arrival a thin gold ring expands from the landing point while the trace fades over about 1.8 seconds.
 - If the target planet is off screen, still draw the part of the trace that is in view.
+- **Opening one (8 Dec 2026, polish round two).** A launchpad is hovered, clicked and reached by keyboard (Page Down past the last planet) like a planet. Clicking it, or its name where a card, the feed or a table names it, opens its card in the side panel (7.2). It is drawn in lines only, so stars show through it, and while its card is open, once the figures are in, it is drawn in gold. Not during a replay: then its name is plain text and the pad cannot be clicked.
+- **The highlight, with nothing moving.** While a launchpad's card is open and its figures are in, every planet with none of its coins, and every moon and belt body that is not one of its coins, is drawn at 30% of its brightness (`SCENE.highlightDim`), never by hue. Each planet with its coins stays bright and carries an ink line under its label, "N from this launchpad now", placed by the label rules. A launchpad with no coins in the sky dims every planet. Stars, constellations and the other launchpads are drawn as usual. On the wide sky the compass dots dim the same way; on the phone strip the planets dim. Closing the card, Esc or selecting anything else ends it.
 
 ## 6. Camera and interaction
 
@@ -323,12 +327,22 @@ Pick priority on click: moon of the selected planet, then planet, then star, the
 
 All camera moves ease exponentially at a rate of about 4.2 per second (most of the move done in half a second). Turning always takes the shorter way round.
 
+*Note, 8 Dec 2026 (polish round two):* on the wide sky, while the camera turns faster than 2 degrees a second, by hand or by the site (a selection, a search), a soft veil in the paper colour dims the edges of the view: an ellipse clear inside 0.55 of the half-width and half-height, full at 1.05, at most 75% opaque. It rises at a rate of 14 a second and falls away at 3 a second once the turn stops (`SCENE.calm`). None on the phone strip and none under reduced motion. With the stereographic projection (2.1) it is the cure for the queasy feeling the edges gave while turning.
+
 ### 6.1 Focused planet view
 
 - The camera turns so the planet sits about 13% of the screen width left of centre, leaving the right for the panel, and zooms by `min(3.4, 150 / radius)`.
 - Every other planet is dimmed by a paper-coloured veil at 72%. Stars stay visible.
 - Detail added: latitude lines double in density; every moon is named; italic leader-line annotations appear: "new arrivals" at the belt's outer edge (gold), "oldest" at its inner edge, and one ink note above the planet that names its issuers ("Issued by xStocks and Ondo"; with four or more, the first three "and N more"), its leader rising from the ring. An issuer with no name is not named; with none named there is no note.
 - The planet panel opens (7.2).
+
+*Note, 8 Dec 2026 (polish round two): a planet you can hold.*
+
+- **Still.** While a planet is selected its moons and belt stand where they are; the rest of the sky keeps moving and the data keeps updating. Closing it sets them moving again from where they were, with no jump.
+- **Turn by hand (wide sky only).** A drag that starts inside its outermost orbit (the belt's outer edge or the outermost moon orbit, whichever is further out) turns its moons and belt together, following the pointer sideways; there is no tilt, and on release it stays where it was put. A drag that starts outside turns the sky. A press that does not move past the click distance is still a click. `]` turns it the way a drag to the right does and `[` the other way, 15 degrees a press (`SCENE.turnKeyDeg`). A planet with no moons and no belt does not turn.
+- **The hint.** Two small gold arrowheads on the outermost orbit, at its left and right ends, pointing the way it turns, fading between 35% and full over 2 seconds (`SCENE.hintAlphaMin`, `SCENE.hintPulseSec`); steady under reduced motion. They go the moment a turn begins and do not come back while the planet stays selected. The pointer is the grab hand, and the grabbing hand while dragging; it looks the same inside and outside the orbits, since the sky already used it. No words.
+- **Zoom (wide sky only).** The wheel, a trackpad pinch and the `+` (or `=`) and `-` keys zoom in about the planet from the selection's view up to twice it (`SCENE.selectZoomMax`), never further out; each key press is 1.25 times (`SCENE.keyZoomStep`). A small ruled line at the bottom left of the sky, above the compass box, shown only while a planet is selected, has a tick at each end and a marker where the view is between them. Esc, Close, selecting something else, dragging the sky away or any new aim of the camera returns the zoom to 1.
+- Under reduced motion a turn or a zoom still applies, at once, with no easing. The phone strip has the stillness only.
 
 *Note, 7 Dec 2026 (polish round one):* a moon's name sits right of its moon, else left, and is not drawn while it would cover a note ("new arrivals", "oldest", an issuer's name), the planet's label or another moon's name; the notes and the label never move. The selected planet's ticker and "N bodies" line carry the paper halo, so they read when a moon passes behind them.
 
@@ -369,21 +383,24 @@ Slides in from the right over 0.45 s. Contents by selection:
 - **Planet:** ticker title; italic line "Heat rank N of 44" plus a gold "surging" when relevant; issuer chips (a hollow circle with a 2 px issuer-colour border, then the italic name); a two-column grid of stock price, 24h change, paired coins, moons, belt volume 24h, launched 24h; then a table of its moons (name, liquidity, 24h). Clicking a moon row opens its token card.
 - **Star:** ticker title, "Tokenized stock · a star", issuer chip, stock price and paired coins (0), and a note that it becomes a planet when its first memecoin launches. Dim stars say there is no CoinGecko market data yet.
 - **Constellation:** name, "Constellation · a tribute to …", and a table of member stars (ticker, issuer, price).
+- **Launchpad** (8 Dec 2026): its name as the title, "Launchpad · in the sky now", a sentence saying it counts only coins that reference a stock and are in the sky now, not everything it ever launched; moons and belt asteroids, their combined 24h volume and liquidity; up to five planets with the most of its coins, each a link that selects the planet; up to five of its biggest coins by 24h volume, each with the three link icons (7.3) in a smaller size; the source and age line; and a link to its own site when the hand-kept list has one. Until the figures load it says so; if they cannot be loaded it says that.
 
 ### 7.3 Token card
 
 A second card directly under the selection panel, in the same style. Coin name as title, "Moon of X · launched on Y", a grid of liquidity, 24h change, 24h volume and age, then the shortened address with "Copy address" and a GeckoTerminal link. The moon gets a white ring in the scene while its card is open.
 
+*Note, 8 Dec 2026 (polish round two):* the text links "Solscan" and "GeckoTerminal" are now three small icons, Solscan, DEX Screener and GeckoTerminal, each the site's own mark, unaltered, on one shared black tile with rounded corners (`--link-tile`), so they read as a set. Each opens in a new tab with no referrer, and its accessible name and tooltip are the site's name. The "Open on …" links to a DEX stay as text. A stock token's card has the Solscan icon in place of its "Solscan" link. The launchpad in "launched on" opens that launchpad's card when it is one of the five.
+
 ### 7.4 New arrivals feed (top left, 232 px wide)
 
-Header "New arrivals" in small caps with a glowing gold dot. Six rows, newest on top. Each row: coin name, a gold arrow and the planet ticker, then an italic line with launchpad and age. A new row flashes gold and fades over about 2 seconds. Clicking a row turns to and selects that planet. While replaying, the feed dims to 40%.
+Header "New arrivals" in small caps with a glowing gold dot. Six rows, newest on top. Each row: coin name, a gold arrow and the planet ticker, then an italic line with launchpad and age (from 8 Dec 2026 the launchpad, when it is one of the five, opens its card). A new row flashes gold and fades over about 2 seconds. Clicking a row turns to and selects that planet. While replaying, the feed dims to 40%.
 
 ### 7.5 Compass strip
 
 A ruled strip 1,200 px wide, centred near the bottom, showing the whole circle flattened: the centre is azimuth 0° ("HOTTEST NOW" in gold small caps) and both ends are directly behind the viewer ("QUIET").
 
 - A baseline with ticks every 5°, longer at 15° and 45°.
-- Each planet is an ink dot, radius `1.3 + planetRadius × 0.13` (until 8 Dec 2026 the dot took its first issuer's colour). Surging planets get a gold glow; the selected planet a white ring.
+- Each planet is an ink dot, radius `1.3 + planetRadius × 0.13` (until 8 Dec 2026 the dot took its first issuer's colour). Surging planets get a gold glow; the selected planet a white ring. While a launchpad's card is open, the dots of planets with none of its coins dim (5.8).
 - Each constellation is a small gold eight-point mark above the dots.
 - The current view is a pair of white brackets with a faint ink fill between them, wrapping around the ends.
 - A launch landing on a planet sends an expanding gold ring from its dot, so activity behind the viewer is noticeable.
@@ -412,7 +429,7 @@ The "Tables" switch raises a drawer from the bottom over 0.5 s, covering the low
 
 - Tabs in display face: Planets, Moons, Asteroids, Stars. The active tab is underlined in gold. (The mockup built Planets, Moons and Stars; Asteroids follows the same pattern.)
 - Small-caps headings, sticky while scrolling. Click a heading to sort, click again to reverse; the sorted heading shows ▲ or ▼.
-- Text columns left-aligned, numbers right-aligned in tabular figures, gains and losses in the up/down colours, issuers as chips.
+- Text columns left-aligned, numbers right-aligned in tabular figures, gains and losses in the up/down colours after a `▲` or `▼`, issuers as chips. The Origin column's launchpad, when it is one of the five, opens its card (from 8 Dec 2026).
 - Row hover: ink wash at 7%.
 - Clicking a row closes the drawer, turns the sky to that object and selects it.
 
@@ -429,6 +446,10 @@ The "Tables" switch raises a drawer from the bottom over 0.5 s, covering the low
 | Planet re-rank glide | About 3 s ease-in-out |
 | Promotion to moon | About 2.5 s (as built in plan 5: 1.6 s, and the reverse for a demotion; 5.5) |
 | Belt drift, moon orbits, star twinkle | Continuous and slow; nothing in the scene moves fast except a launch |
+| Edge veil while turning (from 8 Dec 2026) | Rises at 14 a second, falls at 3 a second; wide sky only (6) |
+| Turn hint on a selected planet (from 8 Dec 2026) | Fades between 35% and full over 2 s; steady under reduced motion (6.1) |
+| Turning a selected planet (from 8 Dec 2026) | Follows the hand or the key at once; no drift on release (6.1) |
+| Zooming a selected planet (from 8 Dec 2026) | The camera's usual ease, no overshoot; at once under reduced motion (6.1) |
 
 With `prefers-reduced-motion`, camera moves and panels cut instead of easing, and belt drift, twinkle and breathing stop. Launch traces still appear but without the flight.
 
@@ -471,3 +492,11 @@ The whole look was prototyped in plain 2D canvas with about 5,000 belt pieces an
 - **Settled: narrow and touch screens.** As suggested above: under 900 px wide, with WebGL, the page opens on the tables with the sky as a strip above them, between 200 and 340 px tall, in the atlas double rule. It lands level at a zoom of 2.6 (`SCENE.stripZoom`) and turns by dragging sideways; a tap selects a planet or star and opens its panel. It has no feed over it, no compass and no scrubber, and the visitor cannot tilt it, but a selection (a tap, a table row, search, a link, Page Down) turns it to the selection's azimuth and elevation, and stepping back levels it; a vertical swipe scrolls the page. Text in the strip is never smaller than 10 px; a planet's label is its ticker alone (no body count), a selected planet has no callouts, and a selected constellation shows its lines and name without vertex tickers. Without WebGL the page is the tables, with a notice saying why. Not yet verified: a vertical swipe on a real touch screen.
 - **Settled: the arrivals feed over the sky at 1280 × 720.** It can be folded by a button in its title row, and starts folded when the window is under 800 px tall, so it no longer covers the leftmost planets at landing.
 - **Still open, unchanged:** sizes following the screen size, and the re-rank glide. Also left for the owner's word: at 1280 × 720 the `pump.fun` label is hidden above the compass box, and the line under the ruler is tight.
+
+*Where these stand on 8 Dec 2026, after plan 8 (round two):*
+
+- **Settled: the projection** is stereographic (2.1), with the edges dimmed while the sky turns (6).
+- **Settled: issuers in the sky** are one ink ring (5.2) and an ink note on a selected planet (6.1); the compass dots are ink (7.5).
+- **Open: the star glow.** Lit stars still glow in their first issuer's colour (5.6). Whether it turns to ink is for the owner.
+- **Open: the sites of issuers and launchpads.** The hand-kept list (`shared/src/sites.ts`) is built; which entries ship is for the owner, each address opened and checked first.
+- **Still open, unchanged:** sizes following the screen size, the re-rank glide, and the `pump.fun` label and the line under the ruler at 1280 × 720.
