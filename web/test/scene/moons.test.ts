@@ -2,7 +2,8 @@ import type { Body } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
 import type { CoinView } from '../../src/data/merge.js';
 import { hash01 } from '../../src/scene/sky/hash.js';
-import { buildMoons, moonPosition } from '../../src/scene/sky/moons.js';
+import { SCENE } from '../../src/scene/legend.js';
+import { buildMoons, moonOrbitStep, moonPosition } from '../../src/scene/sky/moons.js';
 
 const row = (mint: string, tierSince: number | null, volume24hUsd: number | null, name: string | null = null): CoinView =>
   ({ mint, name, tierSince, volume24hUsd, companyId: 'p', tier: 'moon' }) as CoinView;
@@ -42,6 +43,20 @@ describe('buildMoons', () => {
     const [bodies, rows] = both([['a', 1, 1], ['b', 2, 1], ['c', 3, 1]]);
     expect(buildMoons(bodies, rows, 40).map((m) => m.orbit)).toEqual([2.95, 2.95 + 0.48, 2.95 + 0.96].map((v) => expect.closeTo(v, 12)));
   });
+  it('buildMoons spaces 9 moons evenly from 2.95 to 5.35, in seniority order', () => {
+    const [bodies, rows] = both(Array.from({ length: 9 }, (_, i) => [`m${i}`, 100 + i, 1]));
+    const ms = buildMoons(bodies, rows, 40);
+    expect(ms.map((m) => m.mint)).toEqual(Array.from({ length: 9 }, (_, i) => `m${i}`));
+    expect(ms[0]!.orbit).toBeCloseTo(2.95, 10);
+    expect(ms[8]!.orbit).toBeCloseTo(5.35, 10);
+    expect(ms[4]!.orbit - ms[3]!.orbit).toBeCloseTo(0.3, 10);
+  });
+  it('buildMoons gives 200 moons 200 distinct, finite orbits', () => {
+    const [bodies, rows] = both(Array.from({ length: 200 }, (_, i) => [`m${String(i).padStart(3, '0')}`, i, 1]));
+    const orbits = buildMoons(bodies, rows, 40).map((m) => m.orbit);
+    expect(new Set(orbits).size).toBe(200);
+    expect(orbits.every(Number.isFinite)).toBe(true);
+  });
   it('sizes a moon from 3 px at $1,000 to a quarter of the planet radius at $1,000,000, by logarithm', () => {
     const [bodies, rows] = both([['a', 1, null], ['b', 2, 1000], ['c', 3, 1e6], ['d', 4, 1e9], ['e', 5, Math.sqrt(1e3 * 1e6)], ['f', 6, 0]]);
     const [a, b, c, d, e, f] = buildMoons(bodies, rows, 40);
@@ -68,6 +83,22 @@ describe('buildMoons', () => {
     const [m] = buildMoons([moonBody('abc')], [row('abc', 1, 1, 'Moon Coin')], 20);
     expect(m!.name).toBe('Moon Coin');
     expect(m!.phase).toBeCloseTo(2 * Math.PI * hash01('abc', 'phase'), 12);
+  });
+});
+
+describe('moonOrbitStep', () => {
+  it('is today’s step up to the full count', () => {
+    for (const n of [0, 1, 2, 6]) expect(moonOrbitStep(n)).toBe(0.48);
+  });
+  it('packs orbits so the outermost stays where the sixth was', () => {
+    for (const n of [7, 9, 11]) expect(2.95 + moonOrbitStep(n) * (n - 1)).toBeCloseTo(5.35, 10);
+  });
+  it('never goes below the smallest step, so the reach grows again past it', () => {
+    for (const n of [12, 30, 200]) expect(moonOrbitStep(n)).toBe(0.24);
+    expect(2.95 + moonOrbitStep(12) * 11).toBeCloseTo(5.59, 10);
+  });
+  it('reads its numbers from the scene it is given', () => {
+    expect(moonOrbitStep(5, { ...SCENE, moonOrbitFull: 3 })).toBeCloseTo(0.24, 10);
   });
 });
 

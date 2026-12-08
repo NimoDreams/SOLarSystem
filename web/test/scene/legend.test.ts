@@ -145,6 +145,15 @@ describe('LEGEND', () => {
     expect(entry.text({ ...SCENE, highlightDim: 0.4 })).toContain('drawn at 40% of its brightness');
   });
 
+  it('says that a planet with more than moonOrbitFull moons packs their orbits closer, from SCENE', () => {
+    const entry = LEGEND.find((e) => e.id === 'moons')!;
+    const t = entry.text();
+    expect(t).toContain(
+      'A planet with more than 6 moons packs their orbits closer together, so it reaches little or no further than one with 6; there a moon arriving or leaving shifts the other orbits a little.',
+    );
+    expect(entry.text({ ...SCENE, moonOrbitFull: 4 })).toContain('A planet with more than 4 moons packs their orbits closer together, so it reaches little or no further than one with 4;');
+  });
+
   it('says how a selected planet zooms, from SCENE: the wheel, a pinch and the plus and minus keys, up to selectZoomMax times, at once under reduced motion', () => {
     const moons = LEGEND.find((e) => e.id === 'moons')!;
     const t = moons.text();

@@ -83,6 +83,10 @@ export const SCENE = {
   // Moons: orbits in planet radii, radius in css px, speed in rad/s (visual direction 5.3).
   moonOrbitStart: 2.95,
   moonOrbitStep: 0.48,
+  // Past moonOrbitFull moons the step shrinks so the outermost orbit stays where the last of moonOrbitFull was, but
+  // never below moonOrbitStepMin, past which the reach grows again (orbit cut and cap design, cap).
+  moonOrbitFull: 6,
+  moonOrbitStepMin: 0.24,
   // The clear margin round a globe and its rings, in reference px: every orbit line but a selected planet's own passes
   // behind it, and a moon whose centre is in it is not drawn unless its planet is selected (polish design, goal 1).
   orbitClear: 3,
@@ -301,6 +305,7 @@ export const LEGEND: ReadonlyArray<{
     text: (s = SCENE) =>
       'A moon has left the belt and has its own ruled orbit outside it. ' +
       'Orbits go by seniority: the moon that has held the title longest is innermost, so moons do not swap orbits when their volumes change. ' +
+      `A planet with more than ${s.moonOrbitFull} moons packs their orbits closer together, so it reaches little or no further than one with ${s.moonOrbitFull}; there a moon arriving or leaving shifts the other orbits a little. ` +
       `A moon's size is how much it traded over ${ROLLING_WINDOW}: a radius of ${s.moonRadiusMin} pixels at ${usd(s.moonVolumeMinUsd)} or less, ` +
       `growing on a logarithmic scale up to ${pct(s.moonRadiusShare)} of its planet's radius at ${usd(s.moonVolumeMaxUsd)} or more. ` +
       `Around a small planet, where that share is under ${s.moonRadiusMin} pixels, every moon is drawn at ${s.moonRadiusMin} pixels. ` +
