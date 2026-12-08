@@ -158,8 +158,9 @@ above, or was left to the builder:
   the same. That look, at normal size, missed the faint remainder described above.
 - **Checked again after the fix wave:** 60.0 fps, worst frame 17 ms, in all 13 runs: the test scene with 9 and 14
   moons a planet and the built site, at 1600 x 900, 1280 x 720 and 375 x 812, with a drag, a selection and reduced
-  motion (no zoomed selection this time). An enlarged and brightened picture of the same place before and after (a wide system's lines at a smaller neighbour's belt, nothing
-  selected) shows the faint lines inside the kept system before the fix and none after it.
+  motion (no zoomed selection this time). An enlarged and brightened picture of the same place before and after (a
+  wide system's lines at a smaller neighbour's belt, nothing selected) shows the faint lines inside the kept system
+  before the fix and none after it.
 
 Rulings made while building, in order, each with its cost:
 
