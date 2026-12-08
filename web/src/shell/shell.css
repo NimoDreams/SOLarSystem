@@ -337,6 +337,12 @@
   fill: var(--ink);
 }
 
+/* A planet with none of the open launchpad's coins: its dot and glow dim by brightness, never by hue (round-two design, 4),
+   to SCENE.highlightDim as the sky does (a test holds the two equal). The selected ring and a launch's ring are not dimmed. */
+.compass-dim {
+  opacity: 0.3;
+}
+
 /* ---- The search box on the tables page: at the right of the masthead; under 900 px the full width under the wordmark. */
 .masthead {
   flex-wrap: wrap;

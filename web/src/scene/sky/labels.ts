@@ -61,13 +61,16 @@ export const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.
 /**
  * The labels to draw. The labels in `always` (the hovered and the selected planet) are all shown. The others are
  * taken biggest planet first (equal radius: by id) and one is hidden when it overlaps a label already shown, so the
- * smaller of two colliding labels gives way, and so does any label that would cover an `always` one.
+ * smaller of two colliding labels gives way, and so does any label that would cover an `always` one. The labels in
+ * `first` (an open launchpad's planets, which carry its count) are taken before any other, so a dimmed label gives way
+ * to a bright one.
  */
-export function visibleLabels(boxes: ReadonlyArray<LabelBox>, always: ReadonlySet<string>): Set<string> {
+export function visibleLabels(boxes: ReadonlyArray<LabelBox>, always: ReadonlySet<string>, first: Pick<ReadonlySet<string>, 'has'> | null = null): Set<string> {
   const shown: LabelBox[] = [];
   for (const b of boxes) if (always.has(b.id) && finite(b)) shown.push(b);
   const rest = boxes.filter((b) => !always.has(b.id) && finite(b));
-  rest.sort((a, b) => b.radius - a.radius || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const rank = (b: LabelBox): number => (first !== null && first.has(b.id) ? 0 : 1);
+  rest.sort((a, b) => rank(a) - rank(b) || b.radius - a.radius || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const b of rest) if (!shown.some((s) => overlaps(s, b))) shown.push(b);
   return new Set(shown.map((b) => b.id));
 }

@@ -145,11 +145,24 @@ export type SceneEvent =
   | { kind: 'promoted' | 'demoted'; companyId: string; mint: string }
   | { kind: 'newPlanet'; companyId: string };
 
+/**
+ * An open launchpad's highlight (round-two design, 4): its dex id, how many of its coins each planet has in the sky now
+ * (company id to count), and every one of those coins' mints. A planet not in `counts`, and a moon or belt piece not in
+ * `mints`, is drawn at SCENE.highlightDim of its brightness; nothing moves.
+ */
+export interface Highlight {
+  dex: string;
+  counts: ReadonlyMap<string, number>;
+  mints: ReadonlySet<string>;
+}
+
 /** What draws the sky. It keeps what it is given and draws it when `frame` is called; nothing is drawn before a size. */
 export interface SkyRenderer {
   setModel(m: SkyModel): void;
   setCamera(c: Camera): void;
   setSelection(s: Selection): void;
+  /** The open launchpad's highlight, or null for none: the sky as usual. */
+  setHighlight(h: Highlight | null): void;
   /** The drawing area in css px and the device pixel ratio to draw at. */
   resize(vp: Viewport, dpr: number): void;
   /**

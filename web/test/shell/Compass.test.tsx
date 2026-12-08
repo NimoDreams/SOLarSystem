@@ -18,7 +18,7 @@ const PLANETS: CompassPlanet[] = [
 /** A strip whose camera the test moves: `move` calls what the strip asked to be told, as the sky's frames do. */
 const CONSTELLATIONS = [{ id: 'solana', name: 'Solana', az: 10 }];
 
-function setup(o: { selected?: string | null; pings?: CompassPing[]; constellation?: string | null } = {}) {
+function setup(o: { selected?: string | null; pings?: CompassPing[]; constellation?: string | null; dimmed?: ReadonlySet<string> } = {}) {
   const turnTo = vi.fn<(az: number) => void>();
   const selectConstellation = vi.fn<(id: string) => void>();
   let told: ((c: Camera, vp: Viewport | null, azNow?: AzNow | null) => void) | null = null;
@@ -32,6 +32,7 @@ function setup(o: { selected?: string | null; pings?: CompassPing[]; constellati
     <Compass
       planets={PLANETS}
       selected={o.selected ?? null}
+      dimmed={o.dimmed}
       turnTo={turnTo}
       follow={follow}
       pings={o.pings ?? []}
@@ -153,6 +154,26 @@ describe('the compass strip', () => {
     const sheet = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'shell', 'shell.css'), 'utf8');
     expect(sheet).toMatch(/\.compass-dot \{\s*fill: var\(--ink\);/);
     expect(sheet).not.toContain('compass-issuer-');
+  });
+
+  it('dims the dots (and the glow) of the planets in `dimmed`, by brightness alone; the selected ring stays', () => {
+    const { strip } = setup({ dimmed: new Set(['nvidia', 'apple']), selected: 'apple' });
+    const dot = (name: string): Element => within(strip).getByRole('listitem', { name });
+    expect(dot('NVDA').getAttribute('class')).toBe('compass-dot compass-dim');
+    expect(dot('AAPL').getAttribute('class')).toBe('compass-dot compass-dim');
+    expect(dot('TSLA').getAttribute('class')).toBe('compass-dot');
+    expect(strip.querySelector('.compass-surge')!.getAttribute('class')).toBe('compass-surge compass-dim');
+    expect(strip.querySelector('.compass-selected')!.getAttribute('class')).toBe('compass-selected');
+    // By opacity, at the sky's own share, and with no colour of its own.
+    const sheet = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'shell', 'shell.css'), 'utf8');
+    const rule = /\.compass-dim \{([^}]*)\}/.exec(sheet)?.[1] ?? '';
+    expect(Number(/opacity: ([\d.]+);/.exec(rule)?.[1])).toBe(SCENE.highlightDim);
+    expect(rule).not.toMatch(/fill|stroke|color/);
+  });
+
+  it('dims no dot without `dimmed`', () => {
+    const { strip } = setup();
+    expect(strip.querySelectorAll('.compass-dim')).toHaveLength(0);
   });
 
   it('grows and fades a launch ring over the landing ring\'s time, and holds it still under reduced motion', () => {

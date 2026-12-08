@@ -8,7 +8,7 @@ import { PALETTE, rgb01 } from '../palette.js';
 import { calmStep, turnedDeg } from '../sky/calm.js';
 import { blendInto } from '../sky/glide.js';
 import { planetOnScreen } from '../sky/project.js';
-import type { Camera, Dir, RendererFactory, Selection, SkyModel, SkyPlanet, Viewport } from '../types.js';
+import type { Camera, Dir, Highlight, RendererFactory, Selection, SkyModel, SkyPlanet, Viewport } from '../types.js';
 import { createBelts, type Belt } from './belts.js';
 import { coinOf, createEffects, landingOf, mayFly, startMove, type CoinNow, type PlanetNow } from './effects.js';
 import { drawGlobe, globeExtent } from './globe.js';
@@ -181,6 +181,8 @@ export const createRenderer: RendererFactory = (host, o) => {
   let previous: SkyModel | null = null;
   let cam: Camera = { az: 0, tilt: 0, zoom: 1 };
   let selection: Selection = { planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null };
+  /** The open launchpad's highlight (round-two design, 4), or null. */
+  let highlight: Highlight | null = null;
   let vp: Viewport | null = null;
   let dpr = 1;
   let drawn: Drawn[] = [];
@@ -326,9 +328,12 @@ export const createRenderer: RendererFactory = (host, o) => {
       if (d.halo !== null) d.halo.visible = seen;
       d.belt?.show(seen);
       if (!seen) continue;
-      // With a planet selected, every other planet lies under a paper-coloured veil (visual direction 6.1).
+      // With a planet selected, every other planet lies under a paper-coloured veil (visual direction 6.1). With a
+      // launchpad open, a planet with none of its coins is dimmed toward the paper too, globe, ring and halo; its belt
+      // is dimmed piece by piece (Belt.light), so a coin of the launchpad's stays bright wherever it is.
       const fade = selection.planet !== null && selection.planet !== d.planet.id ? 1 - VEIL : 1;
-      d.quad.material.uniforms['uFade']!.value = fade;
+      const dim = highlight !== null && !highlight.counts.has(d.planet.id) ? SCENE.highlightDim : 1;
+      d.quad.material.uniforms['uFade']!.value = fade * dim;
       d.belt?.fade(fade);
       const px = placed.px[i]!;
       dress(d, view);
@@ -338,7 +343,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       d.quad.updateMatrix();
       d.belt?.place(placed.x[i]!, placed.y[i]!, p.place.radius * px * scale, px);
       if (d.halo !== null) {
-        d.halo.material.uniforms['uFade']!.value = fade;
+        d.halo.material.uniforms['uFade']!.value = fade * dim;
         const halo = 2 * SCENE.haloRadius * p.place.radius * px * scale;
         d.halo.position.set(placed.x[i]!, placed.y[i]!, 0);
         d.halo.scale.set(halo, halo, 1);
@@ -394,6 +399,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       const order = FIRST_PLANET_ORDER + ORDER_STEP * i;
       const before = images.get(planet.id);
       const belt = belts.make(planet, order);
+      belt?.light(highlight?.mints ?? null);
       const quad = new Mesh(quadGeometry, new ShaderMaterial({ uniforms: { uMap: { value: before?.texture ?? null }, uFade: { value: 1 } }, vertexShader: QUAD_VERTEX, fragmentShader: QUAD_FRAGMENT, side: DoubleSide, ...OVER }));
       quad.renderOrder = order + 2;
       quad.matrixAutoUpdate = false;
@@ -477,6 +483,13 @@ export const createRenderer: RendererFactory = (host, o) => {
       selection = { planet: s.planet, coin: s.coin, star: s.star, constellation: s.constellation, launchpad: s.launchpad, hover: s.hover };
       changed = true;
     },
+    setHighlight(h) {
+      if (h === highlight) return;
+      highlight = h;
+      // Prepared here, once: the belts' pieces are lit or dimmed now, and a frame only reads what is set.
+      for (const d of drawn) d.belt?.light(h?.mints ?? null);
+      changed = true;
+    },
     resize(view, ratio) {
       if (vp !== null && vp.w === view.w && vp.h === view.h && dpr === ratio) return;
       vp = { w: view.w, h: view.h, scale: view.scale };
@@ -516,7 +529,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       overCtx.setTransform(1, 0, 0, 1, 0, 0);
       overCtx.clearRect(0, 0, over.width, over.height);
       overCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      overlay.draw(overCtx, { model, placed, cam, vp, selection, timeSec, fonts, changed });
+      overlay.draw(overCtx, { model, placed, cam, vp, selection, timeSec, fonts, changed, highlight });
       effects.draw({ ctx: overCtx, cam, vp, timeSec, clockSec, planet: planetNow, coin: coinNow });
       if (calmVeil !== null) {
         // The first frame has no turn to measure: calmStep keeps the level for its NaN.

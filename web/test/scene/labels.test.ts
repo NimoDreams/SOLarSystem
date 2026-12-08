@@ -62,6 +62,15 @@ describe('visibleLabels', () => {
     expect(visibleLabels(boxes, new Set(['small']))).toEqual(new Set(['small', 'apart']));
   });
 
+  it('takes the labels in `first` before the rest, so a bigger label gives way to one of them; `always` still wins', () => {
+    const boxes = [box('small', 40, 9), box('big', 0, 40), box('apart', 300, 7)];
+    expect(visibleLabels(boxes, new Set(), new Set(['small']))).toEqual(new Set(['small', 'apart']));
+    // A map's keys serve as well as a set (the highlight's counts).
+    expect(visibleLabels(boxes, new Set(), new Map([['small', 2]]))).toEqual(new Set(['small', 'apart']));
+    expect(visibleLabels(boxes, new Set(['big']), new Set(['small']))).toEqual(new Set(['big', 'apart']));
+    expect(visibleLabels(boxes, new Set(), null)).toEqual(visibleLabels(boxes, new Set()));
+  });
+
   it('judges a label only against labels that are shown', () => {
     // b overlaps a and c; a and c are apart. b is hidden by a, so c shows.
     const boxes = [box('a', 0, 30), box('b', 50, 20), box('c', 100, 10)];

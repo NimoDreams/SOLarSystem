@@ -105,6 +105,8 @@ function ticksPath(w: number): string {
 export function Compass(p: {
   planets: ReadonlyArray<CompassPlanet>;
   selected: string | null;
+  /** Planets (by id) with none of the open launchpad's coins: their dots dim, by brightness alone. */
+  dimmed?: ReadonlySet<string> | undefined;
   turnTo: (az: number) => void;
   follow: FollowCamera;
   note?: string | null;
@@ -263,6 +265,7 @@ export function Compass(p: {
           {order.map((d) => {
             const x = xOf(wrap(d.az), width);
             const r = dotRadius(d.radius);
+            const dim = p.dimmed?.has(d.id) === true ? ' compass-dim' : '';
             return (
               <g
                 key={d.id}
@@ -271,8 +274,8 @@ export function Compass(p: {
                   else dotGroups.current.set(d.id, el);
                 }}
               >
-                {d.surging && <circle className="compass-surge" cx={x} cy={DOT_Y} r={r * SURGE_GLOW} fill={`url(#${glowId})`} />}
-                <circle className="compass-dot" cx={x} cy={DOT_Y} r={r} role="listitem" aria-label={d.label} data-az={d.az}>
+                {d.surging && <circle className={`compass-surge${dim}`} cx={x} cy={DOT_Y} r={r * SURGE_GLOW} fill={`url(#${glowId})`} />}
+                <circle className={`compass-dot${dim}`} cx={x} cy={DOT_Y} r={r} role="listitem" aria-label={d.label} data-az={d.az}>
                   <title>{d.label}</title>
                 </circle>
                 {d.id === selected && <circle className="compass-selected" cx={x} cy={DOT_Y} r={r + SELECTED_GAP} />}

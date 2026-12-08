@@ -136,6 +136,15 @@ describe('LEGEND', () => {
     for (const s of ['faster than 3 degrees a second', 'about 60% of the way from the middle', 'by at most 80%']) expect(other, s).toContain(s);
   });
 
+  it('says what an open launchpad does to the sky, from SCENE: its planets bright with a count, the rest at highlightDim, nothing moved', () => {
+    const entry = LEGEND.find((e) => e.id === 'factories')!;
+    const t = entry.text();
+    expect(t).toContain(
+      'While its card is open, and once its figures have loaded, the planets with its coins stay bright and each carries how many it has in the sky now; every other planet, and every moon and belt body that is not one of its coins, is drawn at 30% of its brightness. Nothing moves, and the stars and constellations are drawn as usual.',
+    );
+    expect(entry.text({ ...SCENE, highlightDim: 0.4 })).toContain('drawn at 40% of its brightness');
+  });
+
   it('the check finds a typed number', () => {
     const typed = (s: SceneValues): string => `Up to ${s.maxFlights} flights, glide over 3 seconds.`;
     const real = numbers(typed(SCENE));

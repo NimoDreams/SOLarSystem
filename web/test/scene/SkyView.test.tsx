@@ -16,7 +16,8 @@ import { planetOnScreen, project } from '../../src/scene/sky/project.js';
 import { SCENE } from '../../src/scene/legend.js';
 import { replayCompanies } from '../../src/scene/replay.js';
 import { SkyView } from '../../src/scene/SkyView.js';
-import type { Camera, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from '../../src/scene/types.js';
+import type { Camera, Highlight, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from '../../src/scene/types.js';
+import { launchpadSummary } from '../../src/cards/launchpad.js';
 import { REPLAY } from '../../src/replay/config.js';
 import { hourText } from '../../src/replay/Scrubber.js';
 import { createReplayStore, type ReplayStore } from '../../src/replay/store.js';
@@ -72,6 +73,7 @@ function fakeRenderer() {
     plays: [] as Array<{ e: SceneEvent; clockSec: number }>,
     cameras: [] as Camera[],
     selections: [] as Selection[],
+    highlights: [] as Array<Highlight | null>,
     sizes: [] as Array<{ vp: Viewport; dpr: number }>,
     frames: [] as number[],
     disposed: 0,
@@ -85,6 +87,7 @@ function fakeRenderer() {
       play: (e, clockSec) => void calls.plays.push({ e, clockSec }),
       setCamera: (c) => void calls.cameras.push(c),
       setSelection: (s) => void calls.selections.push(s),
+      setHighlight: (h) => void calls.highlights.push(h),
       resize: (vp, dpr) => void calls.sizes.push({ vp, dpr }),
       frame: (t) => void calls.frames.push(t),
       dispose: () => void (calls.disposed += 1),
@@ -1449,6 +1452,83 @@ describe('SkyView: replaying', () => {
   const hotIn = (m: SkyModel): SkyPlanet => m.planets.find((p) => p.id === hot.id)!;
   const search = (): URLSearchParams => new URLSearchParams(window.location.search);
   const poll = (store: ReturnType<typeof fakeStore>, sec: number, arrivals: ArrivalEvent[]) => store.update({ meta: { ...META, generatedAt: sec }, arrivals });
+
+  describe('an open launchpad\u2019s highlight (round-two design, 4)', () => {
+    const open = (url: string): void =>
+      act(() => {
+        window.history.pushState(null, '', url);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+    /** The highlight the launchpad card's own figures give. */
+    const want = (store: ReturnType<typeof fakeStore>): Highlight => {
+      const d = store.get();
+      const s = launchpadSummary('pump-fun', d.coins, d.companies)!;
+      return { dex: s.dex, counts: s.counts, mints: s.mints };
+    };
+
+    it('is null while the tables load, the card\u2019s figures once they are ready, and null again when the launchpad closes', () => {
+      const { calls, store } = setup({ data: { tablesState: 'loading' } });
+      expect(calls.highlights).toEqual([null]);
+      open('/?launchpad=pump-fun');
+      runFrame();
+      expect(calls.highlights.at(-1)).toBeNull();
+      store.update({ tablesState: 'ready' });
+      runFrame();
+      const h = calls.highlights.at(-1)!;
+      expect(h).toEqual(want(store));
+      expect([...h.counts.keys()]).toEqual([hot.id]);
+      expect(h.mints.has(addr('rpn'))).toBe(true);
+      // The compass dims every dot but the planet's that has its coin.
+      const dims = [...document.querySelectorAll('.compass-dot.compass-dim')].map((d) => d.getAttribute('aria-label'));
+      const dots = screen.getAllByRole('listitem').filter((d) => d.classList.contains('compass-dot'));
+      expect(dims).toHaveLength(dots.length - 1);
+      expect(dims).not.toContain(planetLabel(hot.symbol, hot.name));
+      // A poll with the same figures hands over nothing new; closing ends it.
+      const given = calls.highlights.length;
+      runFrame();
+      expect(calls.highlights).toHaveLength(given);
+      open('/');
+      runFrame();
+      expect(calls.highlights.at(-1)).toBeNull();
+      expect(document.querySelectorAll('.compass-dim')).toHaveLength(0);
+    });
+
+    it('is null when the figures cannot be had', () => {
+      const { calls } = setup({ data: { tablesState: 'unavailable' } });
+      open('/?launchpad=pump-fun');
+      runFrame();
+      expect(calls.highlights.every((h) => h === null)).toBe(true);
+    });
+
+    it('ends when a replay starts, and when a planet is selected instead', () => {
+      const { calls, store, go } = setup();
+      open('/?launchpad=pump-fun');
+      runFrame();
+      expect(calls.highlights.at(-1)).toEqual(want(store));
+      go({ type: 'seek', t: L - H });
+      runFrame();
+      expect(calls.highlights.at(-1)).toBeNull();
+      go({ type: 'live' });
+      runFrame();
+      open('/?launchpad=pump-fun');
+      runFrame();
+      expect(calls.highlights.at(-1)).toEqual(want(store));
+      open(`/?company=${encodeURIComponent(hot.id)}`);
+      runFrame();
+      expect(calls.highlights.at(-1)).toBeNull();
+    });
+
+    it('a launchpad with none of its coins in the sky dims every planet and counts none', () => {
+      const { calls } = setup();
+      open('/?launchpad=meteora-dbc');
+      runFrame();
+      const h = calls.highlights.at(-1)!;
+      expect(h).not.toBeNull();
+      expect(h.dex).toBe('meteora-dbc');
+      expect(h.counts.size).toBe(0);
+      expect(h.mints.size).toBe(0);
+    });
+  });
 
   it('during a replay a launchpad is not a control: not hovered, not clicked, not opened from the URL or the Page keys', () => {
     const { calls, go } = setup();

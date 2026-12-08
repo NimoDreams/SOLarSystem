@@ -9,7 +9,7 @@ import { useNow } from '../state/now.js';
 import { useView } from '../state/useView.js';
 import { planetLabel } from '../table/columns.js';
 import { Figure, SOURCE, sourceLine } from './Figure.js';
-import { launchpadSummary } from './launchpad.js';
+import { launchpadSummaryOf } from './launchpad.js';
 import { ExternalLink, LinkIcons } from './Links.js';
 
 /** What the card counts, said plainly: no figure on it reads as a lifetime total. */
@@ -30,7 +30,7 @@ export function LaunchpadPanel({ dex, sites = LAUNCHPAD_SITES }: { dex: string; 
     if (pad !== null && tablesState === 'idle') store.needTables();
   }, [pad, tablesState, store]);
   const ready = tablesState === 'ready';
-  const s = useMemo(() => (ready ? launchpadSummary(dex, coins, companies) : null), [ready, dex, coins, companies]);
+  const s = useMemo(() => (ready ? launchpadSummaryOf(dex, coins, companies) : null), [ready, dex, coins, companies]);
   if (pad === null) return null;
   const site = lookup(sites, pad.dex);
   const none = s !== null && s.moons + s.belt === 0;

@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
 import { PALETTE, TYPE } from '../../src/scene/palette.js';
 import { globeExtent } from '../../src/scene/render/globe.js';
-import { createOverlay, textPx, VEIL, type OverlayScene } from '../../src/scene/render/overlay.js';
+import { createOverlay, highlightCountText, ORBIT_STYLE, textPx, VEIL, type OverlayScene } from '../../src/scene/render/overlay.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import type { Box } from '../../src/scene/sky/labels.js';
 import { strokeLaunchpad } from '../../src/scene/sky/launchpadIcon.js';
 import { factoryDirs } from '../../src/scene/sky/layout.js';
 import { project } from '../../src/scene/sky/project.js';
-import type { Camera, Hit, Selection, SkyConstellation, Viewport } from '../../src/scene/types.js';
+import type { Camera, Highlight, Hit, Selection, SkyConstellation, Viewport } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
 // The launchpads are drawn by the real strokeLaunchpad, watched.
@@ -746,5 +746,158 @@ describe('the launchpads are rocket pads (round-two design, goal 4)', () => {
     const cam: Camera = { az: f.dir.az + 180, tilt: 0, zoom: 1 };
     createOverlay().draw(recorder().ctx, { ...scene([], { cam }), model: { ...model([], [], []), factories: [f] } });
     expect(stroked.mock.calls).toHaveLength(0);
+  });
+});
+
+describe('an open launchpad\u2019s highlight (round-two design, 4): brightness only, nothing moves', () => {
+  const stroked = vi.mocked(strokeLaunchpad);
+  beforeEach(() => {
+    stroked.mockClear();
+  });
+  /** Two planets with moons, far enough apart that their labels do not meet, and the five launchpads in view. */
+  const lit = planet('lit', { az: 10, el: 20 }, 30, { bodies: 5, moons: [moon('mine', 2.95, 0), moon('theirs', 3.43, 2)] });
+  const dim = planet('dim', { az: 12, el: 21 }, 12, { bodies: 2, moons: [moon('other', 2.95, 1)] });
+  const H: Highlight = { dex: 'pump-fun', counts: new Map([['lit', 3]]), mints: new Set(['mine']) };
+  /** Facing pump.fun's pad, so it is in view. */
+  const PUMP = factoryDirs().find((f) => f.dex === 'pump-fun')!;
+  const FACING: Camera = { az: PUMP.dir.az, tilt: PUMP.dir.el, zoom: 1 };
+
+  function sky(o: { highlight?: Highlight | null; selection?: Partial<Selection> } = {}): OverlayScene {
+    const m = { ...model([lit, dim]), factories: factoryDirs() };
+    expect(m.planets.map((p) => p.id)).toEqual(['dim', 'lit']);
+    const sc: OverlayScene = {
+      model: m,
+      placed: { x: Float32Array.of(300, 900), y: Float32Array.of(300, 400), px: Float32Array.of(1, 1), k: Float32Array.of(1, 1), seen: Uint8Array.of(1, 1) },
+      cam: FACING,
+      vp: VP,
+      selection: { ...NONE, launchpad: 'pump-fun', ...o.selection },
+      timeSec: 0,
+      fonts: true,
+      changed: true,
+    };
+    return 'highlight' in o ? { ...sc, highlight: o.highlight } : sc;
+  }
+  function run(sc: OverlayScene) {
+    const r = recorder();
+    createOverlay().draw(r.ctx, sc);
+    return r;
+  }
+
+  it('the named planet\u2019s label is at full ink with its count; the other\u2019s is at highlightDim and carries none', () => {
+    expect(SCENE.highlightDim).toBe(0.3);
+    const r = run(sky({ highlight: H }));
+    const text = (t: string) => r.texts.find((x) => x.text === t);
+    expect(text('LIT')!.alpha).toBe(1);
+    expect(text('5 bodies')!.alpha).toBe(1);
+    const n = text(highlightCountText(3));
+    expect(n, 'the count').toBeDefined();
+    expect(n!.alpha).toBe(1);
+    expect(n!.colour).toBe(PALETTE['--ink']);
+    // Under the label, centred on the planet, below its "N bodies" line.
+    expect(n!.x).toBeCloseTo(900, 6);
+    expect(n!.y).toBeGreaterThan(text('5 bodies')!.y);
+    expect(text('DIM')!.alpha).toBeCloseTo(SCENE.highlightDim, 9);
+    expect(text('2 bodies')!.alpha).toBeCloseTo(SCENE.highlightDim, 9);
+    expect(r.texts.filter((t) => t.text.includes('from this launchpad'))).toHaveLength(1);
+    // The colours are the usual ones: brightness changes, hue does not.
+    expect(text('DIM')!.colour).toBe(text('LIT')!.colour);
+  });
+
+  it('says the count as "now", the number the card shows, never as a lifetime total', () => {
+    expect(highlightCountText(3)).toBe('3 from this launchpad now');
+    expect(highlightCountText(1200)).toBe('1,200 from this launchpad now');
+    expect(highlightCountText(3)).not.toMatch(/ever|total|launched/i);
+  });
+
+  it('dims the other planet\u2019s orbits and moons, and a moon of the named planet that is not one of its coins', () => {
+    const r = run(sky({ highlight: H }));
+    // Moons are drawn as arcs then fills: a moon's ink disc is the fill after its arc at the moon's centre.
+    const fillAt = (x: number, y: number): number[] => {
+      const out: number[] = [];
+      r.ops.forEach((o, i) => {
+        if (o.op !== 'arc' || Math.abs(o.x - x) > 1e-6 || Math.abs(o.y - y) > 1e-6) return;
+        const f = r.ops[i + 1];
+        if (f?.op === 'fill' && f.composite === 'source-over') out.push(f.alpha);
+      });
+      return out;
+    };
+    const at = (p: typeof lit, i: number, x: number, y: number) => {
+      const q = moonPosition(p.belt, p.moons[i]!, 0);
+      return fillAt(x + q.x * p.place.radius, y + q.y * p.place.radius);
+    };
+    expect(at(lit, 0, 900, 400).every((a) => a === 1)).toBe(true);
+    expect(at(lit, 0, 900, 400).length).toBeGreaterThan(0);
+    for (const a of at(lit, 1, 900, 400)) expect(a).toBeCloseTo(SCENE.highlightDim, 9);
+    for (const a of at(dim, 0, 300, 300)) expect(a).toBeCloseTo(SCENE.highlightDim, 9);
+    expect(at(lit, 1, 900, 400).length).toBeGreaterThan(0);
+    // The orbits: the dimmed planet's at highlightDim, the named planet's as usual.
+    const orbits = r.strokes.filter((x) => x.colour === ORBIT_STYLE).map((x) => x.alpha);
+    expect(orbits).toHaveLength(2);
+    expect(orbits.filter((a) => Math.abs(a - SCENE.highlightDim) < 1e-9)).toHaveLength(1);
+    expect(orbits.filter((a) => a === 1)).toHaveLength(1);
+  });
+
+  it('strokes the open launchpad\u2019s icon in gold, keeps its focus ring, and the other four in ink', () => {
+    // Facing each pad in turn: only pump.fun's is gold, and it alone has the focus ring.
+    for (const f of factoryDirs()) {
+      stroked.mockClear();
+      const cam: Camera = { az: f.dir.az, tilt: f.dir.el, zoom: 1 };
+      const r = run({ ...sky({ highlight: H }), cam });
+      const at = project(f.dir, cam, VP)!;
+      const call = stroked.mock.calls.find(([, x]) => Math.abs(x - at.x) < 1e-6);
+      expect(call, f.dex).toBeDefined();
+      expect(call![4], f.dex).toBe(f.dex === 'pump-fun' ? PALETTE['--gold'] : PALETTE['--ink']);
+      // Gold never stands alone: the open one has the focus ring round it.
+      expect(r.strokes.some((x) => x.colour === PALETTE['--focus']), f.dex).toBe(f.dex === 'pump-fun');
+      // Its name is drawn as usual.
+      expect(r.texts.find((t) => t.text === f.name)?.alpha, f.name).toBe(1);
+    }
+  });
+
+  it('with none, nothing differs from the sky drawn without a highlight', () => {
+    const before = run(sky());
+    const calls = stroked.mock.calls.map((c) => c.slice(1));
+    stroked.mockClear();
+    const none = run(sky({ highlight: null }));
+    expect(none.ops).toEqual(before.ops);
+    expect(none.texts).toEqual(before.texts);
+    expect(none.strokes).toEqual(before.strokes);
+    expect(none.calls).toEqual(before.calls);
+    expect(stroked.mock.calls.map((c) => c.slice(1))).toEqual(calls);
+    expect(before.texts.some((t) => t.text.includes('from this launchpad'))).toBe(false);
+  });
+
+  it('with no coins in the sky, every planet dims and none carries a count', () => {
+    const r = run(sky({ highlight: { dex: 'pump-fun', counts: new Map(), mints: new Set() } }));
+    for (const t of ['LIT', 'DIM', '5 bodies', '2 bodies']) expect(r.texts.find((x) => x.text === t)!.alpha, t).toBeCloseTo(SCENE.highlightDim, 9);
+    expect(r.texts.some((t) => t.text.includes('from this launchpad'))).toBe(false);
+  });
+
+  it('a planet with the launchpad\u2019s coins keeps its label and count where a bigger dimmed planet\u2019s would cover it', () => {
+    // The dimmed planet is the bigger one, and their labels meet: without the highlight the bigger keeps its label.
+    const big = planet('big', { az: 10, el: 20 }, 30, { bodies: 9 });
+    const small = planet('small', { az: 11, el: 20 }, 12, { bodies: 4 });
+    const pair = (h: Highlight | null, smallY = 400): OverlayScene => ({
+      model: model([big, small]),
+      placed: { x: Float32Array.of(800, 800), y: Float32Array.of(smallY, 400), px: Float32Array.of(1, 1), k: Float32Array.of(1, 1), seen: Uint8Array.of(1, 1) },
+      cam: CAM,
+      vp: VP,
+      selection: NONE,
+      timeSec: 0,
+      fonts: true,
+      changed: true,
+      highlight: h,
+    });
+    // The small planet lower down, where its label meets the big one's (which sits below a wider belt).
+    const y = Array.from({ length: 80 }, (_, i) => 400 + 2 * i).find((at) => !run(pair(null, at)).texts.some((t) => t.text === 'SMALL'));
+    expect(y, 'a place where the labels meet').toBeDefined();
+    const plain = run(pair(null, y)).texts.map((t) => t.text);
+    expect(plain).toContain('BIG');
+    expect(plain).not.toContain('SMALL');
+    const on = run(pair({ dex: 'pump-fun', counts: new Map([['small', 2]]), mints: new Set(['x']) }, y)).texts;
+    const words = on.map((t) => t.text);
+    expect(words).toContain('SMALL');
+    expect(words).toContain(highlightCountText(2));
+    expect(words).not.toContain('BIG');
   });
 });
