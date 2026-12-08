@@ -17,12 +17,13 @@ import { issuerColour, orderIssuers, otherIssuerOrder } from '../table/issuers.j
 import { createController, type Controller, type ControllerKey } from './controller.js';
 import { createArrivalWatcher } from './events.js';
 import { SCENE } from './legend.js';
-import { pick } from './pick.js';
+import { insideSystem, pick } from './pick.js';
 import { BURST, BURST_EVERY_SEC, GLIDE_BEAT_SEC, hottestOf, REPLAY_EVERY_SEC, replayCompanies, replayLabel, replayMode, replayOrder, retime, TURN_EVERY_SEC } from './replay.js';
 import { memberIds } from './sky/constellations.js';
 import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
 import { buildSky } from './sky/model.js';
 import { viewportOf } from './sky/project.js';
+import { AT_REST } from './sky/stance.js';
 import { repeatBodies, STRESS_LABEL, stressTarget } from './stress.js';
 import type { BeltPieces, Camera, Dir, Highlight, Hit, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from './types.js';
 import '../cards/cards.css';
@@ -34,6 +35,8 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 /** A belt with nothing in it, for looking past a belt whose pieces cannot be picked yet. */
 const NO_PIECES: BeltPieces = { mints: [], t: new Float32Array(0), phase: new Float32Array(0), size: new Float32Array(0), alpha: new Float32Array(0), kind: new Uint8Array(0), glow: new Uint8Array(0) };
 const KEYS: ReadonlySet<string> = new Set<ControllerKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+/** The keys that turn a selected planet's moons and belt (round-two design, 5): the wide sky only. */
+const TURN_KEYS: ReadonlySet<string> = new Set<ControllerKey>(['[', ']']);
 /** The keys that step through the planets (call 9), and which way. */
 const PAGE_KEYS: ReadonlyMap<string, 1 | -1> = new Map([
   ['PageDown', 1],
@@ -315,6 +318,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       }
       const s = controller.state();
       state.renderer.setCamera(s.camera);
+      // The hint shows on the wide sky until the selected planet is first turned (the overlay looks for the planet).
+      state.renderer.setTurnHint(!compact && !s.turned);
       if (s.selection !== state.shown) {
         state.renderer.setSelection(s.selection);
         state.shown = s.selection;
@@ -329,7 +334,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       state.clock += dt;
       lastMs = ms;
       state.time = sceneSec;
-      controller.tick(dt);
+      controller.tick(dt, sceneSec);
       controller.update(wallMs());
       state.push();
       state.renderer!.frame(sceneSec, state.clock);
@@ -378,6 +383,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       state.shown = null;
       state.drawn = null;
       state.renderer.setHighlight(state.highlight);
+      state.renderer.setStances((id) => controller.stance(id));
       if (state.vp !== null) state.renderer.resize(state.vp, pixelRatio());
       state.push();
       sync();
@@ -686,10 +692,12 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     const all = controller.drawn() ?? state.model;
     const seen = replaying ? { ...all, factories: [] } : all;
     const drawn = compact ? { ...seen, planets: seen.planets.map((p) => ({ ...p, moons: [], pieces: NO_PIECES })) } : seen;
-    const hit = pick(drawn, s.camera, state.vp, x, y, s.selection.planet, state.time);
+    // The selected planet's moons and pieces are where its stance puts them: held, and turned by hand.
+    const stance = s.selection.planet === null ? AT_REST : controller.stance(s.selection.planet);
+    const hit = pick(drawn, s.camera, state.vp, x, y, s.selection.planet, state.time, stance);
     if (hit?.kind !== 'body' || rows.current?.id === hit.companyId) return hit;
     const beltless = { ...drawn, planets: drawn.planets.map((p) => (p.id === hit.companyId ? { ...p, pieces: NO_PIECES } : p)) };
-    return pick(beltless, s.camera, state.vp, x, y, s.selection.planet, state.time);
+    return pick(beltless, s.camera, state.vp, x, y, s.selection.planet, state.time, stance);
   };
 
   const tipFor = (hit: Hit, x: number, y: number): Tip | null => {
@@ -756,6 +764,20 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   };
   const selectConstellation = (id: string): void => choose({ kind: 'constellation', id });
 
+  // The hand over a selected planet's system (round-two design, 5), on the wide sky only: a grab hand while the pointer
+  // is inside its outermost orbit, a grabbing hand while a press there turns it.
+  const [hand, setHand] = useState<'grab' | 'grabbing' | null>(null);
+  // The press being followed turns the selected planet's system, not the sky.
+  const turning = useRef(false);
+  /** The long radius in css px of the selected planet's outermost orbit when (x, y) is inside it; null otherwise, and on the strip. */
+  const turnRadiusAt = (x: number, y: number): number | null => {
+    const state = live.current;
+    const s = controller.state();
+    if (compact || state.vp === null || s.selection.planet === null) return null;
+    const planet = (controller.drawn() ?? state.model).planets.find((q) => q.id === s.selection.planet);
+    return planet === undefined ? null : (insideSystem(planet, s.camera, state.vp, x, y)?.r ?? null);
+  };
+
   // One press is followed at a time; a second finger is ignored.
   const pressing = useRef<number | null>(null);
   // Where the press went down: the strip turns only sideways, and a press that went up or down is not a tap.
@@ -777,7 +799,11 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     }
     const { x, y } = local(e);
     pressedAt.current = { x, y };
-    controller.dragStart(x, y);
+    // A press inside the selected planet's outermost orbit turns its system once it moves past clickPx; under that it
+    // is a click, and picks what it always did.
+    const turnR = turnRadiusAt(x, y);
+    turning.current = turnR !== null;
+    controller.dragStart(x, y, turnR === null ? undefined : { turnR });
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>): void => {
@@ -789,10 +815,12 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       if (controller.state().dragging) {
         hoverBy(null);
         setTip(null);
+        if (turning.current) setHand('grabbing');
       }
       return;
     }
     if (e.pointerType === 'touch') return;
+    setHand(turnRadiusAt(x, y) === null ? null : 'grab');
     const hit = hitAt(x, y);
     hoverBy(hit);
     if (!compact) setTip(hit === null ? null : tipFor(hit, x, y));
@@ -803,10 +831,10 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     pressing.current = null;
     const wasDrag = controller.state().dragging;
     controller.dragEnd();
-    if (!click || wasDrag) return;
+    turning.current = false;
     const { x, y } = local(e);
-    if (compact && Math.abs(y - pressedAt.current.y) >= SCENE.clickPx) return;
-    choose(hitAt(x, y));
+    if (click && !wasDrag && !(compact && Math.abs(y - pressedAt.current.y) >= SCENE.clickPx)) choose(hitAt(x, y));
+    setHand(e.pointerType === 'touch' || turnRadiusAt(x, y) === null ? null : 'grab');
   };
 
   /**
@@ -854,6 +882,13 @@ export function SkyView(p: SkyViewProps): JSX.Element {
       controller.key(e.key as ControllerKey);
       return;
     }
+    if (TURN_KEYS.has(e.key)) {
+      // [ and ] turn a selected planet's moons and belt; the strip is never turned by hand.
+      if (compact) return;
+      e.preventDefault();
+      controller.key(e.key as ControllerKey);
+      return;
+    }
     const step = PAGE_KEYS.get(e.key);
     if (step !== undefined) {
       // Behind How it works the sky is inert; this holds even where it is not.
@@ -892,7 +927,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const replayed = sky.replaying && sky.nowSec !== null ? ` Replaying ${hourText(sky.nowSec)}.` : '';
   const label =
     `The sky: ${plural(model.planets.length, 'planet')}, ${plural(model.stars.length, 'star')}.${replayed} ` +
-    (compact ? 'The left and right arrow keys turn it. ' : 'The arrow keys turn it. ') +
+    (compact ? 'The left and right arrow keys turn it. ' : 'The arrow keys turn it. With a planet selected, the [ and ] keys turn its moons and belt. ') +
     (replaying
       ? 'Page Down and Page Up step through the planets, hottest first. '
       : `Page Down and Page Up step through the planets, hottest first, then the launchpads: ${PAD_NAMES}; Enter opens the launchpad in focus. `) +
@@ -901,7 +936,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     <div className="sky-view">
       <div
         ref={host}
-        className="sky"
+        className={`sky${hand === 'grab' ? ' sky-grab' : hand === 'grabbing' ? ' sky-grabbing' : ''}`}
         role="application"
         aria-roledescription="sky map"
         aria-label={label}
@@ -917,6 +952,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
           if (pressing.current !== null) return;
           hoverBy(null);
           setTip(null);
+          setHand(null);
         }}
         onKeyDown={onKeyDown}
       />

@@ -42,12 +42,17 @@ const CLOSE_FROM = 0.6;
 const CLOSE_START = 14;
 const CLOSE_END = 2;
 
-/** Where a planet is drawn now, as the renderer fills it in: its direction, its radius in reference px, its belt. */
+/**
+ * Where a planet is drawn now, as the renderer fills it in: its direction, its radius in reference px, its belt, and
+ * its stance (sky/stance.ts): its belt and moons are at the scene time less `lag`, turned by `turn`.
+ */
 export interface PlanetNow {
   az: number;
   el: number;
   radius: number;
   belt: BeltShape;
+  lag: number;
+  turn: number;
 }
 
 /**
@@ -238,7 +243,7 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
   // Scratch, so a frame allocates nothing.
   const at: Projected = { x: 0, y: 0, z: 0 };
   const end: Projected = { x: 0, y: 0, z: 0 };
-  const now: PlanetNow = { az: 0, el: 0, radius: 0, belt: { inner: 1, outer: 1, squash: 1, tilt: 0 } };
+  const now: PlanetNow = { az: 0, el: 0, radius: 0, belt: { inner: 1, outer: 1, squash: 1, tilt: 0 }, lag: 0, turn: 0 };
   const a = [0, 0, 0];
   const b = [0, 0, 0];
   const dir = { az: 0, el: 0 };
@@ -285,14 +290,15 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
 
   /**
    * The point `v` of the way from a piece (`piece`, on belt `belt`) to a moon (`moon`), both where they are at
-   * `timeSec`, in planet radii from the planet's centre: across the belt's plane, the radius and the angle (the
-   * shorter way round) each part of the way, so the path is a short spiral. Written into `xy`, with the angle.
+   * `timeSec` on the planet's own clock and turned by `turned` (its stance), in planet radii from the planet's centre:
+   * across the belt's plane, the radius and the angle (the shorter way round) each part of the way, so the path is a
+   * short spiral. Written into `xy`, with the angle.
    */
-  function between(belt: BeltShape, piece: CoinNow, moon: CoinNow, timeSec: number, v: number): void {
+  function between(belt: BeltShape, piece: CoinNow, moon: CoinNow, timeSec: number, turned: number, v: number): void {
     const rho0 = belt.inner + piece.t * (belt.outer - belt.inner);
     const speed = pieceSpeed(belt, piece.t);
-    const a0 = piece.phase + (Number.isFinite(speed) ? speed : 0) * timeSec;
-    const a1 = moon.phase + moon.speed * timeSec;
+    const a0 = piece.phase + (Number.isFinite(speed) ? speed : 0) * timeSec + turned;
+    const a1 = moon.phase + moon.speed * timeSec + turned;
     let turn = (a1 - a0) % TAU;
     if (turn > Math.PI) turn -= TAU;
     else if (turn < -Math.PI) turn += TAU;
@@ -360,10 +366,12 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
       const r = moon.radius * px;
       const a = moon.orbit * unit;
       const b = a * now.belt.squash;
-      between(now.belt, piece, moon, sc.timeSec, 1);
+      // On the planet's own clock and turn, where the overlay draws its moons.
+      const own = sc.timeSec - now.lag;
+      between(now.belt, piece, moon, own, now.turn, 1);
       const mx = end.x + xy.x * unit;
       const my = end.y + xy.y * unit;
-      between(now.belt, piece, moon, sc.timeSec, v);
+      between(now.belt, piece, moon, own, now.turn, v);
       const x = end.x + xy.x * unit;
       const y = end.y + xy.y * unit;
       ctx.globalAlpha = 1;
@@ -492,7 +500,8 @@ export function createEffects(o: { reducedMotion: boolean; glow?: () => CanvasIm
         if (front) {
           px = k * planetScale(cam.zoom, end.z);
           const r = now.radius * px * now.belt.outer;
-          const angle = s.phase + s.speed * sc.timeSec;
+          // On the planet's own clock and turn, as its belt is drawn.
+          const angle = s.phase + s.speed * (sc.timeSec - now.lag) + now.turn;
           const x0 = r * Math.cos(angle);
           const y0 = r * Math.sin(angle) * now.belt.squash;
           const ct = Math.cos(now.belt.tilt);

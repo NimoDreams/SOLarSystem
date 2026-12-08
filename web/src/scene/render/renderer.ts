@@ -8,6 +8,7 @@ import { PALETTE, rgb01 } from '../palette.js';
 import { calmStep, turnedDeg } from '../sky/calm.js';
 import { blendInto } from '../sky/glide.js';
 import { planetOnScreen } from '../sky/project.js';
+import { AT_REST, type Stance } from '../sky/stance.js';
 import type { Camera, Dir, Highlight, RendererFactory, Selection, SkyModel, SkyPlanet, Viewport } from '../types.js';
 import { createBelts, type Belt } from './belts.js';
 import { coinOf, createEffects, landingOf, mayFly, startMove, type CoinNow, type PlanetNow } from './effects.js';
@@ -183,6 +184,14 @@ export const createRenderer: RendererFactory = (host, o) => {
   let selection: Selection = { planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null };
   /** The open launchpad's highlight (round-two design, 4), or null. */
   let highlight: Highlight | null = null;
+  /** Where each planet's stance is read (round-two design, 5): at rest until it is given. */
+  let stanceOf: (planetId: string) => Readonly<Stance> = () => AT_REST;
+  /** Whether the selected planet shows its turn hint. */
+  let hint = false;
+  /** The selected planet's stance and the hint as last drawn: a turn under a still clock still redraws. */
+  let drawnLag = 0;
+  let drawnTurn = 0;
+  let drawnHint = false;
   let vp: Viewport | null = null;
   let dpr = 1;
   let drawn: Drawn[] = [];
@@ -360,6 +369,9 @@ export const createRenderer: RendererFactory = (host, o) => {
     out.el = now.el[i]!;
     out.radius = now.radius[i]!;
     out.belt = model.planets[i]!.belt;
+    const st = stanceOf(id);
+    out.lag = st.lag;
+    out.turn = st.turn;
     return true;
   };
 
@@ -483,6 +495,13 @@ export const createRenderer: RendererFactory = (host, o) => {
       selection = { planet: s.planet, coin: s.coin, star: s.star, constellation: s.constellation, launchpad: s.launchpad, hover: s.hover };
       changed = true;
     },
+    setStances(of) {
+      stanceOf = of;
+      changed = true;
+    },
+    setTurnHint(on) {
+      hint = on;
+    },
     setHighlight(h) {
       if (h === highlight) return;
       highlight = h;
@@ -510,7 +529,10 @@ export const createRenderer: RendererFactory = (host, o) => {
     },
     frame(timeSec, clockSec) {
       if (disposed || model === null || vp === null || paper === null) return;
-      if (!changed && timeSec === lastTime && !effects.busy() && calm <= CALM_SHOWN) return;
+      // The selected planet is the one held and turned: a turn redraws even while the scene's clock stands still.
+      const held = selection.planet === null ? AT_REST : stanceOf(selection.planet);
+      const same = held.lag === drawnLag && held.turn === drawnTurn && hint === drawnHint;
+      if (!changed && same && timeSec === lastTime && !effects.busy() && calm <= CALM_SHOWN) return;
       if (changed) {
         place(model, vp);
         prepareAhead(vp);
@@ -522,6 +544,12 @@ export const createRenderer: RendererFactory = (host, o) => {
       }
       stars.setTime(timeSec);
       belts.setTime(timeSec);
+      // Each belt on its planet's own clock and turn (a planet held, or let go from where it stood).
+      for (const d of drawn) {
+        if (d.belt === null) continue;
+        const st = stanceOf(d.planet.id);
+        d.belt.stance(st.lag, st.turn);
+      }
       // The halo breathes on the scene's clock, so it stands still under reduced motion.
       haloShared['uPulse']!.value = HALO_ALPHA * (1 - HALO_DIP * (0.5 - 0.5 * Math.cos((2 * Math.PI * timeSec) / SCENE.haloPulseSec)));
       gl.render(scene, camera);
@@ -529,7 +557,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       overCtx.setTransform(1, 0, 0, 1, 0, 0);
       overCtx.clearRect(0, 0, over.width, over.height);
       overCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      overlay.draw(overCtx, { model, placed, cam, vp, selection, timeSec, fonts, changed, highlight });
+      overlay.draw(overCtx, { model, placed, cam, vp, selection, timeSec, fonts, changed, highlight, turnHint: hint, stance: stanceOf });
       effects.draw({ ctx: overCtx, cam, vp, timeSec, clockSec, planet: planetNow, coin: coinNow });
       if (calmVeil !== null) {
         // The first frame has no turn to measure: calmStep keeps the level for its NaN.
@@ -548,6 +576,9 @@ export const createRenderer: RendererFactory = (host, o) => {
       }
       changed = false;
       lastTime = timeSec;
+      drawnLag = held.lag;
+      drawnTurn = held.turn;
+      drawnHint = hint;
     },
     dispose() {
       if (disposed) return;

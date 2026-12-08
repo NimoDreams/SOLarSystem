@@ -6,18 +6,44 @@ import { launchpadSize } from './sky/launchpadIcon.js';
 import { moonPosition } from './sky/moons.js';
 import { planetOnScreen, project } from './sky/project.js';
 import { outerRingRadius } from './sky/rings.js';
+import { AT_REST, outermostOrbit, type Stance } from './sky/stance.js';
 import type { Camera, Hit, SkyModel, SkyPlanet, Viewport } from './types.js';
 
-/** A moon or belt piece of the selected planet under (x, y), nearest first; null when there is none. */
-function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: number, timeSec: number): Hit | null {
+/**
+ * Whether the screen point (x, y) is inside the system of `p` (round-two design, 5): inside the tilted ellipse of its
+ * outermost orbit. Null when the planet has no pieces and no moons, is behind the viewer, or the point is outside;
+ * else that orbit's long radius in css px (a drag there turns the system by its sideways movement over this radius).
+ */
+export function insideSystem(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: number): { r: number } | null {
+  const rho = outermostOrbit(p);
+  if (!(rho > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const at = planetOnScreen(p.place.dir, cam, vp);
+  if (at === null) return null;
+  const a = rho * p.place.radius * at.px;
+  const b = a * p.belt.squash;
+  if (!(a > 0) || !(b > 0)) return null;
+  const dx = x - at.x;
+  const dy = y - at.y;
+  const ct = Math.cos(p.belt.tilt);
+  const st = Math.sin(p.belt.tilt);
+  // Into the ellipse's own axes: along its long axis, and across it.
+  const u = dx * ct + dy * st;
+  const v = -dx * st + dy * ct;
+  return (u / a) ** 2 + (v / b) ** 2 <= 1 ? { r: a } : null;
+}
+
+/** A moon or belt piece of the selected planet under (x, y), nearest first, where its stance puts it; null when there is none. */
+function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: number, timeSec: number, stance: Readonly<Stance>): Hit | null {
   const at = planetOnScreen(p.place.dir, cam, vp);
   if (at === null) return null;
   const unit = p.place.radius * at.px;
+  const own = Number.isFinite(timeSec - stance.lag) ? timeSec - stance.lag : timeSec;
+  const turn = Number.isFinite(stance.turn) ? stance.turn : 0;
 
   let moon: string | null = null;
   let best = Infinity;
   for (const m of p.moons) {
-    const o = moonPosition(p.belt, m, timeSec);
+    const o = moonPosition(p.belt, m, own, turn);
     const d = Math.hypot(at.x + o.x * unit - x, at.y + o.y * unit - y);
     if (d <= (m.radius + SCENE.pickMoonPx) * at.px && d < best) {
       best = d;
@@ -32,7 +58,7 @@ function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: numbe
   let piece = -1;
   best = Infinity;
   for (let i = 0; i < p.pieces.mints.length; i++) {
-    const o = piecePosition(p.belt, p.pieces, i, timeSec);
+    const o = piecePosition(p.belt, p.pieces, i, own, turn);
     if (!o.near && onGlobe) continue;
     const d = Math.hypot(at.x + o.x * unit - x, at.y + o.y * unit - y);
     if (d <= reach && d < best) {
@@ -48,14 +74,24 @@ function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: numbe
  * the selected planet (the nearest within `pickPiecePx`), a planet (inside its outermost ring; the one drawn on top
  * when they overlap), a launchpad (inside its drawn box, sized as the overlay sizes it, and `pickStarPx` round it), a star (the nearest within `pickStarPx`), a constellation (the nearest line within
  * `pickLinePx`). Belts of other planets are not pickable. `timeSec` is
- * the time the renderer's last frame was drawn at.
+ * the time the renderer's last frame was drawn at, and `stance` the selected planet's (sky/stance.ts): its moons and
+ * pieces are looked for at `timeSec - stance.lag`, turned by `stance.turn`, where the renderer drew them.
  */
-export function pick(m: SkyModel, cam: Camera, vp: Viewport, x: number, y: number, selectedPlanet: string | null, timeSec: number): Hit | null {
+export function pick(
+  m: SkyModel,
+  cam: Camera,
+  vp: Viewport,
+  x: number,
+  y: number,
+  selectedPlanet: string | null,
+  timeSec: number,
+  stance: Readonly<Stance> = AT_REST,
+): Hit | null {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   const time = Number.isFinite(timeSec) ? timeSec : 0;
   const selected = selectedPlanet === null ? undefined : m.planets.find((p) => p.id === selectedPlanet);
   if (selected !== undefined) {
-    const hit = onSelected(selected, cam, vp, x, y, time);
+    const hit = onSelected(selected, cam, vp, x, y, time, stance);
     if (hit !== null) return hit;
   }
 

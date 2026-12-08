@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createController } from '../../src/scene/controller.js';
 import { SCENE } from '../../src/scene/legend.js';
 import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
+import { moonPosition } from '../../src/scene/sky/moons.js';
 import { unproject, viewportOf } from '../../src/scene/sky/project.js';
 import type { Camera, SkyModel, Viewport } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
@@ -56,7 +57,7 @@ describe('createController', () => {
   it('a sideways drag at the centre keeps the grabbed direction under the pointer', () => {
     const c = ready();
     c.select({ company: 'hot', coin: null }, { turn: true });
-    for (let i = 0; i < 60; i++) c.tick(0.05);
+    for (let i = 0; i < 60; i++) c.tick(0.05, 0);
     const start = c.state().camera;
     const grab = unproject(800, 450, start, vp);
     c.dragStart(800, 450);
@@ -71,7 +72,7 @@ describe('createController', () => {
   it('a sideways drag anywhere leaves the tilt exactly as it was; an up or down drag leaves the azimuth', () => {
     const c = ready();
     c.key('ArrowUp');
-    for (let i = 0; i < 60; i++) c.tick(0.05);
+    for (let i = 0; i < 60; i++) c.tick(0.05, 0);
     const start = c.state().camera;
     c.dragStart(1200, 40);
     for (let x = 1190; x > 100; x -= 90) c.dragMove(x, 40);
@@ -90,7 +91,7 @@ describe('createController', () => {
   it('turns more slowly per pixel when zoomed in', () => {
     const c = ready(true);
     c.select({ company: 'cool', coin: null }, { turn: true });
-    c.tick(0.016);
+    c.tick(0.016, 0);
     const start = c.state().camera;
     expect(start.zoom).toBe(3.4);
     c.dragStart(800, 450);
@@ -123,14 +124,14 @@ describe('createController', () => {
     c.dragEnd();
     // Dragged right: the sky turned left, and keeps going a little.
     expect(c.state().target.az).toBeLessThan(at);
-    c.tick(0.016);
+    c.tick(0.016, 0);
     expect(c.state().camera.az).toBeLessThan(at);
 
     const d = ready();
     d.dragStart(800, 450);
     d.dragMove(840, 450);
-    d.tick(0.016);
-    d.tick(0.016);
+    d.tick(0.016, 0);
+    d.tick(0.016, 0);
     const held = d.state().camera;
     d.dragEnd();
     expect(d.state().target).toEqual(held);
@@ -167,7 +168,7 @@ describe('createController', () => {
     c.select({ company: 'hot', coin: null }, { turn: true });
     expect(c.state().selection).toEqual({ planet: 'hot', coin: null, star: null, constellation: null, launchpad: null, hover: null });
     expect(c.state().target).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, vp)));
-    for (let i = 0; i < 100; i++) c.tick(0.05);
+    for (let i = 0; i < 100; i++) c.tick(0.05, 0);
     const there = c.state().camera;
     expect(there).toEqual(c.state().target);
     c.key('Escape');
@@ -185,7 +186,7 @@ describe('createController', () => {
     c.select({ company: 'starA', coin: null }, { turn: true });
     expect(c.state().target).toEqual({ az: 100, tilt: 25, zoom: SCENE.stripZoom });
     c.select({ company: 'hot', coin: null }, { turn: true });
-    for (let i = 0; i < 100; i++) c.tick(0.05);
+    for (let i = 0; i < 100; i++) c.tick(0.05, 0);
     const there = c.state().camera;
     c.key('Escape');
     expect(c.state().target).toEqual({ az: there.az, tilt: there.tilt, zoom: SCENE.stripZoom });
@@ -248,7 +249,7 @@ describe('createController', () => {
   it('reaches the target in one tick under reduced motion, and follows the setting live', () => {
     const c = ready(true);
     c.select({ company: 'hot', coin: null }, { turn: true });
-    c.tick(0.016);
+    c.tick(0.016, 0);
     expect(c.state().camera).toEqual(c.state().target);
     // No glide after a drag either.
     c.dragStart(800, 450);
@@ -259,10 +260,10 @@ describe('createController', () => {
 
     const d = ready(false);
     d.select({ company: 'hot', coin: null }, { turn: true });
-    d.tick(0.016);
+    d.tick(0.016, 0);
     expect(d.state().camera).not.toEqual(d.state().target);
     d.setReducedMotion(true);
-    d.tick(0.016);
+    d.tick(0.016, 0);
     expect(d.state().camera).toEqual(d.state().target);
   });
 
@@ -293,7 +294,7 @@ describe('createController', () => {
     it('steps back when the selected company is gone', () => {
       const c = ready();
       c.select({ company: 'hot', coin: 'pieceA' }, { turn: true });
-      for (let i = 0; i < 100; i++) c.tick(0.05);
+      for (let i = 0; i < 100; i++) c.tick(0.05, 0);
       const there = c.state().camera;
       give(c, model([cool], sky.stars), vp);
       expect(c.state().selection).toEqual({ planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null });
@@ -386,7 +387,7 @@ describe('createController', () => {
     c.dragMove(500, 500);
     c.dragEnd();
     c.select({ company: 'hot', coin: null }, { turn: true });
-    for (const dt of [0, Number.NaN, -1, Infinity, 0.016]) c.tick(dt);
+    for (const dt of [0, Number.NaN, -1, Infinity, 0.016]) c.tick(dt, 0);
     expect(finiteCamera(c.state().camera)).toBe(true);
 
     give(c, sky, { w: 0, h: 0, scale: 0 });
@@ -404,7 +405,7 @@ describe('createController', () => {
     c.select({ company: 'hot', coin: null }, { turn: true });
     give(c, model([planet('odd', { az: Number.NaN, el: Number.NaN }, 0)]), vp);
     c.select({ company: 'odd', coin: null }, { turn: true });
-    for (const dt of [0, Number.NaN, -1, 0.016, 5]) c.tick(dt);
+    for (const dt of [0, Number.NaN, -1, 0.016, 5]) c.tick(dt, 0);
     for (const s of [c.state().camera, c.state().target]) expect(finiteCamera(s)).toBe(true);
   });
 });
@@ -772,11 +773,11 @@ describe('a launchpad selected (round-two design, 4)', () => {
   it('selects a launchpad, closing a planet and its coin, a star and a constellation; the camera stays', () => {
     const c = withPads();
     c.select({ company: 'hot', coin: 'moonA' }, { turn: true });
-    c.tick(1);
+    c.tick(1, 0);
     const before = c.state().camera;
     c.select({ company: null, coin: null, launchpad: 'pump-fun' }, { turn: true });
     expect(c.state().selection).toEqual({ planet: null, coin: null, star: null, constellation: null, launchpad: 'pump-fun', hover: null });
-    c.tick(1);
+    c.tick(1, 0);
     expect(c.state().camera.az).toBeCloseTo(before.az, 6);
     c.select({ company: 'starA', coin: null }, { turn: false });
     expect(c.state().selection).toMatchObject({ star: 'starA', launchpad: null });
@@ -803,5 +804,183 @@ describe('a launchpad selected (round-two design, 4)', () => {
     expect(c.state().selection).toMatchObject({ launchpad: 'pump-fun', hover: { kind: 'launchpad', dex: 'pump-fun' } });
     c.offerModel({ ...padSky, factories: [] }, 2);
     expect(c.state().selection).toMatchObject({ launchpad: null, hover: null });
+  });
+});
+
+describe('a selected planet held and turned in the hand (round-two design, 5)', () => {
+  /** Ready, with the camera at rest on the planet selected at scene time `at`. */
+  function held(at = 5, reducedMotion = false) {
+    const c = ready(reducedMotion);
+    c.tick(0.016, at);
+    c.select({ company: 'hot', coin: null }, { turn: true });
+    for (let i = 0; i < 200; i++) c.tick(0.05, at);
+    return c;
+  }
+
+  it('a planet selected at scene time 5 still stands at 5 at scene time 9', () => {
+    const c = held(5);
+    c.tick(0.016, 9);
+    expect(9 - c.stance('hot').lag).toBe(5);
+    // Let go, it runs on from 5.
+    c.select({ company: 'cool', coin: null }, { turn: false });
+    c.tick(0.016, 12);
+    expect(12 - c.stance('hot').lag).toBe(8);
+    expect(12 - c.stance('cool').lag).toBe(9);
+  });
+
+  it('stepping back lets it go, from where it stood', () => {
+    const c = held(5);
+    c.tick(0.016, 9);
+    c.stepBack();
+    expect(c.state().selection.planet).toBeNull();
+    c.tick(0.016, 11);
+    expect(11 - c.stance('hot').lag).toBe(7);
+    c.tick(0.016, 12);
+    expect(12 - c.stance('hot').lag).toBe(8);
+  });
+
+  it('a drag with turnR turns the held planet by -dx / turnR and leaves the camera alone; release carries nothing on', () => {
+    const c = held();
+    const before = c.state();
+    expect(before.camera).toEqual(before.target);
+    expect(before.turned).toBe(false);
+    c.dragStart(800, 450, { turnR: 100 });
+    c.dragMove(850, 450);
+    expect(c.state().camera).toEqual(before.camera);
+    expect(c.stance('hot').turn).toBeCloseTo(-0.5, 12);
+    expect(c.state().turned).toBe(true);
+    expect(c.state().dragging).toBe(true);
+    // Up and down count for nothing.
+    c.dragMove(850, 300);
+    expect(c.stance('hot').turn).toBeCloseTo(-0.5, 12);
+    expect(c.state().camera).toEqual(before.camera);
+    c.dragEnd();
+    for (let i = 0; i < 20; i++) c.tick(0.05, 5);
+    const after = c.state();
+    expect(after.target).toEqual(after.camera);
+    expect(after.camera).toEqual(before.camera);
+    expect(c.stance('hot').turn).toBeCloseTo(-0.5, 12);
+    expect(after.selection.planet).toBe('hot');
+  });
+
+  it('a moon on the near half of its orbit moves right on screen when the pointer drags right', () => {
+    for (const belt of [hot.belt, { ...hot.belt, tilt: 0.2 }, { ...hot.belt, tilt: -0.2 }]) {
+      const c = held(5);
+      const m = hot.moons[0]!;
+      const where = (): { x: number; near: boolean } => {
+        const s = c.stance('hot');
+        return moonPosition(belt, m, 5 - s.lag, s.turn);
+      };
+      c.tick(0.016, 5);
+      const before = where();
+      expect(before.near).toBe(true);
+      c.dragStart(800, 450, { turnR: 100 });
+      c.dragMove(820, 450);
+      const after = where();
+      expect(after.near).toBe(true);
+      expect(after.x).toBeGreaterThan(before.x);
+    }
+  });
+
+  it('a 3 px move turns nothing, and a release then is still a click', () => {
+    const c = held();
+    c.dragStart(800, 450, { turnR: 100 });
+    c.dragMove(803, 450);
+    expect(c.stance('hot').turn).toBe(0);
+    expect(c.state().turned).toBe(false);
+    expect(c.state().dragging).toBe(false);
+    c.dragEnd();
+    expect(c.state().dragging).toBe(false);
+  });
+
+  it('the first move past clickPx is measured from the press, and turns by all of it', () => {
+    const c = held();
+    c.dragStart(800, 450, { turnR: 100 });
+    c.dragMove(803, 450);
+    c.dragMove(800 + SCENE.clickPx + 1, 450);
+    expect(c.stance('hot').turn).toBeCloseTo(-(SCENE.clickPx + 1) / 100, 12);
+    expect(c.state().turned).toBe(true);
+  });
+
+  it('selecting another planet mid-drag: later moves turn nothing, turned is false, and the release carries nothing on', () => {
+    const c = held();
+    c.dragStart(800, 450, { turnR: 100 });
+    c.dragMove(850, 450);
+    c.select({ company: 'cool', coin: null }, { turn: true });
+    expect(c.state().turned).toBe(false);
+    const target = c.state().target;
+    c.dragMove(950, 450);
+    expect(c.stance('hot').turn).toBeCloseTo(-0.5, 12);
+    expect(c.stance('cool').turn).toBe(0);
+    expect(c.state().turned).toBe(false);
+    c.dragEnd();
+    expect(c.state().target).toEqual(target);
+  });
+
+  it('turned is false again whenever the selected planet changes, and stays while it does not', () => {
+    const c = held();
+    c.key(']');
+    expect(c.state().turned).toBe(true);
+    c.select({ company: 'hot', coin: 'moonA' }, { turn: false });
+    expect(c.state().turned).toBe(true);
+    c.key('Escape');
+    c.key('Escape');
+    expect(c.state().selection.planet).toBeNull();
+    expect(c.state().turned).toBe(false);
+    c.select({ company: 'hot', coin: null }, { turn: false });
+    expect(c.state().turned).toBe(false);
+    // Its turn is kept: only the hint comes back.
+    expect(c.stance('hot').turn).toBeCloseTo((-SCENE.turnKeyDeg * Math.PI) / 180, 12);
+  });
+
+  it('] and [ turn it by turnKeyDeg, ] the way a drag to the right turns it, and set turned', () => {
+    const c = held();
+    const step = (SCENE.turnKeyDeg * Math.PI) / 180;
+    expect(SCENE.turnKeyDeg).toBe(15);
+    c.key(']');
+    expect(c.stance('hot').turn).toBeCloseTo(-step, 12);
+    expect(c.state().turned).toBe(true);
+    c.key('[');
+    c.key('[');
+    expect(c.stance('hot').turn).toBeCloseTo(step, 12);
+    // The camera is not moved by them.
+    expect(c.state().target).toEqual(c.state().camera);
+  });
+
+  it('[ and ] do nothing with no planet selected, or a planet with neither moons nor pieces', () => {
+    const c = ready();
+    c.key(']');
+    expect(c.state().turned).toBe(false);
+    c.select({ company: 'cool', coin: null }, { turn: false });
+    c.key(']');
+    expect(c.state().turned).toBe(false);
+    expect(c.stance('cool').turn).toBe(0);
+    c.dragStart(800, 450, { turnR: 100 });
+    c.dragMove(850, 450);
+    expect(c.stance('cool').turn).toBe(0);
+  });
+
+  it('under reduced motion a turn applies at once', () => {
+    const c = held(5, true);
+    c.dragStart(800, 450, { turnR: 50 });
+    c.dragMove(825, 450);
+    expect(c.stance('hot').turn).toBeCloseTo(-0.5, 12);
+    c.key('[');
+    expect(c.stance('hot').turn).toBeCloseTo(-0.5 + (SCENE.turnKeyDeg * Math.PI) / 180, 12);
+  });
+
+  it('without turnR a drag turns the sky exactly as before', () => {
+    const a = held();
+    const b = held();
+    a.dragStart(800, 450);
+    b.dragStart(800, 450, undefined);
+    for (const x of [810, 860, 700]) {
+      a.dragMove(x, 470);
+      b.dragMove(x, 470);
+    }
+    expect(a.state().camera).toEqual(b.state().camera);
+    expect(a.state().camera).not.toEqual(held().state().camera);
+    expect(a.stance('hot').turn).toBe(0);
+    expect(a.state().turned).toBe(false);
   });
 });

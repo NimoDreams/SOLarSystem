@@ -3,12 +3,13 @@ import { SCENE } from '../../src/scene/legend.js';
 import { PALETTE, TYPE } from '../../src/scene/palette.js';
 import { globeExtent } from '../../src/scene/render/globe.js';
 import { createOverlay, highlightCountText, ORBIT_STYLE, textPx, VEIL, type OverlayScene } from '../../src/scene/render/overlay.js';
+import { piecePosition } from '../../src/scene/sky/belt.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import type { Box } from '../../src/scene/sky/labels.js';
 import { strokeLaunchpad } from '../../src/scene/sky/launchpadIcon.js';
 import { factoryDirs } from '../../src/scene/sky/layout.js';
 import { project } from '../../src/scene/sky/project.js';
-import type { Camera, Highlight, Hit, Selection, SkyConstellation, Viewport } from '../../src/scene/types.js';
+import type { Camera, Highlight, Hit, Selection, SkyConstellation, SkyPlanet, Viewport } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
 // The launchpads are drawn by the real strokeLaunchpad, watched.
@@ -89,6 +90,7 @@ function scene(c: SkyConstellation[], o: { selection?: Partial<Selection>; timeS
     timeSec: o.timeSec ?? 0,
     fonts: o.fonts ?? true,
     changed: true,
+    turnHint: false,
   };
 }
 
@@ -317,6 +319,7 @@ describe('the overlay in the strip (call 10): text never smaller than SCENE.stri
       timeSec: 0,
       fonts: true,
       changed: true,
+      turnHint: false,
     };
   }
 
@@ -398,6 +401,7 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
       timeSec: 0,
       fonts: false,
       changed: true,
+      turnHint: false,
     };
   }
   function run(sc: OverlayScene): Op[] {
@@ -545,6 +549,7 @@ describe('a selected planet\u2019s moon names keep off its notes and label (poli
       timeSec,
       fonts: true,
       changed: true,
+      turnHint: false,
     };
   }
   type Text = ReturnType<typeof recorder>['texts'][number];
@@ -774,6 +779,7 @@ describe('an open launchpad\u2019s highlight (round-two design, 4): brightness o
       timeSec: 0,
       fonts: true,
       changed: true,
+      turnHint: false,
     };
     return 'highlight' in o ? { ...sc, highlight: o.highlight } : sc;
   }
@@ -886,6 +892,7 @@ describe('an open launchpad\u2019s highlight (round-two design, 4): brightness o
       timeSec: 0,
       fonts: true,
       changed: true,
+      turnHint: false,
       highlight: h,
     });
     // The small planet lower down, where its label meets the big one's (which sits below a wider belt).
@@ -899,5 +906,101 @@ describe('an open launchpad\u2019s highlight (round-two design, 4): brightness o
     expect(words).toContain('SMALL');
     expect(words).toContain(highlightCountText(2));
     expect(words).not.toContain('BIG');
+  });
+});
+
+describe('a selected planet held and turned in the hand (round-two design, 5)', () => {
+  /** A selected planet with a belt and two moons, tilted, at 1 css px per reference px, at (800, 450). */
+  const sys = planet('sys', { az: 10, el: 20 }, 30, {
+    pieces: pieces([
+      { mint: 'p1', t: 0.2, phase: 0 },
+      { mint: 'p2', t: 0.9, phase: 2 },
+    ]),
+    moons: [moon('m1', 2.95, 0.4), moon('m2', 3.43, 2.1)],
+  });
+  const tilted = { ...sys, belt: { ...sys.belt, tilt: 0.25 } };
+  const beltOnly = { ...tilted, moons: [] };
+  const bare = { ...tilted, moons: [], pieces: pieces([]) };
+  function sky(p: SkyPlanet, o: { timeSec?: number; turnHint?: boolean; selected?: boolean; stance?: OverlayScene['stance'] } = {}): OverlayScene {
+    return {
+      model: model([p]),
+      placed: { x: Float32Array.of(800), y: Float32Array.of(450), px: Float32Array.of(1), k: Float32Array.of(1), seen: Uint8Array.of(1) },
+      cam: { ...CAM, zoom: 1 },
+      vp: VP,
+      selection: { ...NONE, planet: o.selected === false ? null : p.id },
+      timeSec: o.timeSec ?? 0,
+      // No text: the belt's gold "new arrivals" note is not drawn, so every gold stroke is the hint's.
+      fonts: false,
+      changed: true,
+      turnHint: o.turnHint ?? true,
+      ...(o.stance === undefined ? {} : { stance: o.stance }),
+    };
+  }
+  /** The gold strokes a scene draws (with no text, only the hint's), and the points its lines pass through. */
+  function hint(p: SkyPlanet, o: Parameters<typeof sky>[1] = {}, overlay = createOverlay()) {
+    const on = recorder();
+    overlay.draw(on.ctx, sky(p, o));
+    const off = recorder();
+    createOverlay().draw(off.ctx, sky(p, { ...o, turnHint: false }));
+    expect(off.gold()).toEqual([]);
+    return { strokes: on.gold(), lines: on.lines };
+  }
+  const ends = (p: SkyPlanet, a: number) => [
+    { x: 800 + a * Math.cos(p.belt.tilt), y: 450 + a * Math.sin(p.belt.tilt) },
+    { x: 800 - a * Math.cos(p.belt.tilt), y: 450 - a * Math.sin(p.belt.tilt) },
+  ];
+  const passes = (lines: Array<[number, number]>, pt: { x: number; y: number }): boolean => lines.some(([x, y]) => Math.hypot(x - pt.x, y - pt.y) < 1e-6);
+
+  it('strokes two gold arrowheads at the left and right ends of the outermost orbit', () => {
+    for (const p of [tilted, beltOnly]) {
+      const h = hint(p);
+      expect(h.strokes, p.moons.length > 0 ? 'with moons' : 'belt only').toHaveLength(2);
+      const a = (p.moons.length > 0 ? 3.43 : p.belt.outer) * 30;
+      for (const end of ends(p, a)) expect(passes(h.lines, end)).toBe(true);
+    }
+  });
+
+  it('their alpha follows the scene time between hintAlphaMin and 1, and is steady at 1 under reduced motion', () => {
+    expect(SCENE.hintPulseSec).toBe(2);
+    expect(SCENE.hintAlphaMin).toBe(0.35);
+    const alphas = [0, 0.25, 0.5, 0.75, 1, 1.5].map((f) => hint(tilted, { timeSec: f * SCENE.hintPulseSec }).strokes.map((s) => s.alpha));
+    for (const pair of alphas) {
+      expect(pair[0]).toBe(pair[1]);
+      expect(pair[0]!).toBeGreaterThanOrEqual(SCENE.hintAlphaMin - 1e-9);
+      expect(pair[0]!).toBeLessThanOrEqual(1);
+    }
+    expect(alphas[0]![0]).toBeCloseTo(1, 9);
+    expect(alphas[2]![0]).toBeCloseTo(SCENE.hintAlphaMin, 9);
+    expect(new Set(alphas.map((x) => x[0]!.toFixed(6))).size).toBeGreaterThan(2);
+    for (const t of [0, 0.5, 1.3]) {
+      const still = hint(tilted, { timeSec: t }, createOverlay({ reducedMotion: true }));
+      expect(still.strokes.map((s) => s.alpha)).toEqual([1, 1]);
+    }
+  });
+
+  it('draws none when turnHint is false, when no planet is selected, when compact, or for a planet with neither moons nor pieces', () => {
+    const count = (sc: OverlayScene, overlay = createOverlay()) => {
+      const r = recorder();
+      overlay.draw(r.ctx, sc);
+      return r.gold().length;
+    };
+    const base = count(sky(tilted, { turnHint: false }));
+    expect(count(sky(tilted))).toBe(base + 2);
+    expect(count(sky(tilted, { selected: false }))).toBe(count(sky(tilted, { selected: false, turnHint: false })));
+    expect(count(sky(tilted), createOverlay({ reducedMotion: false, compact: true }))).toBe(count(sky(tilted, { turnHint: false }), createOverlay({ reducedMotion: false, compact: true })));
+    expect(count(sky(bare))).toBe(count(sky(bare, { turnHint: false })));
+  });
+
+  it('draws each moon and ringed piece at its planet’s held and turned place', () => {
+    const stance = { lag: 40, turn: 0.9 };
+    const sc = { ...sky(tilted, { timeSec: 100, turnHint: false, stance: () => stance }), selection: { ...NONE, planet: tilted.id, coin: 'p2' } };
+    const r = recorder();
+    createOverlay().draw(r.ctx, sc);
+    for (const m of tilted.moons) {
+      const at = moonPosition(tilted.belt, m, 100 - stance.lag, stance.turn);
+      expect(r.ops.some((o) => o.op === 'arc' && Math.hypot(o.x - (800 + at.x * 30), o.y - (450 + at.y * 30)) < 1e-6 && o.r === m.radius)).toBe(true);
+    }
+    const p = piecePosition(tilted.belt, tilted.pieces, 1, 100 - stance.lag, stance.turn);
+    expect(r.ops.some((o) => o.op === 'arc' && Math.hypot(o.x - (800 + p.x * 30), o.y - (450 + p.y * 30)) < 1e-6)).toBe(true);
   });
 });

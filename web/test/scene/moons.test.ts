@@ -2,7 +2,7 @@ import type { Body } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
 import type { CoinView } from '../../src/data/merge.js';
 import { hash01 } from '../../src/scene/sky/hash.js';
-import { buildMoons } from '../../src/scene/sky/moons.js';
+import { buildMoons, moonPosition } from '../../src/scene/sky/moons.js';
 
 const row = (mint: string, tierSince: number | null, volume24hUsd: number | null, name: string | null = null): CoinView =>
   ({ mint, name, tierSince, volume24hUsd, companyId: 'p', tier: 'moon' }) as CoinView;
@@ -70,3 +70,28 @@ describe('buildMoons', () => {
     expect(m!.phase).toBeCloseTo(2 * Math.PI * hash01('abc', 'phase'), 12);
   });
 });
+
+describe('moonPosition with a turn (round-two design, 5)', () => {
+  const belt = { inner: 1.55, outer: 2.45, squash: 0.4, tilt: 0.2 };
+  const m = { mint: 'a', name: null, orbit: 3, radius: 4, share: 0, speed: 0.1, phase: 1 };
+  it('a turn of 0.3 puts the moon where a moon of phase 0.3 greater is', () => {
+    for (const t of [0, 7, 123.5]) {
+      const a = moonPosition(belt, m, t, 0.3);
+      const b = moonPosition(belt, { ...m, phase: m.phase + 0.3 }, t);
+      expect(a.x).toBeCloseTo(b.x, 9);
+      expect(a.y).toBeCloseTo(b.y, 9);
+      expect(a.near).toBe(b.near);
+    }
+  });
+  it('with no turn it is where it always was', () => {
+    expect(moonPosition(belt, m, 42, 0)).toEqual(moonPosition(belt, m, 42));
+    expect(moonPosition(belt, m, 42)).toEqual(piecePointAt(belt, m.orbit, m.phase + m.speed * 42));
+  });
+});
+
+/** A point on the tilted ellipse of radius `rho`, as the belt draws it. */
+function piecePointAt(b: { squash: number; tilt: number }, rho: number, angle: number) {
+  const x0 = rho * Math.cos(angle);
+  const y0 = rho * Math.sin(angle) * b.squash;
+  return { x: x0 * Math.cos(b.tilt) - y0 * Math.sin(b.tilt), y: x0 * Math.sin(b.tilt) + y0 * Math.cos(b.tilt), near: Math.sin(angle) > 0 };
+}

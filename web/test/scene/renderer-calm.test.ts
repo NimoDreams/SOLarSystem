@@ -29,6 +29,8 @@ interface Veil {
 
 let veils: Veil[] = [];
 let gradients = 0;
+/** clearRect calls: the over layer is cleared once for each frame drawn. */
+let clears = 0;
 
 /** True for the veil's gradient: centred on the origin, from SCENE.calm.inner to SCENE.calm.outer. */
 const isVeil = (circles: number[]): boolean => [0, 0, SCENE.calm.inner, 0, 0, SCENE.calm.outer].every((x, i) => circles[i] === x);
@@ -43,6 +45,7 @@ function recordingContext(): CanvasRenderingContext2D {
       if (key === 'save') return () => saved.push({ ...state });
       if (key === 'restore') return () => Object.assign(state, saved.pop());
       if (key === 'setTransform') return (...m: number[]) => (state['transform'] = m);
+      if (key === 'clearRect') return () => void (clears += 1);
       if (key === 'measureText') return (t: string) => ({ width: 7 * t.length });
       if (key === 'createRadialGradient')
         return (...circles: number[]) => {
@@ -153,6 +156,39 @@ describe('the veil over the edges while the sky turns', () => {
     turn(r, 20, 1);
     expect(veils).toEqual([]);
     expect(gradients).toBe(0);
+    r.dispose();
+  });
+});
+
+describe('a selected planet held and turned (round-two design, 5)', () => {
+  beforeEach(() => {
+    clears = 0;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((kind: string) => (kind === '2d' ? recordingContext() : null)) as never);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a turn, or the hint going, redraws though the scene clock stands still (as under reduced motion); nothing else does', () => {
+    const host = document.createElement('div');
+    const r = createRenderer(host, { reducedMotion: true, onContextLost: () => undefined });
+    r.resize(VP, 1);
+    r.setModel(model([planet('a', { az: 0, el: 0 }, 12, { moons: [] })]));
+    const stance = { lag: 0, turn: 0 };
+    r.setStances((id) => (id === 'a' ? stance : { lag: 0, turn: 0 }));
+    r.setSelection({ planet: 'a', coin: null, star: null, constellation: null, launchpad: null, hover: null });
+    r.setTurnHint(true);
+    r.frame(5, 5);
+    const drawn = clears;
+    expect(drawn).toBeGreaterThan(0);
+    r.frame(5, 5);
+    expect(clears).toBe(drawn);
+    stance.turn = 0.25;
+    r.frame(5, 5);
+    expect(clears).toBe(drawn + 1);
+    r.frame(5, 5);
+    expect(clears).toBe(drawn + 1);
+    r.setTurnHint(false);
+    r.frame(5, 5);
+    expect(clears).toBe(drawn + 2);
     r.dispose();
   });
 });

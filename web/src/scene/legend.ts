@@ -138,6 +138,11 @@ export const SCENE = {
   // While a launchpad's card is open (round-two design, 4), every planet without its coins, and every moon and belt
   // body that is not one of them, is drawn at this share of its brightness: by brightness, never by hue.
   highlightDim: 0.3,
+  // A selected planet held still and turned by hand (round-two design, 5): degrees per press of [ or ], and the hint's
+  // two gold arrowheads, fading between hintAlphaMin and fully drawn over hintPulseSec (steady under reduced motion).
+  turnKeyDeg: 15,
+  hintPulseSec: 2,
+  hintAlphaMin: 0.35,
 } as const;
 
 /** The word a surging planet carries, in gold: under its name in the sky and beside its heat rank in its panel. */
@@ -297,7 +302,10 @@ export const LEGEND: ReadonlyArray<{
       'Moons further out move more slowly, down to a slowest pace that the outermost moons share. ' +
       'A moon passing behind another planet is not drawn until it comes out; selecting its planet shows all its moons and its orbits whole. ' +
       "On the wide sky a selected planet's moons are named beside them, and a name is left out while it would cover a note, the planet's label or another name; the panel lists every moon. " +
-      'With reduced motion turned on moons stand still, so what is hidden stays hidden.',
+      'With reduced motion turned on moons stand still, so what is hidden stays hidden. ' +
+      'While a planet is selected its moons and belt stand still where they were, and when it is closed they move on from there. ' +
+      `On the wide sky a drag that starts inside its outermost orbit turns its moons and belt together, sideways only, instead of the sky, and the [ and ] keys turn them ${s.turnKeyDeg} degrees a press; two small gold arrowheads on that orbit show it can be turned until it first is. ` +
+      'With reduced motion turned on a turn still applies, at once.',
   },
   {
     id: 'stars',
@@ -350,10 +358,11 @@ export const LEGEND: ReadonlyArray<{
   {
     id: 'keys',
     title: 'The sky by keyboard',
-    text: () =>
+    text: (s = SCENE) =>
       'On the wide sky, with the sky focused, the arrow keys turn it left and right and tilt it up and down, by less when it is zoomed in; in the sky strip on a small screen only the left and right arrow keys turn it, and the up and down keys scroll the page. ' +
       'Page Down and Page Up step through the planets, hottest first: each is selected, its panel opens and the sky turns to it. ' +
       'Past the last planet they reach the launchpads, one at a time, and Enter opens the card of the one in focus; past the last launchpad the steps start again. ' +
+      `On the wide sky, with a planet selected, the [ and ] keys turn its moons and belt ${s.turnKeyDeg} degrees a press. ` +
       'Esc steps back one level at a time: an open memecoin card first, then the selected company, then a selected constellation or launchpad. ' +
       'The / key, typed anywhere outside a text field, moves to the search box. ' +
       "On the wide sky the constellations are buttons on the compass strip; the sky strip has no compass, and a constellation is reached there by its link, or by a tap once the strip has turned up to it. A planet's moons are buttons in its panel, and every star and memecoin is reached through search and the tables.",

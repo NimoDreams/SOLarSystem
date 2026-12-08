@@ -1,7 +1,8 @@
 // What the sky is looking at and what is selected (visual direction 6, 6.1, 6.2): turning by drag and keys, the
 // camera's target and its easing, the selection and the hover; and where the planets are (2.4): a new layout waits
-// for the re-rank beat, then the planets glide to it. No React, no drawing: SkyView feeds it the pointer, the keys,
-// the models and the clock, and reads its state each frame.
+// for the re-rank beat, then the planets glide to it. A selected planet is held still and can be turned by hand
+// (round-two design, 5; sky/stance.ts). No React, no drawing: SkyView feeds it the pointer, the keys, the models and
+// the clock, and reads its state each frame.
 import { SCENE } from './legend.js';
 import { clampCamera, clampTilt, focusTarget, LANDING, stepCamera, turnDelta } from './sky/camera.js';
 import { blendInto, blendPlace, easeInOut, placesOf, samePlaces, scalePlanet } from './sky/glide.js';
@@ -9,6 +10,7 @@ import type { PlanetPlace } from './sky/layout.js';
 import { memberIds } from './sky/constellations.js';
 import { seatModel } from './sky/model.js';
 import { wrapAz } from './sky/project.js';
+import { createStances, type Stance } from './sky/stance.js';
 import type { Camera, Hit, Selection, SkyConstellation, SkyModel, SkyPlanet, Viewport } from './types.js';
 
 export interface ControllerState {
@@ -16,9 +18,11 @@ export interface ControllerState {
   target: Camera;
   selection: Selection;
   dragging: boolean;
+  /** The selected planet has been turned by hand since it was selected: its hint is gone. */
+  turned: boolean;
 }
 
-export type ControllerKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Escape';
+export type ControllerKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Escape' | '[' | ']';
 
 const NOTHING: Selection = { planet: null, coin: null, star: null, constellation: null, launchpad: null, hover: null };
 /** A release carries the last move on for this many moves' worth, easing out. */
@@ -26,6 +30,7 @@ const RELEASE_CARRY = 4;
 /** Closer than this to the target in every field, the camera is there. */
 const ARRIVED = 1e-4;
 const DEG = 180 / Math.PI;
+const RAD = Math.PI / 180;
 /** The size focus targets are worked out for before the sky has a size of its own. */
 const REFERENCE: Viewport = { w: 1600, h: 900, scale: 1 };
 
@@ -71,8 +76,11 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   let target: Camera = { ...landing };
   let selection: Selection = NOTHING;
   let dragging = false;
-  /** The press being followed: where it went down, and where the pointer was at the last move that turned the sky. */
-  let press: { x: number; y: number; lastX: number; lastY: number } | null = null;
+  /**
+   * The press being followed: where it went down, and where the pointer was at the last move that turned the sky or
+   * the held planet. `turnR` (css px) when it turns the held planet's system rather than the sky.
+   */
+  let press: { x: number; y: number; lastX: number; lastY: number; turnR: number | null } | null = null;
   /** The last move of the drag, carried on after release; zeroed when a frame passes with no move. */
   let carry = { az: 0, tilt: 0 };
   let moved = false;
@@ -84,6 +92,30 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   let holding = false;
   /** The coin held: selected, but not ringed until a model has it again. */
   let held: string | null = null;
+  /** Every planet's stance; the selected planet is the one held. */
+  const stances = createStances();
+  /** The scene time of the last tick: a planet selected between frames is held from where the last frame drew it. */
+  let sceneNow = 0;
+  /** The selected planet has been turned since it was selected. */
+  let turned = false;
+
+  /**
+   * The planet held follows the selected planet: when it changes, the new one is held from the last frame's scene time,
+   * the one before runs on from where it stood, the hint comes back, and a turn in hand ends with nothing carried on.
+   */
+  function settle(): void {
+    const id = selection.planet;
+    if (stances.held() === id) return;
+    stances.hold(id, sceneNow);
+    turned = false;
+    if (press !== null && press.turnR !== null) press = null;
+  }
+
+  /** The selected planet, when it has moons or belt pieces to turn. */
+  function turnable(): boolean {
+    const p = selection.planet === null ? undefined : planetOf(selection.planet);
+    return p !== undefined && (p.moons.length > 0 || p.pieces.mints.length > 0);
+  }
 
   const planetOf = (id: string): SkyPlanet | undefined => model?.planets.find((p) => p.id === id);
   const starOf = (id: string) => model?.stars.find((s) => s.id === id);
@@ -314,7 +346,14 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
 
   return {
     state(): ControllerState {
-      return { camera: { ...camera }, target: { ...target }, selection, dragging };
+      settle();
+      return { camera: { ...camera }, target: { ...target }, selection, dragging, turned };
+    },
+
+    /** The stance planet `id` is drawn and picked with (sky/stance.ts): held while it is the selected planet. */
+    stance(id: string): Readonly<Stance> {
+      settle();
+      return stances.of(id);
     },
 
     /** The size the sky has now; a focus the viewer has not moved away from is re-aimed for it. */
@@ -401,9 +440,15 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     select,
     stepBack,
 
-    dragStart(x: number, y: number): void {
+    /**
+     * A press at (x, y). With `turnR` (SkyView gives it for a press inside the selected planet's outermost orbit, its
+     * long radius in css px) the press turns that planet's system rather than the sky, when it has moons or pieces.
+     */
+    dragStart(x: number, y: number, o?: { turnR: number }): void {
+      settle();
       dragging = false;
-      press = vp !== null && finite(x, y) ? { x, y, lastX: x, lastY: y } : null;
+      const turnR = o !== undefined && Number.isFinite(o.turnR) && o.turnR > 0 && turnable() ? o.turnR : null;
+      press = vp !== null && finite(x, y) ? { x, y, lastX: x, lastY: y, turnR } : null;
       carry = { az: 0, tilt: 0 };
     },
 
@@ -413,7 +458,20 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
      * anywhere never tilts the sky. The tilt limit stops it vertically.
      */
     dragMove(x: number, y: number): void {
+      settle();
       if (press === null || vp === null || !finite(x, y)) return;
+      if (press.turnR !== null) {
+        // A turn of the held planet: only the sideways movement counts, by -dx / turnR radians; the camera stays.
+        if (!dragging) {
+          if (Math.hypot(x - press.x, y - press.y) < SCENE.clickPx) return;
+          dragging = true;
+          turned = true;
+        }
+        stances.turnBy(-(x - press.lastX) / press.turnR);
+        press.lastX = x;
+        press.lastY = y;
+        return;
+      }
       if (!dragging) {
         if (Math.hypot(x - press.x, y - press.y) < SCENE.clickPx) return;
         dragging = true;
@@ -431,13 +489,23 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     },
 
     dragEnd(): void {
-      if (dragging && !reduced) aim({ az: camera.az + carry.az * RELEASE_CARRY, tilt: camera.tilt + carry.tilt * RELEASE_CARRY, zoom: camera.zoom });
+      settle();
+      // A turn of the held planet stays where it was put: nothing is carried on.
+      if (dragging && press !== null && press.turnR === null && !reduced) aim({ az: camera.az + carry.az * RELEASE_CARRY, tilt: camera.tilt + carry.tilt * RELEASE_CARRY, zoom: camera.zoom });
       dragging = false;
       press = null;
       carry = { az: 0, tilt: 0 };
     },
 
     key(k: ControllerKey): void {
+      settle();
+      if (k === '[' || k === ']') {
+        // The held planet turns by turnKeyDeg a press: ] as a drag to the right turns it, [ as one to the left.
+        if (!turnable()) return;
+        stances.turnBy((k === '[' ? 1 : -1) * SCENE.turnKeyDeg * RAD);
+        turned = true;
+        return;
+      }
       if (k === 'Escape') {
         // One level at a time: an open coin closes first, keeping its planet and the camera; then the company goes,
         // keeping a constellation it is a star of and the camera; then the constellation, or a launchpad.
@@ -491,10 +559,19 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       selection = { ...selection, hover: h };
     },
 
-    /** Lets `dtSec` of time pass: the camera eases toward its target, or is there at once under reduced motion. */
-    tick(dtSec: number): void {
+    /**
+     * Lets `dtSec` of time pass: the camera eases toward its target, or is there at once under reduced motion. The
+     * scene clock is at `sceneSec` now: the held planet's own time stands still.
+     */
+    tick(dtSec: number, sceneSec: number): void {
+      settle();
+      if (Number.isFinite(sceneSec)) {
+        sceneNow = sceneSec;
+        stances.tick(sceneSec);
+      }
       const dt = Number.isFinite(dtSec) && dtSec > 0 ? dtSec : 0;
-      if (dragging) {
+      // A sky drag holds the camera where the pointer puts it; a turn of the held planet leaves it to ease on.
+      if (dragging && !(press !== null && press.turnR !== null)) {
         // Held still: a release now carries nothing on.
         if (!moved) carry = { az: 0, tilt: 0 };
         moved = false;
