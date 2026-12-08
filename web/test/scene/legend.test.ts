@@ -145,6 +145,20 @@ describe('LEGEND', () => {
     expect(entry.text({ ...SCENE, highlightDim: 0.4 })).toContain('drawn at 40% of its brightness');
   });
 
+  it('says how a selected planet zooms, from SCENE: the wheel, a pinch and the plus and minus keys, up to selectZoomMax times, at once under reduced motion', () => {
+    const moons = LEGEND.find((e) => e.id === 'moons')!;
+    const t = moons.text();
+    expect(t).toContain(
+      'On the wide sky the wheel, a trackpad pinch and the plus and minus keys zoom in on a selected planet, from the view selecting it gives up to 2 times that and never further out; a small ruled line at the bottom left of the sky marks the two ends and where the view is between them, and Esc, Close or selecting something else returns to the usual view.',
+    );
+    expect(t).toContain('With reduced motion turned on a turn or a zoom still applies, at once.');
+    expect(moons.text({ ...SCENE, selectZoomMax: 3 })).toContain('up to 3 times that');
+    const keys = LEGEND.find((e) => e.id === 'keys')!.text();
+    expect(keys).toContain(
+      'On the wide sky, with a planet selected, the [ and ] keys turn its moons and belt 15 degrees a press, and the plus and minus keys zoom in on it and out again, 1.25 times a press, up to 2 times the view selecting it gives.',
+    );
+  });
+
   it('the check finds a typed number', () => {
     const typed = (s: SceneValues): string => `Up to ${s.maxFlights} flights, glide over 3 seconds.`;
     const real = numbers(typed(SCENE));

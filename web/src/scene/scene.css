@@ -106,3 +106,50 @@
   height: 100%;
   pointer-events: none;
 }
+
+/* The zoom on a selected planet (round-two design, 5), the wide sky only: a ruled line at the bottom left, above the
+   compass, a tick at each end and a marker between them. In ink, by place alone; it never takes the pointer, so the
+   wheel over it still zooms. */
+.zoom-rule {
+  position: absolute;
+  left: var(--edge, 16px);
+  bottom: calc(var(--compass-foot, 0px) + var(--compass-height, 0px) + 14px);
+  z-index: 1;
+  width: 96px;
+  height: 11px;
+  pointer-events: none;
+}
+
+.zoom-rule-line {
+  position: absolute;
+  top: 5px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background-color: var(--ink-70);
+}
+
+.zoom-rule-tick {
+  position: absolute;
+  top: 2px;
+  width: 1px;
+  height: 7px;
+  background-color: var(--ink-70);
+}
+
+.zoom-rule-tick-start {
+  left: 0;
+}
+
+.zoom-rule-tick-end {
+  right: 0;
+}
+
+.zoom-rule-marker {
+  position: absolute;
+  top: 0;
+  width: 3px;
+  height: 11px;
+  background-color: var(--ink);
+  transform: translateX(-1px);
+}
