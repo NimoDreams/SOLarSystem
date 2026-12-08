@@ -142,6 +142,24 @@ orbit cut and cap (plan 9)". What differs from the text above, or was left to th
   look, a wide system's lines stop at a smaller neighbour's edge with a thin clear border, the smaller system is whole,
   a selected planet is whole (zoomed too), and the strip at 375 x 812 and reduced motion show the same.
 
+Rulings made while building, in order, each with its cost:
+
+1. **Moons inside the selected planet's system are not drawn.** A moon of another planet whose centre is inside the
+   selected planet's system edge is not drawn, whatever the cut order; the selected planet's own moons are never
+   hidden. Why: the design's reason for hiding moons (no moon left among another planet's orbits without its own line)
+   applies there, since the selected planet's clearing removes the neighbour's lines inside its system. Cost if wrong:
+   one condition and one test.
+2. **Models per seat.** Implementers ran on opus (sonnet for Task 2 and the dev-note fix), task reviewers on opus or
+   sonnet by the size of the change, the whole-plan review on the most capable model, as in plans 7 and 8. Cost:
+   tokens.
+3. **A commit's Co-Authored-By trailer names the model that wrote it**, as in plans 6 to 8. Cost: none.
+4. **The three numbers stay as the design started them** (6, 0.24, margin 3). Why: the look shows a thin clear
+   border, distinct orbits at 9 and 14 moons, and no overlap the cut does not tidy. Cost if wrong: three numbers in
+   `SCENE` and a re-upload.
+5. **The dev-only note is also shown on a small screen**, as a small reviewed change of its own (#120). Why: the look
+   found that at 375 x 812 the page did not say the test scene was on, and the owner's rule has no size exception.
+   Cost: a few lines, dev only.
+
 Left for the owner's eye:
 
 - **The real case on live data**, such as SPCX beside NVDA. The repository's sample has no two systems that overlap,
