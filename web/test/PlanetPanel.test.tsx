@@ -39,6 +39,10 @@ describe('the planet panel', () => {
       expect(reasonOf(b)).toContain('Source: CoinGecko on-chain token data.');
     }
     expect(screen.getByRole('button', { name: /Solana price/ }).textContent).toBe('$180.00');
+    // The Solana 24h change carries its mark before the figure, in the down span; the mark is not read aloud.
+    const change = screen.getByRole('button', { name: /Solana 24h change -1\.00%$/ });
+    expect(change.textContent).toBe('\u25BC-1.00%');
+    expect(change.querySelector('span.down [aria-hidden="true"]')!.textContent).toBe('\u25BC');
     // The planet's own counts are recorded by the app.
     const launches = screen.getByRole('button', { name: /Launches in 24h/ });
     fireEvent.click(launches);

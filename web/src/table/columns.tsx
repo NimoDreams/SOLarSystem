@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import type { Tier } from '@solarsystem/shared';
 import type { CoinView, CompanyView, SystemField } from '../data/merge.js';
-import { age, coinLabel, count, money, NA, percent, when } from '../format.js';
+import { age, changeMark, coinLabel, count, money, NA, percent, when } from '../format.js';
 import type { Tab, View } from '../state/url.js';
 import { IssuerChips, issuerName } from '../cards/IssuerChip.js';
 import type { SOURCE } from '../cards/Figure.js';
@@ -56,7 +56,22 @@ export function coinRows(coins: CoinView[], companies: CompanyView[]): CoinRow[]
 
 // ---- cells
 
-const signed = (n: number | null): ReactNode => (n === null || n === 0 ? percent(n) : <span className={n > 0 ? 'up' : 'down'}>{percent(n)}</span>);
+/**
+ * A 24h change as shown wherever one is: the figure with its sign, and for a rise or a fall a triangle before it, both
+ * in the up or down colour. The triangle is hidden from screen readers, which read the sign.
+ */
+export function signed(n: number | null): ReactNode {
+  const mark = changeMark(n);
+  if (mark === '') return percent(n);
+  return (
+    <span className={mark === '\u25B2' ? 'up' : 'down'}>
+      <span className="change-mark" aria-hidden="true">
+        {mark}
+      </span>
+      {percent(n)}
+    </span>
+  );
+}
 
 /** A memecoin's name with its symbol beside it in italic when it has both. */
 function coinName(r: CoinView): ReactNode {
