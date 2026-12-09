@@ -41,6 +41,8 @@ export function row(o: Partial<TableRow> = {}): TableRow {
     poolCount: 1,
     topPool: addr('pond'),
     change24hPct: 1.5,
+    marketCapUsd: null,
+    fdvUsd: null,
     quoteMint: addr('quote'),
     dexes: ['pump-fun'],
     details: null,

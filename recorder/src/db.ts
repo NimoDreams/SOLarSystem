@@ -25,14 +25,14 @@ function setupSchema(db: Db): void {
       liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL, updated_at INTEGER NOT NULL,
       liquidity_read_at INTEGER, price_change_24h_pct REAL,
       -- NULL: first stored from the main listing; 'wide': first stored by the wider collection. Each zeroes only its own.
-      source TEXT
+      source TEXT, market_cap_usd REAL, fdv_usd REAL
     );
     CREATE INDEX IF NOT EXISTS pools_base_quote ON pools (base_mint, quote_mint);
     CREATE TABLE IF NOT EXISTS memecoins (
       mint TEXT NOT NULL, company_id TEXT NOT NULL, name TEXT, symbol TEXT, origin_dex TEXT,
       first_pool_created_at INTEGER, last_active_at INTEGER,
       liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL,
-      tier TEXT NOT NULL, tier_since INTEGER NOT NULL, low_liquidity_streak INTEGER NOT NULL DEFAULT 0, last_check_sweep INTEGER, price_change_24h_pct REAL,
+      tier TEXT NOT NULL, tier_since INTEGER NOT NULL, low_liquidity_streak INTEGER NOT NULL DEFAULT 0, last_check_sweep INTEGER, price_change_24h_pct REAL, market_cap_usd REAL, fdv_usd REAL,
       PRIMARY KEY (mint, company_id)
     );
     CREATE INDEX IF NOT EXISTS memecoins_company ON memecoins (company_id);
@@ -72,8 +72,13 @@ function setupSchema(db: Db): void {
   if (!poolColumns.some((c) => c.name === 'price_change_24h_pct')) db.exec('ALTER TABLE pools ADD COLUMN price_change_24h_pct REAL');
   // Pools stored before the wider collection all came from the main listing: NULL is their mark. Added last, as above.
   if (!poolColumns.some((c) => c.name === 'source')) db.exec('ALTER TABLE pools ADD COLUMN source TEXT');
+  // Market cap and FDV of the base token, added last in the same way.
+  if (!poolColumns.some((c) => c.name === 'market_cap_usd')) db.exec('ALTER TABLE pools ADD COLUMN market_cap_usd REAL');
+  if (!poolColumns.some((c) => c.name === 'fdv_usd')) db.exec('ALTER TABLE pools ADD COLUMN fdv_usd REAL');
   const memecoinColumns = db.prepare('SELECT name FROM pragma_table_info(?)').all('memecoins') as Array<{ name: string }>;
   if (!memecoinColumns.some((c) => c.name === 'price_change_24h_pct')) db.exec('ALTER TABLE memecoins ADD COLUMN price_change_24h_pct REAL');
+  if (!memecoinColumns.some((c) => c.name === 'market_cap_usd')) db.exec('ALTER TABLE memecoins ADD COLUMN market_cap_usd REAL');
+  if (!memecoinColumns.some((c) => c.name === 'fdv_usd')) db.exec('ALTER TABLE memecoins ADD COLUMN fdv_usd REAL');
 }
 
 export function openDb(path: string): Db {

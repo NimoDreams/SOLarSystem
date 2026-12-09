@@ -2,6 +2,12 @@
 import { isSolanaAddress, type MemecoinRow, type MoonsFile, type PlanetFile, type TableChunk, type TableRow, type TokenDetails } from '@solarsystem/shared';
 import { bool, companyId, each, file, list, num, obj, optionalAddress, text, tier } from './validate-common.js';
 
+/** A market cap or FDV: a finite number above zero, else null (the row is kept). */
+const positive = (x: unknown): number | null => {
+  const n = num(x);
+  return n !== null && n > 0 ? n : null;
+};
+
 function details(x: unknown): TokenDetails | null {
   const o = obj(x);
   if (o === null) return null;
@@ -44,6 +50,8 @@ function memecoinRow(x: unknown): MemecoinRow | null {
     poolCount,
     topPool: topPool.value,
     change24hPct: num(o['change24hPct']),
+    marketCapUsd: positive(o['marketCapUsd']),
+    fdvUsd: positive(o['fdvUsd']),
     quoteMint: quoteMint.value,
     dexes: each(list(o['dexes']) ?? [], text).slice(0, MAX_DEXES),
     details: details(o['details']),

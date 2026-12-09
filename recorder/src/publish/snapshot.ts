@@ -28,7 +28,7 @@ export interface Snapshot {
     tier: Tier; tierSince: number; firstPoolCreatedAt: number | null; lastActiveAt: number | null;
     liquidityUsd: number | null; volume24hUsd: number | null; priceUsd: number | null;
     lowLiquidityStreak: number; lowSince: number | null; poolCount: number; topPool: string | null;
-    change24hPct: number | null; quoteMint: string | null;
+    change24hPct: number | null; marketCapUsd: number | null; fdvUsd: number | null; quoteMint: string | null;
     /** Distinct DEX ids of its pools, as stored (unsorted, uncleaned). */
     dexes: string[];
     details: TokenDetails | null;
@@ -53,6 +53,7 @@ interface MemecoinRow {
   tier: Tier; tier_since: number; first_pool_created_at: number | null; last_active_at: number | null;
   liquidity_usd: number | null; volume_24h_usd: number | null; price_usd: number | null;
   low_liquidity_streak: number; last_check_sweep: number | null; price_change_24h_pct?: number | null;
+  market_cap_usd?: number | null; fdv_usd?: number | null;
 }
 interface EventRow {
   at: number; kind: string; mint: string; company_id: string; rule_id: string | null; detail_json: string | null;
@@ -170,6 +171,8 @@ export function takeSnapshot(db: Db, now: number): Snapshot {
         poolCount: pools?.count ?? 0,
         topPool: pools?.top ?? null,
         change24hPct: m.price_change_24h_pct ?? null,
+        marketCapUsd: m.market_cap_usd ?? null,
+        fdvUsd: m.fdv_usd ?? null,
         quoteMint: pools?.topQuote ?? null,
         dexes: pools ? [...pools.dexes] : [],
         details: detailsOf(details.tokens.get(m.mint), pools ? details.pools.get(pools.top) : undefined),

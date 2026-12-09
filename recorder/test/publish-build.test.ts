@@ -24,7 +24,7 @@ const coin = (mint: string, companyId: string, o: Partial<Coin> = {}): Coin => (
   mint, companyId, name: `Coin ${mint}`, symbol: mint, originDex: 'pump-fun', tier: 'dust', tierSince: T - 100,
   firstPoolCreatedAt: T - 1000, lastActiveAt: T - 10, liquidityUsd: 10, volume24hUsd: 5, priceUsd: 1,
   lowLiquidityStreak: 0, lowSince: null, poolCount: 1, topPool: `P-${mint}`,
-  change24hPct: null, quoteMint: 'Q1', dexes: [], details: null, ...o,
+  change24hPct: null, marketCapUsd: null, fdvUsd: null, quoteMint: 'Q1', dexes: [], details: null, ...o,
 });
 function snap(o: Partial<Snapshot> = {}): Snapshot {
   return {
@@ -388,6 +388,27 @@ describe('new fields', () => {
       expect(r?.dexes).toEqual(['bb', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7']);
     }
     expect(buildPlanets(s).get('c1')?.memecoins[1]).toMatchObject({ change24hPct: null, details: null, dexes: [] });
+  });
+
+  it('every row carries the market cap and FDV, null when it has none or a stored value is not finite', () => {
+    const s = snap({
+      companies: [co('c1')],
+      memecoins: [
+        coin('M1', 'c1', { marketCapUsd: 1234.5, fdvUsd: 99999, tier: 'moon' }),
+        coin('M2', 'c1'),
+        coin('M3', 'c1', { marketCapUsd: NaN, fdvUsd: Infinity }),
+      ],
+    });
+    const planet = buildPlanets(s).get('c1')!.memecoins;
+    const moons = buildMoons(s).moons;
+    const table = buildTables(s, 10).flatMap((c) => c.rows);
+    const of = (rows: Array<{ mint: string }>, mint: string) => rows.find((r) => r.mint === mint);
+    for (const rows of [planet, table]) {
+      expect(of(rows, 'M1')).toMatchObject({ marketCapUsd: 1234.5, fdvUsd: 99999 });
+      expect(of(rows, 'M2')).toMatchObject({ marketCapUsd: null, fdvUsd: null });
+      expect(of(rows, 'M3')).toMatchObject({ marketCapUsd: null, fdvUsd: null });
+    }
+    expect(of(moons, 'M1')).toMatchObject({ marketCapUsd: 1234.5, fdvUsd: 99999 });
   });
 
   it('moons.json holds exactly the moons as table rows, by company id then mint', () => {

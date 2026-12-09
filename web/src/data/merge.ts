@@ -140,6 +140,8 @@ export function coinViews(i: {
         poolCount: null,
         topPool: null,
         change24hPct: null,
+        marketCapUsd: null,
+        fdvUsd: null,
         quoteMint: null,
         dexes: [],
         details: null,

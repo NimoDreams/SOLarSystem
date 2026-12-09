@@ -32,7 +32,7 @@ function pool(o: Partial<PoolRow> = {}): PoolRow {
     liquidityUsd: 3000,
     volume24hUsd: 50,
     priceUsd: 0.5,
-    change24hPct: null,
+    change24hPct: null, marketCapUsd: null, fdvUsd: null,
     ...o,
   };
 }
@@ -102,6 +102,23 @@ describe('ingestPools', () => {
     ingestPools(db, [pool({ address: 'P2', liquidityUsd: 8000, change24hPct: null })], { now: T + 5, sweep: 'partial' });
     expect(db.prepare("select price_change_24h_pct c from pools where address = 'P2'").get()).toEqual({ c: null });
     expect(memecoin(db, 'M1').price_change_24h_pct).toBeNull();
+  });
+
+  it("a memecoin carries its deepest pool's market cap and FDV, written as read, null included", () => {
+    const db = openDb(':memory:');
+    ingestPools(
+      db,
+      [
+        pool({ address: 'P1', liquidityUsd: 3000, marketCapUsd: 10, fdvUsd: 20 }),
+        pool({ address: 'P2', createdAt: T - 100, liquidityUsd: 8000, marketCapUsd: 500, fdvUsd: 900 }),
+      ],
+      { now: T, sweep: 'partial' },
+    );
+    expect(memecoin(db, 'M1')).toMatchObject({ market_cap_usd: 500, fdv_usd: 900 });
+    expect(db.prepare("select market_cap_usd m, fdv_usd f from pools where address = 'P1'").get()).toEqual({ m: 10, f: 20 });
+    ingestPools(db, [pool({ address: 'P2', liquidityUsd: 8000, marketCapUsd: null, fdvUsd: null })], { now: T + 5, sweep: 'partial' });
+    expect(db.prepare("select market_cap_usd m, fdv_usd f from pools where address = 'P2'").get()).toEqual({ m: null, f: null });
+    expect(memecoin(db, 'M1')).toMatchObject({ market_cap_usd: null, fdv_usd: null });
   });
 
   it('a change in the 24h change alone writes no observation', () => {

@@ -92,6 +92,8 @@ function memecoinRow(m: SnapshotMemecoin): MemecoinRow {
     poolCount: zero(m.poolCount),
     topPool: m.topPool,
     change24hPct: finite(m.change24hPct),
+    marketCapUsd: finite(m.marketCapUsd),
+    fdvUsd: finite(m.fdvUsd),
     quoteMint: m.quoteMint,
     dexes: dexList(m.dexes),
     details: detailsRow(m.details),

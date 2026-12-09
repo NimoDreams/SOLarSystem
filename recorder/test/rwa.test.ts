@@ -206,7 +206,7 @@ describe('refreshCompanies never detaches a mint that has pools', () => {
   }
   const row = (liquidityUsd: number, quoteMint = MX, volume24hUsd = 500): PoolRow => ({
     address: 'PoolC', createdAt: T - 3600, dex: 'raydium', baseMint: MEME, baseSymbol: 'MEME', baseName: 'Meme',
-    quoteMint, quoteSymbol: 'xX', liquidityUsd, volume24hUsd, priceUsd: 1, change24hPct: null,
+    quoteMint, quoteSymbol: 'xX', liquidityUsd, volume24hUsd, priceUsd: 1, change24hPct: null, marketCapUsd: null, fdvUsd: null,
   });
   const owner = (db: Db, mint: string) =>
     (db.prepare('select company_id from company_tokens where mint = ?').get(mint) as { company_id: string } | undefined)?.company_id;
