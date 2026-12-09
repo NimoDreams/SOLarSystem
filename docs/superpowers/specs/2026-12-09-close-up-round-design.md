@@ -367,3 +367,101 @@ memecoin card; the strip unchanged.
 - The view easing left when a memecoin card opens and back when it closes: whether that movement is welcome each time.
 - How many memecoins show a market cap, an FDV or nothing a day after the server update, and whether the largest FDV
   figures beside small liquidity read acceptably on the live tables.
+
+## As built (9 Dec 2026)
+
+Plan 12 built this in pull requests #137 to #142 on `main` (after the design and plan, #136, documents only): the
+recorder and published fields for market cap and FDV (#137, task 1), the card and the tables (#138, task 2), the turn
+area and zoom wherever the view is (#139, task 3), asteroids on top of a moon and the planet on top (#140, task 4), the
+hint's words and the clickable names (#141, task 5) and the memecoin card beside the planet card with the view making
+room (#142, task 6), then the documents pull request that carries this note. Each of tasks 1 to 6 was merged after CI
+and an independent review. Two tags carry it, `recorder-v8` and `site-v12`; runbook section 24 is their install. The
+database gains four nullable columns (`market_cap_usd` and `fdv_usd` on `pools` and on `memecoins`, added on start-up
+when missing) and its schema version is unchanged; nothing in `infra/` changed, there is no `cdk deploy`, and the plan
+made no CoinGecko API call that the recorder did not already make. What differs from the text above, or was left to the
+builder:
+
+- **Values** (all in `SCENE`, `web/src/scene/legend.ts`, apart from the hint's words, which are `HINT_TEXT`, "Drag to
+  rotate"): `sideWidth` 300 (the planet card's width), `coinCardWidth` 244, `sideGap` 14, `sideEdge` 36 (the side
+  column's distance from the window's right edge), `sideBySideMinWidth` 1100, `focusClearPx` 16, `pieceOpeningEdge` 0.5
+  (css px, scaled as pieces are) and `focusOffsetX` 0.13, unchanged. The memecoin card beside the planet card has
+  padding 13 px 15 px, a 1 px `--ink-35` border, no inset rule, its title at 19 px and its figures' values at 15.5 px
+  (`cards.css`). The "Market cap" column of the tables is 160 px wide (`.col-cap`, `web/src/table/table.css`).
+- **The data.** `MemecoinRow` gained `marketCapUsd` and `fdvUsd`, each a number or null, and nothing else in `shared/`
+  or the published files changed. A row without them is read as both null, so `recorder-v7` files and `recorder-v8`
+  files both work with `site-v12`. The recorder reads both from a pool's answer where the memecoin is the base token, a
+  finite number above zero or nothing, and carries them from the deepest pool as it does the 24 hour change.
+- **The page's words.** The figure is "Market cap" with CoinGecko's note, "FDV" with the fully diluted note, or "Market
+  cap" with the missing mark, as designed; the card and the tables hold their notes as given above. "How it works" has
+  the entry on market cap and FDV under "Where the data comes from" in the web code (`web/src/how/HowItWorks.tsx`),
+  not in a glossary in `shared/` (ruling 1).
+
+Rulings made while building, each with its cost:
+
+1. **The "How it works" entry on market cap and FDV lives in the web code,** under "Where the data comes from"; `shared/`
+   changed only by the two fields on `MemecoinRow`, with no glossary entry. Cost: none.
+2. **The tables' "Market cap" column has a width,** 160 px (`.col-cap`), and a test holds that every table column has
+   one. Why: found in a browser, the column had none and collapsed on a narrow window. Cost: none.
+3. **During either kind of replay the card's figure is labelled "Market cap" and shows the missing mark with no note.**
+   The design left hide-or-missing to the builder. Cost: a replayed card shows the row as with its other figures that
+   have no history.
+4. **Part 2, wider than written.** Besides the grown ellipse, a press on any moon or belt piece of the selected planet
+   starts a turn (`systemRadius`, in `web/src/scene/pick.ts`, gives the long radius there). Cost: none.
+5. **Part 3, three rulings.** A wheel during a sky drag is ignored (the zoom mark and the camera would fall out of
+   step). The edge veil got no new rule: a zoom off the focus is treated as one on the focus. Clicking the
+   still-selected planet after moving away returns to its focus at the zoom the viewer had set; the zoom resets when
+   the planet changes or the selection ends. Cost: none seen.
+6. **Part 4, the opening's radius** follows each asteroid's own drawn square: half its diagonal plus
+   `SCENE.pieceOpeningEdge` (0.5 css px, scaled as pieces are); a glow is not allowed for. It was first built with one
+   fixed radius, which read as a crater in a browser. Openings and the covering are the wide sky only; the strip draws
+   as before. Cost: a piece's glow near a moon's disc is cut at the opening's edge.
+7. **Part 5, what "the globe" is.** The planet's whole drawn disc at its own radius, the same disc that hides the far
+   half of the belt. A far-half moon is drawn before that disc is cleared, so it slides behind the edge. A moon whose
+   centre is behind has no name or ring and is not picked, even where a sliver of it shows past the edge (that cannot
+   occur with today's orbit sizes). A far-half moon partly covered keeps its hover or selection ring whole. Cost: none.
+8. **Part 1, one more thing the words give way to:** a drawn moon of the selected planet (its disc with rim and halo),
+   which the design's list did not name. So on a planet whose outermost moon sits at the orbit's end the words go left or
+   are left out; seen in the recorded sample on Amazon, where only the arrowheads show. The words sit below the
+   arrowhead, centred on it. Cost: some planets show no words, only the arrowheads.
+9. **Part 6, overlapping name boxes:** where two overlap, the one drawn first wins (a selected constellation's tickers
+   before its own name). The pointer is the grab hand over every target as over empty sky, as before; a name shows no
+   separate hand. Cost: none.
+10. **Part 8, an addition and two limits.** The system's reach is never taken as less than the planet's own radius, so a
+    planet with no moons is not covered by the card. The reach is worked out as for a planet on the middle row, a few px
+    off for a high planet. On a window where the system is wider than the free sky (seen at 1100 x 700 with a
+    six-moon planet) it is centred between the window's left edge and the card, which can put it under the open "New
+    arrivals" panel. Cost: that overlap, on a narrow wide-sky window.
+11. **Parts 7 and 8, the hint and the hairline.** The hint's words keep out from under the memecoin card at both places,
+    not only the right-hand one. The hairline joining the two cards is at a fixed height (26 px from the card's top,
+    the title's first line) and does not move when the card scrolls. Cost: none.
+12. **What stays, found before and not fixed:** the issuer note's leader line is drawn about 3 px wide (`lineWidth` is
+    not reset after the halo text in `drawNotes`, `web/src/scene/render/overlay.ts`). It is from before this plan and
+    was left alone.
+
+Checked:
+
+- **Tests:** 2,056 pass (122 files), including tests that hold the parsers (both fields read, zero, negatives and
+  non-numbers refused), the deepest pool's values on the memecoin and the published row, an old database gaining the
+  columns, a row without the fields reading as null, the three cases of the figure, the turn area, zoom off the focus,
+  the openings (asteroids only, selected planet only), the covering and picking of far-half moons, `pick` on names and
+  tickers, the two cards beside each other from 1100 px and the focus offset's four rules.
+- **Looked at, headless, by the plan's controller** on the recorded sample, at 1600 x 900 and 1280 x 720, at normal size
+  and enlarged, after each of tasks 3 to 6: the changed behaviour of the task, and the strip at 375 x 812 unchanged. The
+  opening over a moon enlarged and brightened, a turn bringing a hidden moon out, a tall memecoin card, and the view
+  before and after the card opens. The crowded-moons scene (`?moons=N`, development server only) was used to put a
+  moon over the belt and behind the planet, which the sample does not have placed so.
+- **Frame rate, headless, on the built site:** 60 fps at 1600 x 900, 1280 x 720 and 375 x 812, at rest, turning the
+  system and dragging the sky, with a planet selected and with a memecoin card open.
+- **Not seen with real figures:** the recorded sample has no market cap or FDV, so the three cases of the figure are
+  proved in tests only. What it looks like on the live data is the owner's to see after the server update.
+
+Left for the owner's eye, the design's five above with what the build adds:
+
+- Whether the openings read as asteroids on top of the moon, and whether dust should have them too. (In the enlarged
+  pictures the asteroid sat on the planet's ring edge, so the opening also showed ring and sky beside it.)
+- 1100 px as the width under which the memecoin card goes back under the planet card, and, at that width, the system
+  centred under the open "New arrivals" panel (ruling 10).
+- The hint's place and size on the live sky, and that it is left out where a moon sits at the orbit's end (ruling 8).
+- The view easing left when a memecoin card opens and back when it closes.
+- How many memecoins show a market cap, an FDV or nothing a day after the server update, and whether the largest FDV
+  figures beside small liquidity read acceptably on the live tables.
