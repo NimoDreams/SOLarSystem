@@ -480,6 +480,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     const was = facing(before, controller.drawn() ?? state.model);
     state.model = model;
     controller.holdCoins(replayedNow.current);
+    controller.holdPlaces(replayedNow.current);
     controller.offerModel(model, wallMs());
     const after = controller.state().selection;
     // The data let go of all that was selected: the strip steps back level, as from Esc. The data moved what is

@@ -2,13 +2,14 @@
 // camera's target and its easing, the selection and the hover; and where the planets are (2.4): a new layout waits
 // for the re-rank beat, then the planets glide to it. A selected planet is held still and can be turned by hand
 // (round-two design, 5; sky/stance.ts). No React, no drawing: SkyView feeds it the pointer, the keys, the models and
-// the clock, and reads its state each frame.
+// the clock, and reads its state each frame. A system that grows or shrinks does not wait for the beat: its neighbours
+// glide aside at once, in the order on screen (plan 10).
 import { SCENE } from './legend.js';
 import { clampCamera, clampTilt, focusTarget, LANDING, stepCamera, turnDelta } from './sky/camera.js';
-import { blendInto, blendPlace, easeInOut, placesOf, samePlaces, scalePlanet } from './sky/glide.js';
-import type { PlanetPlace } from './sky/layout.js';
+import { blendInto, blendPlace, easeInOut, placesOf, sameLayout, samePlaces, sameSeats, scalePlanet } from './sky/glide.js';
+import { relayout, type PlanetPlace, type SystemIn } from './sky/layout.js';
 import { memberIds } from './sky/constellations.js';
-import { seatModel } from './sky/model.js';
+import { seatModel, systemsOf } from './sky/model.js';
 import { wrapAz } from './sky/project.js';
 import { createStances, type Stance } from './sky/stance.js';
 import type { Camera, Hit, Selection, SkyConstellation, SkyModel, SkyPlanet, Viewport } from './types.js';
@@ -51,6 +52,16 @@ const sameHit = (a: Hit | null, b: Hit | null): boolean => JSON.stringify(a) ===
 const finite = (...v: number[]): boolean => v.every(Number.isFinite);
 const isCoinOf = (p: SkyPlanet, mint: string): boolean => p.moons.some((m) => m.mint === mint) || p.pieces.mints.includes(mint);
 
+/** True when two lists of systems have the same planets, each with the same count of moons and the same belt. */
+function sameSystems(a: ReadonlyArray<SystemIn>, b: ReadonlyArray<SystemIn>): boolean {
+  if (a.length !== b.length) return false;
+  const byId = new Map(b.map((s) => [s.id, s]));
+  return a.every((s) => {
+    const t = byId.get(s.id);
+    return t !== undefined && t.moons === s.moons && t.belt === s.belt;
+  });
+}
+
 /** A glide under way: the planets' places when it began, the newest content seated there, and when it began. */
 interface Glide {
   places: ReadonlyMap<string, PlanetPlace>;
@@ -77,8 +88,19 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   let layout: ReadonlyMap<string, PlanetPlace> | null = null;
   /** The newest content at the layout's places: the model on screen (once a glide is over). */
   let model: SkyModel | null = null;
+  /**
+   * The systems the layout on screen was laid out for: room is made only when the newest model's systems are not
+   * these (a hand-made or replay-held layout need not be the one `relayout` would give its own systems). Set by every
+   * path that puts a layout on screen.
+   */
+  let laidFor: ReadonlyArray<SystemIn> = [];
   /** True while the newest model's layout differs from the one on screen. */
   let waiting = false;
+  /**
+   * The newest model's systems in the order and at the sizes on screen, when that differs from the layout on screen:
+   * room to make at once, but not while the pointer is down or a planet is selected. Worked out once per model.
+   */
+  let room: ReadonlyMap<string, PlanetPlace> | null = null;
   let appliedMs = Number.NEGATIVE_INFINITY;
   let glide: Glide | null = null;
   let vp: Viewport | null = null;
@@ -100,6 +122,11 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   let centred = false;
   /** While replaying, a selected coin that is not a body at the replayed moment is held, not dropped (plan 5, call 5). */
   let holding = false;
+  /**
+   * While replaying, planets and their places stay today's (plan 5): no room is made, and a model with the planets,
+   * slots and sizes on screen is seated at the places on screen rather than waiting for the beat.
+   */
+  let keepPlaces = false;
   /** The coin held: selected, but not ringed until a model has it again. */
   let held: string | null = null;
   /** Every planet's stance; the selected planet is the one held. */
@@ -215,21 +242,47 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     return placesOf(drawnModel() ?? { planets: [], stars: [], constellations: [], factories: [] });
   }
 
-  /** The newest model's layout goes on screen; the planets glide there from where they are, or cut under reduced motion. */
-  function apply(nowMs: number): void {
+  /**
+   * A layout goes on screen, `to`, with the newest content seated there, `seated`: the newest model's own (`beat`, and
+   * the beat counts again from now) or a room layout. The planets glide there from where they are, or cut under
+   * reduced motion. Still waiting after, unless `to` is the newest model's own layout.
+   */
+  function apply(to: ReadonlyMap<string, PlanetPlace>, seated: SkyModel, nowMs: number, beat: boolean): void {
     if (newest === null) return;
     // While a layout waits, the model on screen is already the newest content at the places on screen: with no glide
     // under way it is what the glide starts from, and the renderer has it already.
     const onScreen = waiting && glide === null ? model : null;
     const from = layout === null ? null : placesNow();
-    layout = placesOf(newest);
-    model = newest;
-    waiting = false;
-    appliedMs = nowMs;
+    layout = to;
+    model = seated;
+    laidFor = systemsOf(newest);
+    waiting = !samePlaces(to, newest);
+    room = null;
+    if (beat) appliedMs = nowMs;
     glide = null;
     if (from === null || reduced) return;
     const fromModel = onScreen ?? seatModel(newest, from);
-    if (fromModel !== newest) glide = { places: from, model: fromModel, startMs: nowMs, k: 0, drawn: null };
+    if (fromModel !== seated) glide = { places: from, model: fromModel, startMs: nowMs, k: 0, drawn: null };
+  }
+
+  /**
+   * The newest model's systems in the slots and at the radii on screen, when they are not the systems the layout on
+   * screen was laid out for and that moves a planet; null otherwise, and when a planet came or went (that is the
+   * new-planet path's, not "nothing changed").
+   */
+  function roomFor(m: SkyModel): ReadonlyMap<string, PlanetPlace> | null {
+    if (layout === null || keepPlaces) return null;
+    const systems = systemsOf(m);
+    if (sameSystems(systems, laidFor)) return null;
+    const r = relayout(systems, layout);
+    return r === null || sameLayout(r, layout) ? null : r;
+  }
+
+  /** A waiting layout goes on screen if it may; if not, room is made for the newest systems, if it may be. */
+  function catchUp(nowMs: number): void {
+    if (!waiting || newest === null) return;
+    if (mayApply(nowMs)) apply(placesOf(newest), newest, nowMs, true);
+    else if (room !== null && free()) apply(room, seatModel(newest, room), nowMs, false);
   }
 
   /** True when the newest model's planets are not the layout's: a planet came in or left. */
@@ -239,12 +292,15 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     return newest.planets.some((p) => !layout!.has(p.id));
   }
 
+  /** Nothing holds the planets still: the pointer is up and no planet is selected. */
+  const free = (): boolean => press === null && selection.planet === null;
+
   /**
    * A waiting layout may go on screen when the pointer is up and no planet is selected, and either the beat has passed
    * since the last or the planets themselves changed (a new planet goes to its place at once, not on a neighbour's).
+   * Room made for a system that grew (`room`) does not wait for the beat, and does not restart it.
    */
-  const mayApply = (nowMs: number): boolean =>
-    press === null && selection.planet === null && (nowMs - appliedMs >= beatMs || newPlanets());
+  const mayApply = (nowMs: number): boolean => free() && (nowMs - appliedMs >= beatMs || newPlanets());
 
   /** Whether what the pointer is over is still in the model on screen. */
   function stillThere(h: Hit): boolean {
@@ -407,7 +463,9 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
      * layout (planets' places and sizes) only when allowed: the first model's at once, a later one's when the pointer
      * is up, no planet is selected, and the beat has passed since the last was applied or a planet came or went. Until then it waits, and
      * whatever is offered meanwhile replaces it: the layout applied is always the newest. A model whose layout is the
-     * one on screen is not held. Keeps what is selected while it is still there (Review Focus 3).
+     * one on screen is not held. A model whose systems need more or less room than those on screen has it made at
+     * once, in the order and at the sizes on screen, under the same hold but not the beat; it is 'held' while its own
+     * layout is still not the one on screen. Keeps what is selected while it is still there (Review Focus 3).
      */
     offerModel(m: SkyModel, nowMs: number): 'applied' | 'held' {
       newest = m;
@@ -418,19 +476,28 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         if (layout === null || layout.size === 0) appliedMs = nowMs;
         layout = placesOf(m);
         model = m;
+        laidFor = systemsOf(m);
         waiting = false;
+        room = null;
+      } else if (keepPlaces && sameSeats(layout, m)) {
+        // A replayed moment: its systems may differ from today's, its order and sizes do not. Today's places stay.
+        model = seatModel(m, layout);
+        waiting = false;
+        room = null;
       } else {
         model = seatModel(m, layout);
         waiting = true;
-        if (mayApply(nowMs)) apply(nowMs);
-        else result = 'held';
+        room = roomFor(m);
+        catchUp(nowMs);
+        if (waiting) result = 'held';
       }
       keepSelection();
       return result;
     },
 
     /**
-     * Lets the wall clock reach `nowMs`: a glide moves on (and ends), and a waiting layout goes on screen if it may.
+     * Lets the wall clock reach `nowMs`: a glide moves on (and ends), and a waiting layout goes on screen if it may, or
+     * the room waiting to be made.
      * A focused planet that is gliding is followed. The strip's focus is followed to the place the glide ends at too,
      * with nothing allocated: it is re-aimed every frame of a glide.
      */
@@ -442,7 +509,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         if (t >= 1 || reduced) glide = null;
         else glide.k = easeInOut(t);
       }
-      if (waiting && mayApply(nowMs)) apply(nowMs);
+      catchUp(nowMs);
       if (focusOn !== null && centred) {
         if (gliding || glide !== null) centre(focusOn);
         return;
@@ -603,6 +670,22 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
      */
     holdCoins(on: boolean): void {
       holding = on;
+    },
+
+    /**
+     * While on (a replay), planets keep the places on screen: no room is made for a system that grew, and a model with
+     * the planets, slots and sizes on screen does not wait to bring its own layout at the beat. A change of order or
+     * size, or a planet coming or going, is applied as ever. Turned off, room for the newest systems is made at the next
+     * update, under the usual holds.
+     */
+    holdPlaces(on: boolean): void {
+      if (keepPlaces === on) return;
+      keepPlaces = on;
+      if (on || newest === null || layout === null) return;
+      if (samePlaces(layout, newest)) return;
+      // The newest model was seated at today's places: it waits again, for room at once and its own layout at the beat.
+      waiting = true;
+      room = roomFor(newest);
     },
 
     /** The selected coin held for a later model, if any. */

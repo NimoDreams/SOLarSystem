@@ -1777,8 +1777,10 @@ describe('SkyView: replaying', () => {
     store.update({ companies: newer, meta: { ...META, generatedAt: NOW + 60 } });
     runFrame();
     expect(hotIn(calls.models.at(-1)!).pieces.mints).toEqual([addr('rpe')]);
+    const blendsBefore = calls.blends.length;
     go({ type: 'live' });
-    expect(hotIn(calls.models.at(-1)!).bodies).toBe(5);
+    // Back to live the system has shrunk, so room is made and the newest data arrives with a glide.
+    expect(hotIn(calls.blends.length > blendsBefore ? calls.blends.at(-1)!.from : calls.models.at(-1)!).bodies).toBe(5);
   });
 
   it('a Page key during a replay selects and turns as when live, and leaves the replay running', () => {
