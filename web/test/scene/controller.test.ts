@@ -3,7 +3,7 @@ import { createController } from '../../src/scene/controller.js';
 import { SCENE } from '../../src/scene/legend.js';
 import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
 import { placesOf } from '../../src/scene/sky/glide.js';
-import { layoutPlanets, relayout } from '../../src/scene/sky/layout.js';
+import { layoutPlanets, relayout, systemBox } from '../../src/scene/sky/layout.js';
 import { systemsOf } from '../../src/scene/sky/model.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import { unproject, viewportOf } from '../../src/scene/sky/project.js';
@@ -767,22 +767,26 @@ describe('room is made at once when a system grows (plan 10, task 3)', () => {
 
   /**
    * Planets laid out as buildSky lays them out, two to a row with eight: ranked in the order of `ids` unless `ranks`
-   * says otherwise, with `moons` moons each (none by default) of `moonSize`, and no belts.
+   * says otherwise, with `moons` moons each (none by default) of `moonSize`, and a belt with one piece where `belts`
+   * says so (none by default).
    */
-  function laid(o: { ids?: string[]; ranks?: Record<string, number>; moons?: Record<string, number>; weights?: Record<string, number>; moonSize?: number } = {}): SkyModel {
+  function laid(
+    o: { ids?: string[]; ranks?: Record<string, number>; moons?: Record<string, number>; weights?: Record<string, number>; moonSize?: number; belts?: Record<string, boolean> } = {},
+  ): SkyModel {
     const ins = (o.ids ?? IDS).map((id, k) => ({
       id,
       heatRank: o.ranks?.[id] ?? k + 1,
       weight: o.weights?.[id] ?? 100 - k * 10,
       moons: o.moons?.[id] ?? 0,
-      belt: false,
+      belt: o.belts?.[id] ?? false,
     }));
     const places = layoutPlanets(ins);
     return model(
       ins.map((p) => {
         const at = places.get(p.id)!;
         const moons = Array.from({ length: p.moons }, (_, j) => moon(`${p.id}-m${j}`, 3 + j * 0.3, j, { radius: o.moonSize ?? 4 }));
-        return planet(p.id, at.dir, at.radius, { heatRank: p.heatRank, place: at, moons });
+        const belt = pieces(p.belt ? [{ mint: `${p.id}-p0`, t: 0.5, phase: 0 }] : []);
+        return planet(p.id, at.dir, at.radius, { heatRank: p.heatRank, place: at, moons, pieces: belt });
       }),
     );
   }
@@ -970,6 +974,60 @@ describe('room is made at once when a system grows (plan 10, task 3)', () => {
     e.holdPlaces(false);
     expect(e.offerModel(B, 2000)).toBe('applied');
     expect(e.glide()).not.toBeNull();
+  });
+
+  it('the fixtures: a belt on `b` with no moons widens its box; with five moons its moons already reach further', () => {
+    const r = placesOf(A).get('b')!.radius;
+    expect(systemBox('b', r, 0, true).halfWidth).toBeGreaterThan(systemBox('b', r, 0, false).halfWidth);
+    expect(systemBox('b', r, 5, true)).toEqual(systemBox('b', r, 5, false));
+  });
+
+  it('a belt gaining its first piece makes room at once, with a glide, before the beat', () => {
+    /** `b` (slot 1, the upper row) with the same moons (none) and its belt's first piece. */
+    const G = laid({ belts: { b: true } });
+    const room = relayout(systemsOf(G), placesOf(A))!;
+    for (const [id, at] of placesOf(A)) {
+      if (rowOf(at.slot) === 1) expect(room.get(id)!.dir.az).not.toBe(at.dir.az);
+      else expect(room.get(id)).toEqual(at);
+    }
+    const c = fresh();
+    expect(c.offerModel(G, 1000)).toBe('applied');
+    expect(c.glide()).not.toBeNull();
+    c.update(1000 + GLIDE);
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(room);
+  });
+
+  it('a belt emptying gives the room back at once, with a glide, before the beat', () => {
+    const G = laid({ belts: { b: true } });
+    const c = createController({ reducedMotion: false });
+    c.setSize(vp);
+    c.offerModel(G, 0);
+    const room = relayout(systemsOf(A), placesOf(G))!;
+    expect(room).not.toEqual(placesOf(G));
+    expect(room).toEqual(placesOf(A));
+    expect(c.offerModel(A, 1000)).toBe('applied');
+    expect(c.glide()).not.toBeNull();
+    c.update(1000 + GLIDE);
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(room);
+  });
+
+  it('a belt appearing or emptying where the moons reach further moves nothing', () => {
+    const K = laid({ moons: { b: 5 } });
+    const KB = laid({ moons: { b: 5 }, belts: { b: true } });
+    expect(relayout(systemsOf(KB), placesOf(K))).toEqual(placesOf(K));
+    expect(relayout(systemsOf(K), placesOf(KB))).toEqual(placesOf(KB));
+    const c = createController({ reducedMotion: false });
+    c.setSize(vp);
+    c.offerModel(K, 0);
+    const on = placesOf(c.shown()!);
+    expect(c.offerModel(KB, 1000)).toBe('applied');
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(on);
+    expect(c.offerModel(K, 2000)).toBe('applied');
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(on);
   });
 
   it('reduced motion: room is made at once with no glide', () => {

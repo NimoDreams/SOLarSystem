@@ -243,7 +243,8 @@ Rulings made while building, each with its cost:
    it, not the plan's "radius plus half its width". Cost: none known; a planet with no moons and no belt claims the
    true ring.
 3. **During a replay no room is made and a replayed moment's systems move nothing.** Places stay today's, and when
-   the replay ends room is made for the live systems. Why: plan 5's promise that places stay today's during a replay,
+   the replay ends room is made for the live systems. If the five-minute beat falls while a replay is playing, the
+   sky is laid out for the replayed moment's systems until the replay ends, when room is made for the live ones. Why: plan 5's promise that places stay today's during a replay,
    and the anti-goal of a sky that shuffles (a replay runs 30 days in 12 seconds). Cost: during a replay two systems
    can overlap; the cut of `site-v9` covers it. Goal 1 holds for the live sky.
 4. **The controller remembers which systems its layout on screen was made for** and works out a room layout only
@@ -270,11 +271,18 @@ Checked:
 
 Left for the owner's eye, in addition to the list above:
 
-- At 1600 x 900 the lowest row lands behind the compass strip at landing: its planets show only dimly through it
-  until a drag upward of about a quarter of the window's height. The design expected the lowest row to be in view.
-- The launchpads are below the strip and need a larger drag upward (or a card's launchpad name, or Page Down past the
-  last planet).
-- On the small screen the strip shows three rows and none of the lowest at rest, and it cannot be tilted; choosing a lowest-row planet in the Planets table or by search turns and tilts the strip to it.
+- **The lowest row is not in view at landing.** On a wide screen (1600 x 900) the whole lowest row, a quarter of the
+  planets and the fourth hottest among them, stands behind the compass strip at landing: dim, and it cannot be
+  pointed at or clicked until the sky is dragged upward about a quarter of the window's height. On a small screen
+  none of it is in the strip until one of its planets is chosen (in the Planets table or by search, which turns and
+  tilts the strip to it); the strip cannot be tilted by hand. The design expected the lowest row to be in view. One
+  cure the design itself floats (under "Launchpads") is a landing view that starts tilted a few degrees down.
+- The launchpads are below the strip. On a wide screen they come into view with a drag upward of about half the
+  window's height, or, with nothing selected, one press of Page Up, which steps to the last launchpad, turns the view
+  to it and rings it (Enter opens it). A launchpad's name on a card or in "New arrivals" opens its card but does not
+  move the view on a wide screen; only on a small screen (under 900 px wide) does the strip turn to it.
+- "How it works" says two systems can overlap while planets are moving; they also can while a planet is selected or
+  the pointer is held, and during a replay, and it does not say so.
 - A system growing while a glide is under way restarts the glide's easing from rest (the position is continuous).
 - The lowest row's start shift (1/6) was not tuned by eye beyond confirming nothing stacks in columns in the sample.
 - "How it works" does not say that places hold still during a replay.

@@ -1780,7 +1780,10 @@ describe('SkyView: replaying', () => {
     const blendsBefore = calls.blends.length;
     go({ type: 'live' });
     // Back to live the system has shrunk, so room is made and the newest data arrives with a glide.
-    expect(hotIn(calls.blends.length > blendsBefore ? calls.blends.at(-1)!.from : calls.models.at(-1)!).bodies).toBe(5);
+    expect(calls.blends.length).toBeGreaterThan(blendsBefore);
+    const glide = calls.blends.at(-1)!;
+    expect(hotIn(glide.from).bodies).toBe(5);
+    expect(hotIn(glide.to).bodies).toBe(5);
   });
 
   it('a Page key during a replay selects and turns as when live, and leaves the replay running', () => {
