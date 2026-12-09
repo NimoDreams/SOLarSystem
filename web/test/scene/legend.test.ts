@@ -169,10 +169,20 @@ describe('LEGEND', () => {
     const moons = LEGEND.find((e) => e.id === 'moons')!;
     const t = moons.text();
     expect(t).toContain(
-      'On the wide sky the wheel, a trackpad pinch and the plus and minus keys zoom in on a selected planet, from the view selecting it gives up to 2 times that and never further out; a small ruled line at the bottom left of the sky marks the two ends and where the view is between them, and Esc, Close or selecting something else returns to the usual view.',
+      'On the wide sky the wheel, a trackpad pinch and the plus and minus keys zoom in on a selected planet, from the view selecting it gives up to 2 times that and never further out, wherever the view is: after a drag of the sky or an arrow key it keeps how far in it is and zooms where it looks, without turning back to the planet; a small ruled line at the bottom left of the sky marks the two ends and where the view is between them while the planet is selected, and Esc, Close or selecting something else returns to the usual view.',
     );
     expect(t).toContain('With reduced motion turned on a turn or a zoom still applies, at once.');
     expect(moons.text({ ...SCENE, selectZoomMax: 3 })).toContain('up to 3 times that');
+  });
+
+  it('says where a drag turns a selected planet’s system, from SCENE: on its moons or belt pieces, or a little past its outermost orbit; a press that does not move is a click (close-up round, 2)', () => {
+    const moons = LEGEND.find((e) => e.id === 'moons')!;
+    expect(moons.text()).toContain(
+      'On the wide sky a drag that starts on one of its moons or belt pieces, inside its outermost orbit, or just past it (by the largest outer moon’s radius and 4 pixels more, or by 5 pixels past the belt’s edge) turns its moons and belt together, sideways only, instead of the sky, though a press there that moves less than 4 pixels is still a click on what is under it; the [ and ] keys turn them 15 degrees a press;',
+    );
+    const other = moons.text({ ...SCENE, pickMoonPx: 6, pickPiecePx: 7, clickPx: 3 });
+    expect(other).toContain('radius and 6 pixels more, or by 7 pixels past');
+    expect(other).toContain('moves less than 3 pixels');
     const keys = LEGEND.find((e) => e.id === 'keys')!.text();
     expect(keys).toContain(
       'On the wide sky, with a planet selected, the [ and ] keys turn its moons and belt 15 degrees a press, and the plus and minus keys zoom in on it and out again, 1.25 times a press, up to 2 times the view selecting it gives.',

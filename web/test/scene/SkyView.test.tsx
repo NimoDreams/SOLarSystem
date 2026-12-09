@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coinKey, coinViews, companyViews, type CoinView } from '../../src/data/merge.js';
 import type { Data, LoadedPlanet } from '../../src/data/store.js';
 import { readMeta, readMoons, readPlanet, readSystem } from '../../src/data/validate.js';
-import { insideSystem, pick } from '../../src/scene/pick.js';
+import { insideSystem, pick, systemRadius } from '../../src/scene/pick.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
 import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
 import { money } from '../../src/format.js';
@@ -2295,6 +2295,71 @@ describe('SkyView: a selected planet held and turned in the hand (round-two desi
     expect(search().get('coin')).toBe(hot.moons[0]!.mint);
   });
 
+  /**
+   * Turns `p` by ] until its outermost moon sits where a point just off its far side, within its pick reach, is
+   * outside the grown ellipse of the outermost orbit (close-up round, 2); that point, with the long radius.
+   */
+  function pastTheOrbit(calls: ReturnType<typeof fakeRenderer>['calls'], sky: HTMLElement, p: SkyPlanet): { x: number; y: number; r: number } {
+    const i = p.moons.length - 1;
+    for (let k = 0; k < 24; k++) {
+      const cam = camera(calls);
+      const centre = planetOnScreen(p.place.dir, cam, VP)!;
+      const r = systemRadius(p, cam, VP)!;
+      const a = r;
+      const b = r * p.belt.squash;
+      const m = moonOnScreen(calls, p, i);
+      const ct = Math.cos(p.belt.tilt);
+      const st = Math.sin(p.belt.tilt);
+      const u = (m.x - centre.x) * ct + (m.y - centre.y) * st;
+      const v = -(m.x - centre.x) * st + (m.y - centre.y) * ct;
+      // The ellipse's outward normal at the moon, back on screen.
+      const nu = u / (a * a);
+      const nv = v / (b * b);
+      const n = Math.hypot(nu, nv);
+      const nx = (nu * ct - nv * st) / n;
+      const ny = (nu * st + nv * ct) / n;
+      const reach = (p.moons[i]!.radius + SCENE.pickMoonPx) * centre.px;
+      const x = m.x + nx * reach * 0.97;
+      const y = m.y + ny * reach * 0.97;
+      if (insideSystem(p, cam, VP, x, y) === null) return { x, y, r };
+      fireEvent.keyDown(sky, { key: ']' });
+      runFrame();
+    }
+    throw new Error('no place on the orbit puts the moon past the grown ellipse');
+  }
+
+  it('a press on a moon of the selected planet outside the grown ellipse turns the system (close-up round, 2)', () => {
+    const { calls, sky, model } = setup();
+    const hot = holdOne(calls, model);
+    const at = pastTheOrbit(calls, sky, hot);
+    const cam = camera(calls);
+    const before = calls.stance(hot.id).turn;
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    expect(sky.classList.contains('sky-grab')).toBe(true);
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x + 40, clientY: at.y });
+    expect(sky.classList.contains('sky-grabbing')).toBe(true);
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x + 40, clientY: at.y });
+    expect(calls.stance(hot.id).turn - before).toBeCloseTo(-40 / at.r, 6);
+    runFrame();
+    expect(camera(calls)).toEqual(cam);
+    // Not a click: the planet stays selected, no coin opened.
+    expect(search().get('company')).toBe(hot.id);
+    expect(search().get('coin')).toBeNull();
+  });
+
+  it('a press and release there without moving clickPx selects the moon (close-up round, anti-goal)', () => {
+    const { calls, sky, model } = setup();
+    const hot = holdOne(calls, model);
+    const at = pastTheOrbit(calls, sky, hot);
+    const before = calls.stance(hot.id).turn;
+    fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: at.x + SCENE.clickPx - 1, clientY: at.y });
+    fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x, clientY: at.y });
+    expect(search().get('coin')).toBe(hot.moons.at(-1)!.mint);
+    expect(calls.stance(hot.id).turn).toBe(before);
+  });
+
   it('compact: the strip holds the selected planet still, but nothing turns it, and there is no hint and no grab hand', () => {
     const W = 375;
     const H = 308;
@@ -2410,20 +2475,37 @@ describe('SkyView: a selected planet held and turned in the hand (round-two desi
     expect(marker()).toBeNull();
   });
 
-  it('a drag of the sky while zoomed hides the rule until the planet is selected again', () => {
+  it('a drag of the sky while zoomed keeps the zoom and the rule; the wheel then zooms where the view is (close-up round, 3)', () => {
     const { calls, sky, model } = setup();
     const hot = holdOne(calls, model);
+    const base = camera(calls).zoom;
     fireEvent.keyDown(sky, { key: '+' });
-    runFrame();
+    settle();
     expect(marker()).not.toBeNull();
+    const step = marker();
     fireEvent.pointerDown(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 40, clientY: 40 });
     fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: 90, clientY: 40 });
     fireEvent.pointerUp(sky, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 90, clientY: 40 });
-    runFrame();
-    expect(marker()).toBeNull();
+    settle();
+    expect(marker()).toBe(step);
+    expect(camera(calls).zoom / base).toBeCloseTo(SCENE.keyZoomStep, 6);
+    const moved = camera(calls);
     const wheel = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
     act(() => void sky.dispatchEvent(wheel));
-    expect(wheel.defaultPrevented).toBe(false);
+    expect(wheel.defaultPrevented).toBe(true);
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(SCENE.keyZoomStep * Math.exp(0.15), 6);
+    // Where the view is: its direction kept, not turned back to the planet.
+    expect(camera(calls).az).toBeCloseTo(moved.az, 9);
+    expect(camera(calls).tilt).toBeCloseTo(moved.tilt, 9);
+    expect(marker()).toBeGreaterThan(step!);
+    // An arrow key keeps it too.
+    fireEvent.keyDown(sky, { key: 'ArrowLeft' });
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(SCENE.keyZoomStep * Math.exp(0.15), 6);
+    fireEvent.keyDown(sky, { key: '-' });
+    settle();
+    expect(camera(calls).zoom / base).toBeCloseTo(Math.exp(0.15), 6);
     const other = model.planets.find((p) => p.id !== hot.id)!;
     act(() => {
       window.history.pushState(null, '', `/?company=${other.id}`);
@@ -2440,10 +2522,10 @@ describe('SkyView: a selected planet held and turned in the hand (round-two desi
     settle();
     const cam = camera(calls);
     const centre = planetOnScreen(hot.place.dir, cam, VP)!;
-    // Along the orbit's long axis, three quarters of the way out at full zoom: outside it at the selection's own view.
+    // Along the orbit's long axis, nine tenths of the way out at full zoom: outside it, grown, at the selection's own view.
     const r = insideSystem(hot, cam, VP, centre.x, centre.y)!.r;
-    const x = centre.x + Math.cos(hot.belt.tilt) * r * 0.75;
-    const y = centre.y + Math.sin(hot.belt.tilt) * r * 0.75;
+    const x = centre.x + Math.cos(hot.belt.tilt) * r * 0.9;
+    const y = centre.y + Math.sin(hot.belt.tilt) * r * 0.9;
     expect(insideSystem(hot, { ...cam, zoom: cam.zoom / SCENE.selectZoomMax }, VP, x, y)).toBeNull();
     fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y });
     expect(sky.classList.contains('sky-grab')).toBe(true);

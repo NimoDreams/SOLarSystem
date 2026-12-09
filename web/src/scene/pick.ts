@@ -10,9 +10,24 @@ import { AT_REST, outermostOrbit, type Stance } from './sky/stance.js';
 import type { Camera, Hit, SkyModel, SkyPlanet, Viewport } from './types.js';
 
 /**
- * Whether the screen point (x, y) is inside the system of `p` (round-two design, 5): inside the tilted ellipse of its
- * outermost orbit. Null when the planet has no pieces and no moons, is behind the viewer, or the point is outside;
- * else that orbit's long radius in css px (a drag there turns the system by its sideways movement over this radius).
+ * The long radius in css px of the outermost orbit of `p` as drawn now: null when the planet has no pieces and no
+ * moons, or is behind the viewer. A drag that turns the system turns it by its sideways movement over this radius.
+ */
+export function systemRadius(p: SkyPlanet, cam: Camera, vp: Viewport): number | null {
+  const rho = outermostOrbit(p);
+  if (!(rho > 0)) return null;
+  const at = planetOnScreen(p.place.dir, cam, vp);
+  if (at === null) return null;
+  const a = rho * p.place.radius * at.px;
+  return a > 0 ? a : null;
+}
+
+/**
+ * Whether the screen point (x, y) is inside the system of `p` (round-two design, 5; close-up round, 2): inside the
+ * tilted ellipse of its outermost orbit grown outward along both axes by a margin, in the units `pick` reaches with:
+ * the largest moon on that orbit plus `pickMoonPx` when it is a moon's, `pickPiecePx` when it is the belt's outer edge.
+ * Null when the planet has no pieces and no moons, is behind the viewer, or the point is outside; else that orbit's
+ * own long radius in css px (not grown).
  */
 export function insideSystem(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: number): { r: number } | null {
   const rho = outermostOrbit(p);
@@ -22,6 +37,14 @@ export function insideSystem(p: SkyPlanet, cam: Camera, vp: Viewport, x: number,
   const a = rho * p.place.radius * at.px;
   const b = a * p.belt.squash;
   if (!(a > 0) || !(b > 0)) return null;
+  // The margin: the largest moon on the outermost orbit, or the belt's edge, whichever that orbit is (both when equal).
+  let moonR = -1;
+  for (const m of p.moons) if (m.orbit === rho && m.radius > moonR) moonR = m.radius;
+  const moonMargin = moonR >= 0 ? (moonR + SCENE.pickMoonPx) * at.px : 0;
+  const pieceMargin = p.pieces.mints.length > 0 && p.belt.outer === rho ? SCENE.pickPiecePx * vp.scale : 0;
+  const margin = Math.max(moonMargin, pieceMargin);
+  const ga = a + (Number.isFinite(margin) ? margin : 0);
+  const gb = b + (Number.isFinite(margin) ? margin : 0);
   const dx = x - at.x;
   const dy = y - at.y;
   const ct = Math.cos(p.belt.tilt);
@@ -29,7 +52,7 @@ export function insideSystem(p: SkyPlanet, cam: Camera, vp: Viewport, x: number,
   // Into the ellipse's own axes: along its long axis, and across it.
   const u = dx * ct + dy * st;
   const v = -dx * st + dy * ct;
-  return (u / a) ** 2 + (v / b) ** 2 <= 1 ? { r: a } : null;
+  return (u / ga) ** 2 + (v / gb) ** 2 <= 1 ? { r: a } : null;
 }
 
 /** A moon or belt piece of the selected planet under (x, y), nearest first, where its stance puts it; null when there is none. */
