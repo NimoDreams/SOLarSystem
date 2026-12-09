@@ -4,7 +4,7 @@
 import type { Body } from '@solarsystem/shared';
 import type { CoinView } from '../../data/merge.js';
 import { SCENE, type SceneValues } from '../legend.js';
-import type { BeltShape, SkyMoon } from '../types.js';
+import type { BeltShape, SkyMoon, SkyPlanet } from '../types.js';
 import { piecePoint } from './belt.js';
 import { hash01 } from './hash.js';
 
@@ -92,4 +92,16 @@ export function buildMoons(bodies: ReadonlyArray<Body>, rows: ReadonlyArray<Coin
 export function moonPosition(belt: BeltShape, m: SkyMoon, timeSec: number, turn = 0): { x: number; y: number; near: boolean } {
   // The orbit is a belt whose inner and outer edges are both the orbit: its t = 0 is the orbit itself.
   return piecePoint({ inner: m.orbit, outer: m.orbit, squash: belt.squash, tilt: belt.tilt }, 0, m.phase + m.speed * timeSec + turn);
+}
+
+/**
+ * Whether a moon of `p` at `at` (where `moonPosition` puts it, in planet radii from the planet's centre) has its centre
+ * behind the planet's globe (close-up round, 5): on the far half of its orbit, less than one planet radius from the
+ * centre. Exactly on the globe's edge is not behind. The globe is the planet's own radius, not its rings. While a planet
+ * is selected the overlay draws such a moon covered and without its name or rings, and `pick` does not find it: the two
+ * ask this one question of the same place, so what is drawn is what is picked.
+ */
+export function moonBehindGlobe(p: SkyPlanet, at: { x: number; y: number; near: boolean }): boolean {
+  // In planet radii the globe of any planet `p` is 1: its size is already in the units.
+  return !at.near && Math.hypot(at.x, at.y) < 1;
 }

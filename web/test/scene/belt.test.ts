@@ -1,7 +1,7 @@
 import type { Body } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
 import { SCENE } from '../../src/scene/legend.js';
-import { beltShape, buildPieces, piecePoint, piecePosition, pieceSpeed, pieceT } from '../../src/scene/sky/belt.js';
+import { beltShape, buildPieces, piecePoint, piecePointInto, piecePosition, piecePositionInto, pieceSpeed, pieceT } from '../../src/scene/sky/belt.js';
 import { hash01 } from '../../src/scene/sky/hash.js';
 
 const MINT = 'So11111111111111111111111111111111111111112';
@@ -234,5 +234,37 @@ describe('piecePosition with a turn (round-two design, 5)', () => {
     const t = pieces.t[0]!;
     expect(piecePosition(shape, pieces, 0, 50, 0)).toEqual(piecePosition(shape, pieces, 0, 50));
     expect(piecePosition(shape, pieces, 0, 50)).toEqual(piecePoint(shape, t, pieces.phase[0]! + pieceSpeed(shape, t) * 50));
+  });
+});
+
+describe('piecePositionInto: piecePosition written into a kept point (close-up round, 4)', () => {
+  const shape = { inner: 1.55, outer: 2.45, squash: 0.37, tilt: 0.21 };
+  const pieces = buildPieces(
+    [
+      [MINT, 1, NOW - 3 * DAY, 10_000, 5_000],
+      ['other', 2, NOW - DAY, 10, 1],
+      ['fresh', 1, NOW - H, 100_000, 50_000],
+    ],
+    NOW,
+  );
+  it('gives the same numbers as piecePosition, at every time and turn, into the point it is given', () => {
+    const out = { x: NaN, y: NaN, near: false };
+    for (let i = 0; i < 3; i++) {
+      for (const t of [0, 9, 300, 4321.5]) {
+        for (const turn of [0, 0.3, -2, Math.PI]) {
+          const got = piecePositionInto(shape, pieces, i, t, turn, out);
+          expect(got).toBe(out);
+          expect({ ...got }).toEqual(piecePosition(shape, pieces, i, t, turn));
+        }
+      }
+    }
+  });
+  it('piecePointInto gives the same numbers as piecePoint, near and far', () => {
+    const out = { x: 0, y: 0, near: true };
+    for (const angle of [0.4, -0.4, 2, -2.5]) {
+      const got = piecePointInto(shape, 0.5, angle, out);
+      expect(got).toBe(out);
+      expect({ ...got }).toEqual(piecePoint(shape, 0.5, angle));
+    }
   });
 });

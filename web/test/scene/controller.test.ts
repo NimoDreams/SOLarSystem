@@ -5,7 +5,7 @@ import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
 import { placesOf } from '../../src/scene/sky/glide.js';
 import { layoutPlanets, relayout, systemBox } from '../../src/scene/sky/layout.js';
 import { systemsOf } from '../../src/scene/sky/model.js';
-import { moonPosition } from '../../src/scene/sky/moons.js';
+import { moonBehindGlobe, moonPosition } from '../../src/scene/sky/moons.js';
 import { unproject, viewportOf } from '../../src/scene/sky/project.js';
 import type { Camera, SkyModel, Viewport } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
@@ -1372,6 +1372,34 @@ describe('a selected planet held and turned in the hand (round-two design, 5)', 
     c.dragStart(800, 450, { turnR: 100 });
     c.dragMove(850, 450);
     expect(c.stance('cool').turn).toBe(0);
+  });
+
+  it('the open memecoin card and its marked row stay while its moon passes behind the planet and out again (close-up round, 5)', () => {
+    // A belt squashed to 0.3: the moon's far half passes behind the globe.
+    const deep = planet('deep', { az: 40, el: 2 }, 30, { belt: { ...hot.belt, squash: 0.3 }, moons: [moon('deepMoon', 2.95, Math.PI / 2)] });
+    const c = createController({ reducedMotion: true });
+    give(c, model([deep, cool]), vp);
+    c.tick(0.016, 5);
+    c.select({ company: 'deep', coin: 'deepMoon' }, { turn: true });
+    for (let i = 0; i < 20; i++) c.tick(0.05, 5);
+    const where = () => {
+      const s = c.stance('deep');
+      return moonPosition(deep.belt, deep.moons[0]!, 5 - s.lag, s.turn);
+    };
+    let wentBehind = false;
+    let cameOut = false;
+    // ] turns it a step at a time: a full turn takes it behind and brings it back out.
+    for (let k = 0; k < Math.ceil(360 / SCENE.turnKeyDeg) + 1; k++) {
+      c.key(']');
+      c.tick(0.016, 5);
+      const behind = moonBehindGlobe(deep, where());
+      if (behind) wentBehind = true;
+      else if (wentBehind) cameOut = true;
+      expect(c.state().selection.planet, `step ${k}`).toBe('deep');
+      expect(c.state().selection.coin, `step ${k}`).toBe('deepMoon');
+    }
+    expect(wentBehind).toBe(true);
+    expect(cameOut).toBe(true);
   });
 
   it('under reduced motion a turn applies at once', () => {
