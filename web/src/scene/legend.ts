@@ -179,6 +179,9 @@ export const SCENE = {
 /** The word a surging planet carries, in gold: under its name in the sky and beside its heat rank in its panel. */
 export const SURGING_WORD = 'surging';
 
+/** The words drawn with a selected planet's turn hint (close-up round, 1): fixed here, never from a published file. */
+export const HINT_TEXT = 'Drag to rotate';
+
 /** The shape of SCENE with its values widened, so a legend text can be built from other values to test it. */
 export type SceneValues = {
   readonly [K in keyof typeof SCENE]: (typeof SCENE)[K] extends ReadonlyArray<number>
@@ -340,6 +343,7 @@ export const LEGEND: ReadonlyArray<{
       'With reduced motion turned on moons stand still, so what is hidden stays hidden. ' +
       'While a planet is selected its moons and belt stand still where they were, and when it is closed they move on from there. ' +
       `On the wide sky a drag that starts on one of its moons or belt pieces, inside its outermost orbit, or just past it (by the largest outer moon\u2019s radius and ${s.pickMoonPx} pixels more, or by ${s.pickPiecePx} pixels past the belt\u2019s edge) turns its moons and belt together, sideways only, instead of the sky, though a press there that moves less than ${s.clickPx} pixels is still a click on what is under it; the [ and ] keys turn them ${s.turnKeyDeg} degrees a press; two small gold arrowheads on that orbit, fading slowly in and out every ${s.hintPulseSec} seconds (steady with reduced motion), show it can be turned until it first is. ` +
+      `With the arrowheads the words \u201c${HINT_TEXT}\u201d are written below the one at the right-hand end, or below the left-hand one when the planet\u2019s label, a moon\u2019s name or a note is in the way there; with no room at either they are left out. ` +
       `On the wide sky the wheel, a trackpad pinch and the plus and minus keys zoom in on a selected planet, from the view selecting it gives up to ${s.selectZoomMax} times that and never further out, wherever the view is: ` +
       'after a drag of the sky or an arrow key it keeps how far in it is and zooms where it looks, without turning back to the planet; ' +
       'a small ruled line at the bottom left of the sky marks the two ends and where the view is between them while the planet is selected, and Esc, Close or selecting something else returns to the usual view. ' +
@@ -366,6 +370,7 @@ export const LEGEND: ReadonlyArray<{
       'The constellations are hand-made tributes, not data. ' +
       `Hovering one brightens it. On the wide sky, selecting one turns the sky to it and zooms in ${s.constellationZoom} times, names the stock at each point where its ticker has room (one with no free side is left out) and lists them all in the panel. ` +
       'In the sky strip on a small screen, selecting one turns the strip up to it without zooming in, and only the panel names its stocks. ' +
+      'Clicking its name selects it, as clicking its lines does, in the sky strip too; on the wide sky, with it selected, clicking a ticker beside one of its points selects that stock, and the constellation stays selected. ' +
       'With reduced motion turned on its lines stay still.',
   },
   {

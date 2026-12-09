@@ -7,7 +7,7 @@ import { moonBehindGlobe, moonPosition } from './sky/moons.js';
 import { planetOnScreen, project } from './sky/project.js';
 import { outerRingRadius } from './sky/rings.js';
 import { AT_REST, outermostOrbit, type Stance } from './sky/stance.js';
-import type { Camera, Hit, SkyModel, SkyPlanet, Viewport } from './types.js';
+import type { Camera, Hit, NameTarget, SkyModel, SkyPlanet, Viewport } from './types.js';
 
 /**
  * The long radius in css px of the outermost orbit of `p` as drawn now: null when the planet has no pieces and no
@@ -101,7 +101,9 @@ function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: numbe
  * What is under the screen point (x, y), in this order: a moon of the selected planet (not one whose centre is behind
  * its globe, `moonBehindGlobe`, and not a far-half moon at a point the globe covers), an asteroid or dust piece of
  * the selected planet (the nearest within `pickPiecePx`), a planet (inside its outermost ring; the one drawn on top
- * when they overlap), a launchpad (inside its drawn box, sized as the overlay sizes it, and `pickStarPx` round it), a star (the nearest within `pickStarPx`), a constellation (the nearest line within
+ * when they overlap), a launchpad (inside its drawn box, sized as the overlay sizes it, and `pickStarPx` round it), a star (the nearest within `pickStarPx`), a name the
+ * overlay drew (close-up round, 6: one of `names`, the boxes of the last frame, the first that holds the point: a
+ * constellation's name gives the constellation, a ticker its star), a constellation (the nearest line within
  * `pickLinePx`). Belts of other planets are not pickable. `timeSec` is
  * the time the renderer's last frame was drawn at, and `stance` the selected planet's (sky/stance.ts): its moons and
  * pieces are looked for at `timeSec - stance.lag`, turned by `stance.turn`, where the renderer drew them.
@@ -115,6 +117,7 @@ export function pick(
   selectedPlanet: string | null,
   timeSec: number,
   stance: Readonly<Stance> = AT_REST,
+  names?: ReadonlyArray<NameTarget>,
 ): Hit | null {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   const time = Number.isFinite(timeSec) ? timeSec : 0;
@@ -151,8 +154,15 @@ export function pick(
   }
   if (star !== null) return { kind: 'star', id: star };
 
+  // A name drawn last frame: in its box, edges included.
+  if (names !== undefined) {
+    for (const n of names) {
+      if (x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h) return n.kind === 'star' ? { kind: 'star', id: n.id } : { kind: 'constellation', id: n.id };
+    }
+  }
+
   // The nearest line of a constellation within `pickLinePx`; a line with an end behind the viewer is not drawn and
-  // not picked. The name label is not a target.
+  // not picked.
   let shape: string | null = null;
   best = SCENE.pickLinePx * vp.scale;
   for (const c of m.constellations) {

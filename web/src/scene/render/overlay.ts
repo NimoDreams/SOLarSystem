@@ -1,21 +1,22 @@
 // The over layer, drawn with the 2D canvas above the WebGL scene: moon orbits and moons (visual direction 5.3),
 // constellation lines, names and vertex tickers (5.7), planet labels (5.2), launchpads (5.8), hover and selection rings, the focused planet's moon names and leader-line
 // notes (6.1), the open launchpad's highlight (round-two design, 4), a selected planet's turn hint (round-two design,
-// 5), the selected planet's far moons under its globe and openings for its asteroids over its moons (close-up round, 4
+// 5) and its words (close-up round, 1), the selected planet's far moons under its globe and openings for its asteroids over its moons (close-up round, 4
 // and 5), and the double frame (5.1). Moons and belt rings are placed on their planet's own clock and turn (sky/stance.ts).
 // Every text from the published files passes through `sceneLabel` and is drawn with `fillText`.
+// The names it draws are handed to `pick` as targets (`names()`, close-up round, 6).
 import { count } from '../../format.js';
-import { SCENE, SURGING_WORD } from '../legend.js';
+import { HINT_TEXT, SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
 import { piecePoint, piecePosition, piecePositionInto, type BeltPoint } from '../sky/belt.js';
 import { LABEL_GAP, LABEL_LINE, labelTypePx } from '../sky/labelMetrics.js';
-import { coinName, placeMoonNames, placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../sky/labels.js';
+import { coinName, overlaps, placeMoonNames, placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../sky/labels.js';
 import { launchpadSize, strokeLaunchpad } from '../sky/launchpadIcon.js';
 import { moonBehindGlobe, moonPosition } from '../sky/moons.js';
 import { planetOnScreen, project } from '../sky/project.js';
 import { cutOrder, insideEdge, systemEdge, type SystemEdge } from '../sky/reach.js';
 import { AT_REST, outermostOrbit, type Stance } from '../sky/stance.js';
-import type { Camera, Highlight, Selection, SkyConstellation, SkyModel, SkyMoon, SkyPlanet, SkyStar, Viewport } from '../types.js';
+import type { Camera, Highlight, NameTarget, Selection, SkyConstellation, SkyModel, SkyMoon, SkyPlanet, SkyStar, Viewport } from '../types.js';
 import { globeExtent } from './globe.js';
 
 const TAU = 2 * Math.PI;
@@ -70,6 +71,8 @@ const ISSUER_NOTE_ANGLE = (-60 * Math.PI) / 180;
 const HINT_LENGTH = 6;
 const HINT_HALF = 4;
 const HINT_WIDTH = 1.3;
+/** The gap between an arrowhead's lowest point and the top of the hint's words, in reference px. */
+const HINT_WORDS_GAP = 4;
 /** A belt piece of this kind is dust (sky/belt.ts): it gets no opening in a moon. */
 const KIND_DUST = 0;
 /** The selected planet's moons as `drawSelectedMoons` keeps them: on the near half, and with the centre behind the globe. */
@@ -167,6 +170,12 @@ export interface Overlay {
   draw(ctx: CanvasRenderingContext2D, s: OverlayScene): void;
   /** The page's faces arrived or changed: every measured width is stale. */
   fontsChanged(): void;
+  /**
+   * The names drawn in the last frame, as targets for `pick` (close-up round, 6): each constellation name drawn, and
+   * with a constellation selected on the wide sky each ticker drawn beside one of its stars. One array and its boxes,
+   * reused by the next frame.
+   */
+  names(): ReadonlyArray<NameTarget>;
 }
 
 /**
@@ -209,6 +218,31 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   let moonR = new Float64Array(0);
   let moonState = new Uint8Array(0);
   const spot: BeltPoint = { x: 0, y: 0, near: false };
+  /** The selected planet's leader lines this frame, a box per straight piece (the first `leaderCount`), and the box the hint's words try. Kept. */
+  const leaders: Box[] = [];
+  let leaderCount = 0;
+  const hintBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  /** The hint's words' width, and the font it was measured in ('' : not yet). */
+  let hintWidth = 0;
+  let hintFont = '';
+  /** The names drawn this frame (`names()`), from a pool of boxes that only grows; and each constellation name's text and width at the size last drawn. */
+  const drawnNames: NameTarget[] = [];
+  const namePool: NameTarget[] = [];
+  let nameText = new WeakMap<SkyConstellation, { text: string; font: string; w: number }>();
+
+  /** Adds a drawn name's box to this frame's names; one that is not a number, or has no width, is no target. */
+  function addName(kind: NameTarget['kind'], id: string, x: number, y: number, w: number, h: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h) || !(w > 0) || !(h > 0)) return;
+    if (namePool.length === drawnNames.length) namePool.push({ kind, id, x, y, w, h });
+    const n = namePool[drawnNames.length]!;
+    n.kind = kind;
+    n.id = id;
+    n.x = x;
+    n.y = y;
+    n.w = w;
+    n.h = h;
+    drawnNames.push(n);
+  }
   /**
    * The cut (orbit cut and cap design, "Cut"): the model's planets in the order they give way (`cutOrder`), worked out
    * again only for a new list of planets; each planet's place in that order; and each seen planet's system edge on
@@ -489,12 +523,15 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       ctx.textAlign = t.align;
       haloText(ctx, names[i]!, t.x, moons[i]!.y, PALETTE['--ink'], s.vp.scale);
     });
+    // Placed, each name's box joins `fixed`, for the hint's words to keep off.
+    for (const t of places) if (t !== null) fixed.push(t.box);
   }
 
   /**
    * The focused planet's leader-line notes (visual direction 6.1): "new arrivals" at the belt's outer edge in gold
    * (the zone where launches land), "oldest" at its inner edge, and one note in ink naming its issuers, led from its ring.
-   * Returns the box of every note's text it wrote.
+   * Returns the box of every note's text it wrote; the box of each straight piece of their leader lines is kept in
+   * `leaders` (the first `leaderCount`).
    */
   function drawNotes(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number): Box[] {
     const k = s.vp.scale;
@@ -502,6 +539,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     const size = tx(TYPE['--size-sub-label'] * k);
     const h = size * SCENE.tickerLine;
     const out: Box[] = [];
+    leaderCount = 0;
     ctx.font = italic(size);
     ctx.textBaseline = 'middle';
     ctx.lineWidth = NOTE_LINE_WIDTH;
@@ -517,6 +555,11 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const elbow = Math.min(ox, ix) - NOTE_REACH * k;
       out.push(note(ctx, k, h, { x: ox, y: oy }, { x: elbow, y: oy - NOTE_RISE * k }, -1, 'new arrivals', PALETTE['--gold'], PALETTE['--gold']));
       out.push(note(ctx, k, h, { x: ix, y: iy }, { x: elbow, y: iy + NOTE_RISE * k }, -1, 'oldest', OLDEST_STYLE, NOTE_LINE_STYLE));
+      // Each leader as `note` draws it: from the anchor to the elbow, then the tail.
+      leader(ox, oy, elbow, oy - NOTE_RISE * k);
+      leader(elbow, oy - NOTE_RISE * k, elbow - NOTE_TAIL * k, oy - NOTE_RISE * k);
+      leader(ix, iy, elbow, iy + NOTE_RISE * k);
+      leader(elbow, iy + NOTE_RISE * k, elbow - NOTE_TAIL * k, iy + NOTE_RISE * k);
     }
 
     // The issuer note above the planet, clear of the globe and the belt, its leader from the ring up and to the right.
@@ -534,6 +577,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     ctx.lineTo(anchor.x, row);
     ctx.lineTo(textX - NOTE_GAP * k, row);
     ctx.stroke();
+    leader(anchor.x, anchor.y, anchor.x, row);
+    leader(anchor.x, row, textX - NOTE_GAP * k, row);
     ctx.textAlign = 'left';
     haloText(ctx, text, textX, row, PALETTE['--ink'], k);
     out.push({ x: textX, y: row - h / 2, w: ctx.measureText(text).width, h });
@@ -570,8 +615,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     const a = rho * p.place.radius * px;
     const ct = Math.cos(p.belt.tilt);
     const st = Math.sin(p.belt.tilt);
-    const wave = 0.5 + 0.5 * Math.cos((2 * Math.PI * s.timeSec) / SCENE.hintPulseSec);
-    ctx.globalAlpha = o.reducedMotion || !Number.isFinite(wave) ? 1 : SCENE.hintAlphaMin + (1 - SCENE.hintAlphaMin) * wave;
+    ctx.globalAlpha = hintAlpha(s);
     ctx.strokeStyle = PALETTE['--gold'];
     ctx.lineWidth = HINT_WIDTH * hair;
     const length = HINT_LENGTH * hair;
@@ -589,6 +633,79 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** The turn hint's alpha now: between hintAlphaMin and 1 over hintPulseSec on the scene's clock; 1 under reduced motion. */
+  function hintAlpha(s: OverlayScene): number {
+    const wave = 0.5 + 0.5 * Math.cos((2 * Math.PI * s.timeSec) / SCENE.hintPulseSec);
+    return o.reducedMotion || !Number.isFinite(wave) ? 1 : SCENE.hintAlphaMin + (1 - SCENE.hintAlphaMin) * wave;
+  }
+
+  /** Keeps the box of a straight piece of leader line from (ax, ay) to (bx, by), its line's width round it, in `leaders`. */
+  function leader(ax: number, ay: number, bx: number, by: number): void {
+    if (leaders.length === leaderCount) leaders.push({ x: 0, y: 0, w: 0, h: 0 });
+    const b = leaders[leaderCount++]!;
+    const pad = NOTE_LINE_WIDTH / 2;
+    b.x = Math.min(ax, bx) - pad;
+    b.y = Math.min(ay, by) - pad;
+    b.w = Math.abs(bx - ax) + 2 * pad;
+    b.h = Math.abs(by - ay) + 2 * pad;
+  }
+
+  /** Whether the box `b` overlaps any of `taken` or any kept leader line's box. */
+  function blocked(b: Box, taken: ReadonlyArray<Box>): boolean {
+    for (const t of taken) if (overlaps(b, t)) return true;
+    for (let i = 0; i < leaderCount; i++) if (overlaps(b, leaders[i]!)) return true;
+    return false;
+  }
+
+  /**
+   * The turn hint's words (close-up round, 1): HINT_TEXT in gold, in the italic text face at the sub-label size, at the
+   * arrowheads' alpha (`hintAlpha`), centred below the arrowhead at the right-hand end of the outermost orbit, its top
+   * HINT_WORDS_GAP below the arrowhead's lowest point. Placed after everything else in the planet's text: when that box
+   * overlaps one of `taken` (the planet's label, its notes, its moon names) or a leader line's box, the words go below
+   * the left-hand arrowhead instead; when that is taken too they are left out. Only when the arrowheads are drawn.
+   */
+  function drawHintWords(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number, hair: number, taken: ReadonlyArray<Box>): void {
+    if (!s.turnHint || compact) return;
+    const rho = outermostOrbit(p);
+    if (!(rho > 0)) return;
+    const a = rho * p.place.radius * px;
+    const ct = Math.cos(p.belt.tilt);
+    const st = Math.sin(p.belt.tilt);
+    const size = tx(TYPE['--size-sub-label'] * s.vp.scale);
+    const font = italic(size);
+    ctx.font = font;
+    // Measured again only at a new size (or new faces).
+    if (font !== hintFont) {
+      hintWidth = ctx.measureText(HINT_TEXT).width;
+      hintFont = font;
+    }
+    const w = hintWidth;
+    const length = HINT_LENGTH * hair;
+    const half = HINT_HALF * hair;
+    // The end with the larger x is the right-hand one.
+    const first = ct >= 0 ? 1 : -1;
+    for (let k = 0; k < 2; k++) {
+      const side = k === 0 ? first : -first;
+      // The arrowhead as `drawTurnHint` draws it: its tip, and its two back corners.
+      const ex = x + side * a * ct;
+      const ey = y + side * a * st;
+      const dx = -side * st;
+      const dy = side * ct;
+      const low = Math.max(ey, ey - dy * length + Math.abs(dx) * half);
+      hintBox.x = ex - w / 2;
+      hintBox.y = low + HINT_WORDS_GAP * s.vp.scale;
+      hintBox.w = w;
+      hintBox.h = size * SCENE.tickerLine;
+      if (!Number.isFinite(hintBox.x) || !Number.isFinite(hintBox.y) || !Number.isFinite(hintBox.w) || blocked(hintBox, taken)) continue;
+      ctx.globalAlpha = hintAlpha(s);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      haloText(ctx, HINT_TEXT, ex, hintBox.y, PALETTE['--gold'], s.vp.scale);
+      ctx.globalAlpha = 1;
+      return;
+    }
   }
 
   /** How lit a constellation is now: toward 1 while it is hovered or selected, over `lineEaseSec` (at once when still). */
@@ -663,13 +780,26 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       if (s.selection.constellation === c.id && minPx === 0) right = Math.max(right, drawTickers(ctx, s, c, at, tickerFont, tickerPx, tickerGap));
       const centre = project(c.centre, s.cam, s.vp);
       if (centre === null || right === Number.NEGATIVE_INFINITY) continue;
-      ctx.font = italicDisplay(tx(NAME_SIZE * k));
+      const size = tx(NAME_SIZE * k);
+      const font = italicDisplay(size);
+      ctx.font = font;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.globalAlpha = SCENE.nameRest + (1 - SCENE.nameRest) * (lit.get(c.id)?.k ?? 0);
       ctx.fillStyle = PALETTE['--gold'];
-      ctx.fillText(sceneLabel(c.name), right + NAME_GAP * k, centre.y);
+      // The text and its width, worked out again only at a new size (or new faces).
+      let known = nameText.get(c);
+      if (known === undefined || known.font !== font) {
+        const text = sceneLabel(c.name);
+        known = { text, font, w: ctx.measureText(text).width };
+        nameText.set(c, known);
+      }
+      const nameX = right + NAME_GAP * k;
+      ctx.fillText(known.text, nameX, centre.y);
       ctx.globalAlpha = 1;
+      // The name is a target for its constellation, in the box it is drawn in (close-up round, 6).
+      const h = size * SCENE.tickerLine;
+      addName('constellation', c.id, nameX, centre.y - h / 2, known.w, h);
     }
   }
 
@@ -691,7 +821,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     ctx.font = font;
     let right = Number.NEGATIVE_INFINITY;
     const points: Array<{ x: number; y: number }> = [];
-    const items: Array<{ x: number; y: number; w: number; text: string }> = [];
+    const items: Array<{ x: number; y: number; w: number; text: string; star: string }> = [];
     const h = px * SCENE.tickerLine;
     const fixed: Box[] = [];
     c.vertices.forEach((v, i) => {
@@ -705,7 +835,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       if (v.star === s.selection.star) {
         right = Math.max(right, p.x + gap + w);
         fixed.push({ x: p.x + gap, y: p.y - h / 2, w, h });
-      } else items.push({ x: p.x, y: p.y, w, text });
+      } else items.push({ x: p.x, y: p.y, w, text, star: v.star });
     });
     const lines: Array<readonly [{ x: number; y: number }, { x: number; y: number }]> = [];
     for (const [i, j] of c.lines) {
@@ -721,6 +851,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       right = Math.max(right, t.box.x + t.box.w);
       ctx.textAlign = t.align;
       ctx.fillText(items[i]!.text, t.x, t.y);
+      // Each ticker drawn is a target for its star (close-up round, 6).
+      addName('star', items[i]!.star, t.box.x, t.box.y, t.box.w, t.box.h);
     });
     return right;
   }
@@ -859,9 +991,16 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   return {
     fontsChanged() {
       texts = new WeakMap();
+      nameText = new WeakMap();
+      hintFont = '';
+    },
+    names() {
+      return drawnNames;
     },
     draw(ctx, s) {
       const { model, placed, vp } = s;
+      // The names of this frame only: one not drawn now is no target.
+      drawnNames.length = 0;
       const hairOfZoom = s.cam.zoom ** -0.6;
 
       // Moon orbits pass behind every planet (polish design, goals 1 and 2), and where two systems overlap the one
@@ -951,6 +1090,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
           const label = boxes.find((b) => b.index === chosen && shown.has(b.id));
           if (label !== undefined) fixed.push(label);
           drawMoonNames(ctx, s, p, placed.x[chosen]!, placed.y[chosen]!, px, px * hairOfZoom, fixed);
+          // The hint's words come last and give way to all of it (close-up round, 1).
+          drawHintWords(ctx, s, p, placed.x[chosen]!, placed.y[chosen]!, px, px * hairOfZoom, fixed);
         }
       }
 

@@ -17,7 +17,7 @@ import { planetOnScreen, project } from '../../src/scene/sky/project.js';
 import { SCENE } from '../../src/scene/legend.js';
 import { replayCompanies } from '../../src/scene/replay.js';
 import { SkyView } from '../../src/scene/SkyView.js';
-import type { Camera, Highlight, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from '../../src/scene/types.js';
+import type { Camera, Highlight, NameTarget, RendererFactory, SceneEvent, Selection, SkyModel, SkyPlanet, SkyRenderer, Viewport } from '../../src/scene/types.js';
 import { launchpadSummary } from '../../src/cards/launchpad.js';
 import { REPLAY } from '../../src/replay/config.js';
 import { hourText } from '../../src/replay/Scrubber.js';
@@ -81,6 +81,8 @@ function fakeRenderer() {
     /** Each planet's stance, as the renderer was told to read it (AT_REST until it is told). */
     stance: (_id: string): Readonly<Stance> => AT_REST,
     hints: [] as boolean[],
+    /** The names the renderer says it drew last frame (close-up round, 6): none until a test sets them. */
+    names: [] as NameTarget[],
   };
   const factory: RendererFactory = (host, o) => {
     calls.hosts.push(host);
@@ -94,6 +96,7 @@ function fakeRenderer() {
       setHighlight: (h) => void calls.highlights.push(h),
       setStances: (of) => void (calls.stance = of),
       setTurnHint: (on) => void calls.hints.push(on),
+      names: () => calls.names,
       resize: (vp, dpr) => void calls.sizes.push({ vp, dpr }),
       frame: (t) => void calls.frames.push(t),
       dispose: () => void (calls.disposed += 1),
@@ -518,6 +521,48 @@ describe('SkyView: turning, picking and the URL', () => {
     expect(window.location.search).toBe('');
     settle();
     expect(camera(calls).zoom).toBeCloseTo(1, 3);
+  });
+
+  describe('a constellation\u2019s name and a star\u2019s ticker are targets (close-up round, 6)', () => {
+    /** A 40 by 16 box round (x, y), as the overlay hands over a name it drew. */
+    const boxAt = (kind: NameTarget['kind'], id: string, at: { x: number; y: number }): NameTarget => ({ kind, id, x: at.x - 20, y: at.y - 8, w: 40, h: 16 });
+
+    it('a click on a constellation\u2019s name selects it; hovering the name lights it', () => {
+      const { calls, sky, model } = setup();
+      const spot = emptySpot(model, camera(calls));
+      calls.names = [boxAt('constellation', 'solana', spot)];
+      fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: spot.x, clientY: spot.y });
+      runFrame();
+      expect(calls.selections.at(-1)!.hover).toEqual({ kind: 'constellation', id: 'solana' });
+      click(sky, spot.x, spot.y);
+      expect(window.location.search).toBe('?constellation=solana');
+      runFrame();
+      expect(calls.selections.at(-1)).toMatchObject({ constellation: 'solana', star: null, planet: null });
+    });
+
+    it('a click on a ticker of the selected constellation selects its star with the constellation kept', () => {
+      const { calls, sky, model } = setup();
+      const solana = model.constellations.find((c) => c.id === 'solana')!;
+      const member = solana.vertices.find((v) => v.star !== null)!.star!;
+      const first = emptySpot(model, camera(calls));
+      calls.names = [boxAt('constellation', 'solana', first)];
+      click(sky, first.x, first.y);
+      settle();
+      const spot = emptySpot(model, camera(calls));
+      calls.names = [boxAt('star', member, spot)];
+      click(sky, spot.x, spot.y);
+      expect(search().get('company')).toBe(member);
+      expect(search().get('constellation')).toBe('solana');
+      runFrame();
+      expect(calls.selections.at(-1)).toMatchObject({ star: member, constellation: 'solana' });
+    });
+
+    it('with no names drawn the same point is empty sky', () => {
+      const { calls, sky, model } = setup();
+      const spot = emptySpot(model, camera(calls));
+      click(sky, spot.x, spot.y);
+      expect(window.location.search).toBe('');
+    });
   });
 
   it('a star click selects it without moving the camera, and the URL echo does not turn it', () => {
@@ -2051,6 +2096,17 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
     settle();
     expect(camera(calls).tilt).toBeCloseTo(solana.centre.el, 3);
     expect(camera(calls).zoom).toBeCloseTo(SCENE.stripZoom, 3);
+  });
+
+  it('compact: a tap on a constellation\u2019s name selects it (close-up round, 6)', () => {
+    const { calls, sky, model } = setup();
+    const cam = camera(calls);
+    let spot: { x: number; y: number } | null = null;
+    for (let y = 40; y < H - 40 && spot === null; y += 10) for (let x = 40; x < W - 40 && spot === null; x += 10) if (pick(model, cam, SVP, x, y, null, 0) === null) spot = { x, y };
+    expect(spot).not.toBeNull();
+    calls.names = [{ kind: 'constellation', id: 'solana', x: spot!.x - 15, y: spot!.y - 6, w: 30, h: 12 }];
+    tap(sky, spot!.x, spot!.y);
+    expect(window.location.search).toBe('?constellation=solana');
   });
 
   it('compact: when new data moves the selected planet, the strip turns to its new place', () => {

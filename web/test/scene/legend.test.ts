@@ -1,6 +1,6 @@
 import { buildRules, RULE_VALUES, ROLLING_WINDOW, type RuleId } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
-import { LEGEND, REPLAY_LEGEND, SCENE, SURGING_WORD, type ReplayValues, type SceneValues } from '../../src/scene/legend.js';
+import { HINT_TEXT, LEGEND, REPLAY_LEGEND, SCENE, SURGING_WORD, type ReplayValues, type SceneValues } from '../../src/scene/legend.js';
 
 /** A number, a list of numbers or a group of numbers, every number doubled. */
 const doubled = (v: unknown): unknown =>
@@ -203,6 +203,18 @@ describe('LEGEND', () => {
       'two small gold arrowheads on that orbit, fading slowly in and out every 2 seconds (steady with reduced motion), show it can be turned until it first is.',
     );
     expect(moons.text({ ...SCENE, hintPulseSec: 3 })).toContain('fading slowly in and out every 3 seconds');
+  });
+
+  it('quotes the hint\u2019s words from HINT_TEXT, and says they give way (close-up round, 1)', () => {
+    const t = LEGEND.find((e) => e.id === 'moons')!.text();
+    expect(t).toContain(
+      `With the arrowheads the words \u201c${HINT_TEXT}\u201d are written below the one at the right-hand end, or below the left-hand one when the planet\u2019s label, a moon\u2019s name or a note is in the way there; with no room at either they are left out. `,
+    );
+  });
+
+  it('says a constellation\u2019s name and, with it selected, a stock\u2019s ticker can be clicked (close-up round, 6)', () => {
+    const t = LEGEND.find((e) => e.id === 'constellations')!.text();
+    expect(t).toContain('Clicking its name selects it, as clicking its lines does, in the sky strip too; on the wide sky, with it selected, clicking a ticker beside one of its points selects that stock, and the constellation stays selected. ');
   });
 
   it('the check finds a typed number', () => {

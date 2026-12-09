@@ -6,7 +6,7 @@ import { piecePosition } from '../../src/scene/sky/belt.js';
 import { moonBehindGlobe, moonPosition } from '../../src/scene/sky/moons.js';
 import { planetOnScreen, project, unproject, viewportOf } from '../../src/scene/sky/project.js';
 import { AT_REST } from '../../src/scene/sky/stance.js';
-import type { Camera, SkyPlanet } from '../../src/scene/types.js';
+import type { Camera, NameTarget, SkyPlanet } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
 const vp = viewportOf(1600, 900)!;
@@ -367,5 +367,58 @@ describe('pick: the selected planet covers the moons behind it (close-up round, 
     expect(pick(model([q]), cam, vp, c.x, c.y - 1, 'big', 0)).toEqual({ kind: 'moon', companyId: 'big', mint: 'onEdge' });
     // Its lower half is over the globe, which covers it there.
     expect(pick(model([q]), cam, vp, c.x, c.y + 1, 'big', 0)).toEqual({ kind: 'planet', id: 'big' });
+  });
+});
+
+describe('pick: a constellation’s name and a star’s ticker are targets (close-up round, 6)', () => {
+  const shape = constellation('solana', { az: 30, el: 10 }, [{ az: -3, el: 0 }, { az: 3, el: 0 }], [[0, 1]], [null, null]);
+  const ends = shape.vertices.map((v) => project(v.dir, cam, vp)!);
+  const mid = { x: (ends[0]!.x + ends[1]!.x) / 2, y: (ends[0]!.y + ends[1]!.y) / 2 };
+  /** A box 60 by 16 css px round (x, y). */
+  const boxAt = (kind: NameTarget['kind'], id: string, x: number, y: number): NameTarget => ({ kind, id, x: x - 30, y: y - 8, w: 60, h: 16 });
+  const empty = model([], [], [shape]);
+  /** A point clear of the line and of everything else. */
+  const clear = { x: mid.x, y: mid.y - 60 };
+
+  it('the fixture: nothing is under the clear point', () => {
+    expect(pick(empty, cam, vp, clear.x, clear.y, null, 0)).toBeNull();
+  });
+
+  it('a point in a constellation’s name box gives the constellation; in a ticker’s box, the star; outside, nothing', () => {
+    const name = boxAt('constellation', 'solana', clear.x, clear.y);
+    expect(pick(empty, cam, vp, clear.x, clear.y, null, 0, AT_REST, [name])).toEqual({ kind: 'constellation', id: 'solana' });
+    expect(pick(empty, cam, vp, clear.x + 29, clear.y + 7, null, 0, AT_REST, [name])).toEqual({ kind: 'constellation', id: 'solana' });
+    expect(pick(empty, cam, vp, clear.x + 31, clear.y, null, 0, AT_REST, [name])).toBeNull();
+    expect(pick(empty, cam, vp, clear.x, clear.y + 9, null, 0, AT_REST, [name])).toBeNull();
+    const ticker = boxAt('star', 'aapl', clear.x, clear.y);
+    expect(pick(empty, cam, vp, clear.x, clear.y, null, 0, AT_REST, [ticker])).toEqual({ kind: 'star', id: 'aapl' });
+  });
+
+  it('a planet, a launchpad or a star at the same point wins over a name', () => {
+    const name = (x: number, y: number): NameTarget[] => [boxAt('constellation', 'solana', x, y)];
+    const at = unproject(clear.x, clear.y, cam, vp);
+    expect(pick(model([planet('over', at, 10)], [], [shape]), cam, vp, clear.x, clear.y, null, 0, AT_REST, name(clear.x, clear.y))).toEqual({ kind: 'planet', id: 'over' });
+    const pad = { dex: 'pump-fun', name: 'pump.fun', dir: at };
+    expect(pick({ ...empty, factories: [pad] }, cam, vp, clear.x, clear.y, null, 0, AT_REST, name(clear.x, clear.y))).toEqual({ kind: 'launchpad', dex: 'pump-fun' });
+    expect(pick(model([], [star('under', at)], [shape]), cam, vp, clear.x, clear.y, null, 0, AT_REST, name(clear.x, clear.y))).toEqual({ kind: 'star', id: 'under' });
+    // A selected planet's moon wins too.
+    const sel = big;
+    const m = moonAt(sel, 0, 0);
+    expect(pick(sky, cam, vp, m.x, m.y, 'big', 0, AT_REST, name(m.x, m.y))).toEqual({ kind: 'moon', companyId: 'big', mint: 'moon1' });
+  });
+
+  it('a name box wins over a line through the same point', () => {
+    expect(pick(empty, cam, vp, mid.x, mid.y, null, 0)).toEqual({ kind: 'constellation', id: 'solana' });
+    expect(pick(empty, cam, vp, mid.x, mid.y, null, 0, AT_REST, [boxAt('star', 'aapl', mid.x, mid.y)])).toEqual({ kind: 'star', id: 'aapl' });
+    expect(pick(empty, cam, vp, mid.x, mid.y, null, 0, AT_REST, [boxAt('constellation', 'other', mid.x, mid.y)])).toEqual({ kind: 'constellation', id: 'other' });
+  });
+
+  it('with no names, or an empty list, it answers as before; a box that is not a number is no target', () => {
+    for (const names of [undefined, []]) {
+      expect(pick(empty, cam, vp, clear.x, clear.y, null, 0, AT_REST, names)).toBeNull();
+      expect(pick(empty, cam, vp, mid.x, mid.y, null, 0, AT_REST, names)).toEqual({ kind: 'constellation', id: 'solana' });
+    }
+    const bad: NameTarget = { kind: 'constellation', id: 'solana', x: Number.NaN, y: clear.y - 8, w: 60, h: 16 };
+    expect(pick(empty, cam, vp, clear.x, clear.y, null, 0, AT_REST, [bad])).toBeNull();
   });
 });
