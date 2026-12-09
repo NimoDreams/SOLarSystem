@@ -81,6 +81,8 @@ function fakeRenderer() {
     /** Each planet's stance, as the renderer was told to read it (AT_REST until it is told). */
     stance: (_id: string): Readonly<Stance> => AT_REST,
     hints: [] as boolean[],
+    /** The memecoin card's left edge, as the renderer was told it (close-up round, 8). */
+    cardLefts: [] as Array<number | null>,
     /** The names the renderer says it drew last frame (close-up round, 6): none until a test sets them. */
     names: [] as NameTarget[],
   };
@@ -96,6 +98,7 @@ function fakeRenderer() {
       setHighlight: (h) => void calls.highlights.push(h),
       setStances: (of) => void (calls.stance = of),
       setTurnHint: (on) => void calls.hints.push(on),
+      setCardLeft: (px) => void calls.cardLefts.push(px),
       names: () => calls.names,
       resize: (vp, dpr) => void calls.sizes.push({ vp, dpr }),
       frame: (t) => void calls.frames.push(t),
@@ -2617,5 +2620,94 @@ describe('SkyView: a selected planet held and turned in the hand (round-two desi
   it('says the + and - keys in its label on the wide sky', () => {
     const { sky } = setup();
     expect(sky.getAttribute('aria-label')).toContain('With a planet selected, the [ and ] keys turn its moons and belt, and the + and - keys zoom in and out.');
+  });
+});
+
+describe('SkyView: the memecoin card beside the planet card (close-up round, 7 and 8)', () => {
+  /** Where the memecoin card's left edge is on a window `w` wide, from SCENE. */
+  const cardAt = (w: number): number => w - SCENE.sideEdge - SCENE.sideWidth - SCENE.sideGap - SCENE.coinCardWidth;
+  const settle = (n = 80): void => {
+    for (let i = 0; i < n; i++) runFrame(100);
+  };
+  const goTo = (query: string): void =>
+    act(() => {
+      window.history.pushState(null, '', `/${query}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+  function setup(o: { compact?: boolean; w?: number; h?: number } = {}) {
+    const { calls, factory } = fakeRenderer();
+    const store = fakeStore(SAMPLE);
+    renderWith(store, <SkyView compact={o.compact === true} createRenderer={factory} />);
+    sizeHost(o.w ?? 1600, o.h ?? 900);
+    runFrame();
+    const model = calls.models[0]!;
+    const planet = model.planets.find((p) => p.moons.length > 0)!;
+    return { calls, model, planet };
+  }
+
+  it('tells the renderer the card\'s left edge while a planet and its coin are open on the wide sky, and none otherwise', () => {
+    const { calls, planet } = setup();
+    expect(calls.cardLefts.at(-1) ?? null).toBeNull();
+    goTo(`?company=${planet.id}`);
+    settle(2);
+    expect(calls.cardLefts.at(-1) ?? null).toBeNull();
+    goTo(`?company=${planet.id}&coin=${planet.moons[0]!.mint}`);
+    settle(2);
+    expect(calls.cardLefts.at(-1)).toBe(cardAt(1600));
+    goTo(`?company=${planet.id}`);
+    settle(2);
+    expect(calls.cardLefts.at(-1)).toBeNull();
+  });
+
+  it('tells it again when the size changes: none under sideBySideMinWidth, the new edge at or over it', () => {
+    const { calls, planet } = setup();
+    goTo(`?company=${planet.id}&coin=${planet.moons[0]!.mint}`);
+    settle(2);
+    expect(calls.cardLefts.at(-1)).toBe(cardAt(1600));
+    sizeHost(SCENE.sideBySideMinWidth - 1, 800);
+    settle(2);
+    expect(calls.cardLefts.at(-1)).toBeNull();
+    sizeHost(SCENE.sideBySideMinWidth, 800);
+    settle(2);
+    expect(calls.cardLefts.at(-1)).toBe(cardAt(SCENE.sideBySideMinWidth));
+    sizeHost(1300, 800);
+    settle(2);
+    expect(calls.cardLefts.at(-1)).toBe(cardAt(1300));
+  });
+
+  it('moves the focus so the system stays clear of the card when it opens, and back when it closes', () => {
+    const { calls, planet } = setup({ w: 1100, h: 700 });
+    const vp: Viewport = { w: 1100, h: 700, scale: Math.min(1100 / 1600, 700 / 900) };
+    goTo(`?company=${planet.id}`);
+    settle();
+    const plain = calls.cameras.at(-1)!;
+    expect(plain.az).toBeCloseTo(focusTarget(planet.place.dir, planet.place.radius, vp).az, 3);
+    goTo(`?company=${planet.id}&coin=${planet.moons[0]!.mint}`);
+    settle();
+    const withCard = calls.cameras.at(-1)!;
+    const at = planetOnScreen(planet.place.dir, withCard, vp)!;
+    const a = systemRadius(planet, withCard, vp)!;
+    const t = planet.belt.tilt;
+    const reach = Math.hypot(a * Math.cos(t), a * planet.belt.squash * Math.sin(t));
+    const free = cardAt(1100) - SCENE.focusClearPx;
+    // Never further right than 13% left of centre; the system's right end 16 px short of the card, or (too wide for
+    // the free sky) centred in it.
+    expect(at.x).toBeLessThanOrEqual(vp.w / 2 - SCENE.focusOffsetX * vp.w + 0.01);
+    if (2 * reach <= free - SCENE.focusClearPx) {
+      expect(at.x + reach).toBeLessThanOrEqual(free + 0.5);
+      expect(at.x - reach).toBeGreaterThanOrEqual(SCENE.focusClearPx - 0.5);
+    } else expect(at.x - reach - SCENE.focusClearPx).toBeCloseTo(free - (at.x + reach), 0);
+    // The sample's system is wide enough at this size that the view had to move.
+    expect(plain.az).not.toBeCloseTo(withCard.az, 2);
+    goTo(`?company=${planet.id}`);
+    settle();
+    expect(calls.cameras.at(-1)!.az).toBeCloseTo(plain.az, 3);
+  });
+
+  it('on the strip there is no card beside the planet card', () => {
+    const { calls, planet } = setup({ compact: true, w: 375, h: 308 });
+    goTo(`?company=${planet.id}&coin=${planet.moons[0]!.mint}`);
+    settle(2);
+    expect(calls.cardLefts.every((v) => v === null)).toBe(true);
   });
 });

@@ -173,6 +173,16 @@ describe('LEGEND', () => {
     );
   });
 
+  it('says a memecoin\'s card opens beside its planet\'s card on a wide window and the view keeps the system clear of it, from SCENE (close-up round, 7 and 8)', () => {
+    const moons = LEGEND.find((e) => e.id === 'moons')!;
+    expect(moons.text()).toContain(
+      "On a window at least 1100 pixels wide a memecoin's card opens beside its planet's card, to its left, and the view moves the planet left far enough to keep its system 16 pixels clear of that card, never nearer than 16 pixels to the window's left edge (a system too wide for both is centred between them); a view moved by hand stays where it was put.",
+    );
+    const other = moons.text({ ...SCENE, sideBySideMinWidth: 1200, focusClearPx: 20 });
+    expect(other).toContain('at least 1200 pixels wide');
+    expect(other).toContain('20 pixels clear of that card, never nearer than 20 pixels');
+  });
+
   it('says how a selected planet zooms, from SCENE: the wheel, a pinch and the plus and minus keys, up to selectZoomMax times, at once under reduced motion', () => {
     const moons = LEGEND.find((e) => e.id === 'moons')!;
     const t = moons.text();

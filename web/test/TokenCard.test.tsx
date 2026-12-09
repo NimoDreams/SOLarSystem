@@ -754,3 +754,27 @@ describe('the market cap or FDV figure', () => {
     expect(figure(/^Market cap/).textContent).toBe(NA);
   });
 });
+
+describe('the memecoin card beside the planet card (close-up round, 7)', () => {
+  it('marks the panel for two columns while a planet and its coin are open; in the page the card still follows the planet card and takes the focus', () => {
+    open({ tier: 'moon' });
+    const panel = document.querySelector<HTMLElement>('aside.side-panel')!;
+    expect(panel.classList.contains('side-panel-two')).toBe(true);
+    // Reading order and tab order: the planet card first, then the memecoin card.
+    const cards = [...panel.querySelectorAll<HTMLElement>(':scope > section.panel-card')];
+    expect(cards).toHaveLength(2);
+    expect(cards[0]!.classList.contains('token-card')).toBe(false);
+    expect(cards[1]).toBe(card());
+    expect(document.activeElement).toBe(within(card()).getByRole('heading', { level: 2 }));
+  });
+
+  it('is one column with the planet card alone, and for a star\'s card', () => {
+    at('?company=nvidia');
+    renderWith(fakeStore(dataFrom({ companies: [company()] })), <SidePanel />);
+    expect(document.querySelector('aside.side-panel')!.classList.contains('side-panel-two')).toBe(false);
+    cleanup();
+    at(`?company=nvidia&coin=${MINT}`);
+    renderWith(fakeStore(dataFrom({ companies: [company({ kind: 'star' })] })), <SidePanel />);
+    expect(document.querySelector('aside.side-panel')!.classList.contains('side-panel-two')).toBe(false);
+  });
+});

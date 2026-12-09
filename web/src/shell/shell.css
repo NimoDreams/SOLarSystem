@@ -126,6 +126,59 @@
   pointer-events: auto;
 }
 
+/* ---- The memecoin card beside the planet card (close-up round, 7): at 1100 px and wider (SCENE.sideBySideMinWidth),
+   a planet's memecoin card stands in a second column to the left of the planet card, top-aligned, 14 px away, joined
+   to it by a hairline at the height of its title. The panel reaches out to the left of the 300 px column, its right
+   edge where the column's is. It no longer scrolls: each card scrolls by itself when it is taller than the column.
+   The panel takes no pointer, so the sky between and below the cards still does; the cards take it
+   (.sky-side .panel-card). In the page the memecoin card still follows the planet card: only the grid places it first.
+   A card slides in by its margin as ever (cards.css): in its fixed-width column that narrows it, so nothing reaches
+   past the panel's edge, and nothing here moves by a transform. Under 1100 px the cards stack as before. */
+@media (min-width: 1100px) {
+  .sky-side .side-panel-two {
+    display: grid;
+    grid-template-columns: 244px 300px;
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 14px;
+    align-items: start;
+    align-self: flex-end;
+    width: 558px;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .sky-side .side-panel-two > .panel-card {
+    /* Positioned for its visually hidden text, as every scroll container that holds some (see .feed-list). */
+    position: relative;
+    grid-row: 1;
+    max-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    pointer-events: auto;
+  }
+
+  .sky-side .side-panel-two > .panel-card:first-child {
+    grid-column: 2;
+  }
+
+  .sky-side .side-panel-two > .token-card {
+    grid-column: 1;
+  }
+
+  /* The hairline across the gap, at the height of the memecoin card's title (its border, its padding and half the
+     title's line). Drawn by the panel, not the card: the card's own scrolling would clip it. */
+  .sky-side .side-panel-two::after {
+    content: '';
+    position: absolute;
+    top: 26px;
+    left: 244px;
+    width: 14px;
+    border-top: 1px solid var(--ink-35);
+  }
+}
+
 /* ---- The attribution and How it works: bottom right, above the drawer and every panel. It has the compass box's
    panel fill behind it, so a globe or label passing under the strip never runs into it. */
 .sky-colophon {

@@ -189,6 +189,11 @@ export interface SkyRenderer {
   setStances(of: (planetId: string) => Readonly<Stance>): void;
   /** Whether the selected planet shows its turn hint (round-two design, 5): on until it is first turned. */
   setTurnHint(on: boolean): void;
+  /**
+   * The memecoin card's left edge in css px while it stands beside the planet card over the sky (close-up round, 7),
+   * or null: the overlay keeps the hint's words out from under it.
+   */
+  setCardLeft(px: number | null): void;
   /** The names drawn in the last frame, as targets for `pick` (close-up round, 6). Read it at once: the next frame reuses it. */
   names(): ReadonlyArray<NameTarget>;
   /** The drawing area in css px and the device pixel ratio to draw at. */

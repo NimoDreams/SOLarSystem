@@ -194,6 +194,8 @@ export const createRenderer: RendererFactory = (host, o) => {
   let drawnLag = 0;
   let drawnTurn = 0;
   let drawnHint = false;
+  /** The memecoin card's left edge over the sky, or null (setCardLeft). */
+  let cardLeft: number | null = null;
   let vp: Viewport | null = null;
   let dpr = 1;
   let drawn: Drawn[] = [];
@@ -505,6 +507,13 @@ export const createRenderer: RendererFactory = (host, o) => {
     setTurnHint(on) {
       hint = on;
     },
+    setCardLeft(px) {
+      const next = px !== null && Number.isFinite(px) ? px : null;
+      if (next === cardLeft) return;
+      cardLeft = next;
+      // The hint's words are placed again.
+      changed = true;
+    },
     names() {
       return overlay.names();
     },
@@ -563,7 +572,7 @@ export const createRenderer: RendererFactory = (host, o) => {
       overCtx.setTransform(1, 0, 0, 1, 0, 0);
       overCtx.clearRect(0, 0, over.width, over.height);
       overCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      overlay.draw(overCtx, { model, placed, cam, vp, selection, timeSec, fonts, changed, highlight, turnHint: hint, stance: stanceOf });
+      overlay.draw(overCtx, { model, placed, cam, vp, selection, timeSec, fonts, changed, highlight, turnHint: hint, cardLeft, stance: stanceOf });
       effects.draw({ ctx: overCtx, cam, vp, timeSec, clockSec, planet: planetNow, coin: coinNow });
       if (calmVeil !== null) {
         // The first frame has no turn to measure: calmStep keeps the level for its NaN.

@@ -191,6 +191,19 @@
   }
 }
 
+/* The memecoin card beside the planet card over a wide sky (close-up round, 7; laid out in shell.css): the same
+   family, quieter. Its own padding, a border at 35% and no inset rule; its title and its figures' values smaller,
+   through the two type sizes they read; labels, notes and links as they are. Under 1100 px it is the card above. */
+@media (min-width: 1100px) {
+  .sky-side .side-panel-two > .token-card {
+    --size-panel-title: 19px;
+    --size-panel-value: 15.5px;
+    padding: 13px 15px;
+    border: 1px solid var(--ink-35);
+    box-shadow: none;
+  }
+}
+
 .card-title-row {
   display: flex;
   align-items: baseline;

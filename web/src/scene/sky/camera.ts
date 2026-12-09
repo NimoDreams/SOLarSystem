@@ -38,19 +38,56 @@ export function stepCamera(cur: Camera, target: Camera, dtSec: number, reducedMo
   });
 }
 
-/**
- * The camera that shows a planet zoomed in, with the planet left of centre to leave room for its panel. `extra` zooms
- * further in from that view (round-two design, 5), with the planet at the same place; one that is not a finite
- * positive number is 1.
- */
-export function focusTarget(planet: Dir, radius: number, vp: Viewport, extra = 1): Camera {
-  const tilt = clampTilt(planet.el);
+/** The zoom of a planet's focus: its selection view (bigger planets less), times `extra` (1 when not finite and positive). */
+export function focusZoom(radius: number, extra = 1): number {
   const base = Math.max(1, radius > 0 ? Math.min(SCENE.focusZoomMax, SCENE.focusZoomRadius / radius) : SCENE.focusZoomMax);
-  const zoom = base * (Number.isFinite(extra) && extra > 0 ? extra : 1);
+  return base * (Number.isFinite(extra) && extra > 0 ? extra : 1);
+}
+
+const nonNegative = (v: number): number => (Number.isFinite(v) && v > 0 ? v : 0);
+
+/**
+ * How far left of the window's centre a focused planet sits, in css px (close-up round, 8). `right` and `left` are how
+ * far its outermost orbit reaches to each side of its centre on screen at the zoom in force; `cardLeft` is the memecoin
+ * card's left edge, or null with none beside the planet card.
+ *
+ * With no card: focusOffsetX of the width, as ever. With one: the larger of that and what puts the right-hand end of
+ * the orbit focusClearPx short of the card, but never so far that the left-hand end comes nearer than focusClearPx to
+ * the window's left edge; when both cannot hold, the system is centred between those two lines. A reach that is not a
+ * finite positive number is none; never NaN.
+ */
+export function focusOffsetPx(o: { w: number; right: number; left: number; cardLeft: number | null }): number {
+  const w = nonNegative(o.w);
+  const least = SCENE.focusOffsetX * w;
+  if (o.cardLeft === null || !Number.isFinite(o.cardLeft)) return least;
+  const right = nonNegative(o.right);
+  const left = nonNegative(o.left);
+  const clear = SCENE.focusClearPx;
+  // The planet's centre is at w / 2 - d: its right end at w / 2 - d + right, its left end at w / 2 - d - left.
+  const need = w / 2 + right - (o.cardLeft - clear);
+  const most = w / 2 - left - clear;
+  if (need > most) {
+    // Centred in the free sky, from clear to cardLeft - clear.
+    const x = o.cardLeft / 2 + (left - right) / 2;
+    return w / 2 - x;
+  }
+  return Math.min(Math.max(least, need), most);
+}
+
+/**
+ * The camera that shows a planet zoomed in, with the planet `offsetPx` css px left of centre to leave room for its
+ * panel (focusOffsetX of the width by default; `focusOffsetPx` works out another when a memecoin card stands beside
+ * it). `extra` zooms further in from that view (round-two design, 5), with the planet at the same place; one that is
+ * not a finite positive number is 1. An offset that is not finite is the default.
+ */
+export function focusTarget(planet: Dir, radius: number, vp: Viewport, extra = 1, offsetPx = SCENE.focusOffsetX * vp.w): Camera {
+  const tilt = clampTilt(planet.el);
+  const zoom = focusZoom(radius, extra);
+  const offset = Number.isFinite(offsetPx) ? offsetPx : SCENE.focusOffsetX * vp.w;
   // Screen offset from centre as a share of the focal length, then the azimuth difference that gives it under the
   // stereographic projection (x 2 / (1 + z) = u):
   // 2 cos(el) sin(da) = u (1 + cos(el) cos(da) cos(t) + sin(el) sin(t)), solved as A sin(da) - B cos(da) = C.
-  const u = (-SCENE.focusOffsetX * vp.w) / (SCENE.focalRef * vp.scale * zoom);
+  const u = -offset / (SCENE.focalRef * vp.scale * zoom);
   const cosEl = Math.cos(planet.el * RAD);
   const a = 2 * cosEl;
   const b = u * cosEl * Math.cos(tilt * RAD);

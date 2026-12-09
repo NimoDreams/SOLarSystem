@@ -5,13 +5,13 @@
 // the clock, and reads its state each frame. A system that grows or shrinks does not wait for the beat: its neighbours
 // glide aside at once, in the order on screen (plan 10).
 import { SCENE } from './legend.js';
-import { clampCamera, clampTilt, focusTarget, LANDING, stepCamera, turnDelta } from './sky/camera.js';
+import { clampCamera, clampTilt, focusOffsetPx, focusTarget, focusZoom, LANDING, stepCamera, turnDelta } from './sky/camera.js';
 import { blendInto, blendPlace, easeInOut, placesOf, sameLayout, samePlaces, sameSeats, scalePlanet } from './sky/glide.js';
 import { relayout, type PlanetPlace, type SystemIn } from './sky/layout.js';
 import { memberIds } from './sky/constellations.js';
 import { seatModel, systemsOf } from './sky/model.js';
-import { wrapAz } from './sky/project.js';
-import { createStances, type Stance } from './sky/stance.js';
+import { planetScale, wrapAz } from './sky/project.js';
+import { createStances, outermostOrbit, type Stance } from './sky/stance.js';
 import type { Camera, Hit, Selection, SkyConstellation, SkyModel, SkyPlanet, Viewport } from './types.js';
 
 export interface ControllerState {
@@ -32,6 +32,11 @@ export interface ControllerState {
    * not one.
    */
   zooming: boolean;
+  /**
+   * The memecoin card's left edge in css px when it stands beside the planet card (close-up round, 7), else null: a
+   * focus on the selected planet keeps its system clear of it (close-up round, 8).
+   */
+  sideCard: number | null;
 }
 
 export type ControllerKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Escape' | '[' | ']';
@@ -143,6 +148,8 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   let extra = 1;
   /** The camera is easing to a zoom on the selected planet (ControllerState.zooming). */
   let zooming = false;
+  /** The memecoin card's left edge, when it stands beside the planet card (ControllerState.sideCard). */
+  let sideCard: number | null = null;
 
   /**
    * The planet held follows the selected planet: when it changes, the new one is held from the last frame's scene time,
@@ -217,9 +224,37 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     return g.drawn.model;
   }
 
+  /**
+   * How far left of centre the focus of planet `p` (as drawn) puts it at zoom factor `x`, in css px: focusOffsetX of the
+   * width, or with the memecoin card beside the planet card, as far as keeps its system clear of it (close-up round, 8).
+   * The reach of its outermost orbit (at least the globe's own radius) depends a little on where the planet is drawn,
+   * through the projection's stretch: worked out from the last offset a few times over, which settles it to well under
+   * a pixel. Allocates nothing beyond `focusOffsetPx`'s argument.
+   */
+  function offsetFor(p: SkyPlanet, size: Viewport, x: number): number {
+    const least = SCENE.focusOffsetX * size.w;
+    if (sideCard === null) return least;
+    const zoom = focusZoom(p.place.radius, x);
+    const f = SCENE.focalRef * size.scale * zoom;
+    const rho = Math.max(1, outermostOrbit(p));
+    const t = p.belt.tilt;
+    let d = least;
+    for (let i = 0; i < 4; i++) {
+      // The depth of a point d px from the centre on the middle row, under the stereographic projection.
+      const s = d / (2 * f);
+      const z = (1 - s * s) / (1 + s * s);
+      const a = rho * p.place.radius * size.scale * planetScale(zoom, z);
+      const reach = Math.hypot(a * Math.cos(t), a * p.belt.squash * Math.sin(t));
+      d = focusOffsetPx({ w: size.w, right: reach, left: reach, cardLeft: sideCard });
+    }
+    return d;
+  }
+
   function focus(p: SkyPlanet): void {
     const drawn = drawnPlanet(p);
-    target = clampCamera(focusTarget(drawn.place.dir, drawn.place.radius, vp ?? REFERENCE, p.id === selection.planet ? extra : 1));
+    const size = vp ?? REFERENCE;
+    const x = p.id === selection.planet ? extra : 1;
+    target = clampCamera(focusTarget(drawn.place.dir, drawn.place.radius, size, x, offsetFor(drawn, size, x)));
     focusOn = p.id;
     centred = false;
   }
@@ -450,7 +485,16 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
   return {
     state(): ControllerState {
       settle();
-      return { camera: { ...camera }, target: { ...target }, selection, dragging, turned, zoom: zoomable() ? { extra, max: SCENE.selectZoomMax } : null, zooming };
+      return {
+        camera: { ...camera },
+        target: { ...target },
+        selection,
+        dragging,
+        turned,
+        zoom: zoomable() ? { extra, max: SCENE.selectZoomMax } : null,
+        zooming,
+        sideCard,
+      };
     },
 
     /** The stance planet `id` is drawn and picked with (sky/stance.ts): held while it is the selected planet. */
@@ -465,6 +509,20 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       vp = size;
       const p = focusOn === null ? undefined : planetOf(focusOn);
       if (p !== undefined) refocus(p);
+    },
+
+    /**
+     * The memecoin card's left edge in css px while it stands beside the planet card, or null (one that is not a finite
+     * number is null). A focus on the selected planet the viewer has not moved away from is re-aimed to keep its system
+     * clear of the card (close-up round, 8); a view moved by hand stays where it was put.
+     */
+    setSideCard(leftPx: number | null): void {
+      const next = leftPx !== null && Number.isFinite(leftPx) ? leftPx : null;
+      if (next === sideCard) return;
+      sideCard = next;
+      if (centred || focusOn === null || focusOn !== selection.planet) return;
+      const p = planetOf(focusOn);
+      if (p !== undefined) focus(p);
     },
 
     /**
