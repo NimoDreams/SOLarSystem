@@ -3,6 +3,7 @@ import { SCENE } from '../legend.js';
 import type { Dir } from '../types.js';
 import { beltShape } from './belt.js';
 import { hash01 } from './hash.js';
+import { labelDrop } from './labelMetrics.js';
 import { outermostMoonOrbit } from './moons.js';
 import { wrapAz } from './project.js';
 import { issuerRing } from './rings.js';
@@ -66,7 +67,10 @@ interface Seat {
 const rowStartShare = (row: number): number =>
   [0, SCENE.rowStartShift, -SCENE.rowStartShift, SCENE.rowStartShiftLowest][row] ?? 0;
 
-/** A planet's box on the sky, in degrees: its centre, half width, half height, and how far it reaches below its centre. */
+/**
+ * A planet's box on the sky, in degrees: its centre, half width, half height, and how far it reaches below its centre
+ * when it is the upper of two planets tested (its box's bottom or its label's, whichever is lower).
+ */
 interface Placed {
   az: number;
   el: number;
@@ -87,13 +91,14 @@ const TURNS = [-1, -0.5, 0, 0.5, 1].map((k) => {
 /**
  * Whether two boxes are clear of each other by the gap: the offset between their centres (sideways the shortest way
  * round, times the cosine at whichever is further from eye level), turned by each of TURNS, is in every case at least
- * the two half widths plus the gap sideways or the two half heights plus the gap up and down.
+ * the two half widths plus the gap sideways or, up and down, the upper planet's drop (the higher in elevation; at equal
+ * heights its half height) plus the lower's half height plus the gap. The same whichever is given first.
  */
 function clearOf(a: Placed, b: Placed): boolean {
-  const w = a.hw + b.hw + GAP;
-  const h = a.hh + b.hh + GAP;
-  const dx = wrapAz(a.az - b.az) * Math.cos(Math.max(Math.abs(a.el), Math.abs(b.el)) * RAD);
   const dy = a.el - b.el;
+  const w = a.hw + b.hw + GAP;
+  const h = (dy > 0 ? a.drop + b.hh : dy < 0 ? a.hh + b.drop : a.hh + b.hh) + GAP;
+  const dx = wrapAz(a.az - b.az) * Math.cos(Math.max(Math.abs(a.el), Math.abs(b.el)) * RAD);
   // Turning keeps the length: an offset longer than the corner of the clear box is clear at every turn.
   if (dx * dx + dy * dy > (w * w + h * h) * (1 + 1e-9)) return true;
   for (const t of TURNS) {
@@ -111,11 +116,12 @@ function place(seats: ReadonlyArray<Seat>): Map<string, PlanetPlace> {
   const bySlot = [...seats].sort((a, b) => a.slot - b.slot);
   const byRow: Seat[][] = Array.from({ length: rows }, () => []);
   for (const s of bySlot) byRow[s.slot % rows]!.push(s);
-  // Each planet's box, once, as angles at the landing zoom.
-  const boxes = new Map<string, { hw: number; hh: number }>();
+  // Each planet's box and how far it reaches down with its label, once, as angles at the landing zoom.
+  const boxes = new Map<string, { hw: number; hh: number; drop: number }>();
   for (const s of bySlot) {
     const b = systemBox(s.id, s.radius, s.moons, s.belt);
-    boxes.set(s.id, { hw: angle(b.halfWidth), hh: angle(b.halfHeight) });
+    const hh = angle(b.halfHeight);
+    boxes.set(s.id, { hw: angle(b.halfWidth), hh, drop: Math.max(hh, angle(labelDrop(s.id, s.radius))) });
   }
   // Every planet's home: its place along its row, at the row's height.
   const homes = new Map<string, Placed>();
@@ -160,7 +166,7 @@ function place(seats: ReadonlyArray<Seat>): Map<string, PlanetPlace> {
       const azNudge = s.slot === 0 ? 0 : (2 * hash01(s.id, 'row-az') - 1) * Math.min(SCENE.rowAzJitter * arc, shares[nth]! / 2);
       const az = wrapAz(start + base + azNudge);
       const b = boxes.get(s.id)!;
-      homes.set(s.id, { az, el: rowEl, hw: b.hw, hh: b.hh, drop: b.hh });
+      homes.set(s.id, { az, el: rowEl, hw: b.hw, hh: b.hh, drop: b.drop });
       out.set(s.id, { dir: { az, el: rowEl }, radius: s.radius, slot: s.slot });
     });
   });
@@ -168,6 +174,8 @@ function place(seats: ReadonlyArray<Seat>): Map<string, PlanetPlace> {
   // Up and down: in slot order, each planet drifts towards its wish, trying the whole of it and then nine tenths and so
   // on down to a tenth, and takes the first place clear of every planet of the other rows, both at its home and where
   // it was placed; failing that, its home. Planets of its own row need no test: their claims keep them apart sideways.
+  // The tried place is never a home, so the upper planet of every pair tested reaches down to its label's bottom; two
+  // homes are never tested.
   const top = SCENE.rowDriftTopDeg;
   const bottom = SCENE.factoryElevationDeg + 2;
   // No place within the bounds is further from eye level than this, so an azimuth is never narrower on the sky.
@@ -182,14 +190,14 @@ function place(seats: ReadonlyArray<Seat>): Map<string, PlanetPlace> {
   bySlot.forEach((s, i) => {
     const mine = home[i]!;
     // The other rows' planets near enough in azimuth to matter at any height this planet tries, at home and where
-    // placed: one further sideways than the clear box's corner, even where an azimuth is narrowest, is clear at every
-    // turn.
+    // placed: one further sideways than the clear box's corner (the taller of its two, whichever planet is the upper),
+    // even where an azimuth is narrowest, is clear at every turn.
     const near: Placed[] = [];
     for (let j = 0; j < home.length; j++) {
       if (rowOf[j] === rowOf[i]) continue;
       const theirs = home[j]!;
       const w = mine.hw + theirs.hw + GAP;
-      const h = mine.hh + theirs.hh + GAP;
+      const h = Math.max(mine.drop + theirs.hh, mine.hh + theirs.drop) + GAP;
       if (Math.abs(wrapAz(mine.az - theirs.az)) * cosLeast > 1.01 * Math.sqrt(w * w + h * h)) continue;
       near.push(theirs);
       if (j < i && placed[j] !== theirs) near.push(placed[j]!);
@@ -223,7 +231,8 @@ function place(seats: ReadonlyArray<Seat>): Map<string, PlanetPlace> {
  * at its row's height, is its home. Up and down, in slot order, each drifts from its home towards a wish from its id
  * (up to SCENE.rowDriftDeg above or below), as far as it can in tenths of the wish while its box stays between the
  * launchpads and the constellations and clear, by the gap and with the offset turned up to SCENE.rowDriftTurnDeg
- * either way, of every planet of the other rows at its home and where it was placed; else it stays home. So no two
+ * either way, of every planet of the other rows at its home and where it was placed (the upper of the two reaching
+ * down to the bottom of its label, `labelDrop`, where that is below its box); else it stays home. So no two
  * systems come closer than the gap unless a row is scaled: the rows are far enough apart for two homes
  * (SCENE.rowElevationsDeg), and a drift is only ever into sky left empty. The hottest keeps azimuth 0 exactly.
  */
