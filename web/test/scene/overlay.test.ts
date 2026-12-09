@@ -1627,6 +1627,27 @@ describe('the turn hint\u2019s words (close-up round, 1)', () => {
     expect(arrowheads(both)).toHaveLength(2);
   });
 
+  it('keeps out from under the memecoin card: a right-hand place whose box would pass cardLeft is taken (close-up round, 8)', () => {
+    const free = run(sky(lone));
+    const box = boxOf(words(free)[0]!);
+    const end = box.x + box.w;
+    // Absent or null: as before.
+    expect(words(run({ ...sky(lone), cardLeft: null }))).toEqual(words(free));
+    // A card whose edge is past the box: the words stay right.
+    const clear = run({ ...sky(lone), cardLeft: end + 1 });
+    expect(below(words(clear)[0]!, heads(clear).right)).toBe(true);
+    // A card whose edge the box would pass: the words go below the left-hand arrowhead.
+    const passed = run({ ...sky(lone), cardLeft: end - 1 });
+    expect(words(passed)).toHaveLength(1);
+    expect(below(words(passed)[0]!, heads(passed).left)).toBe(true);
+    // With the left-hand place taken too, they are left out; the arrowheads stay.
+    const none = run({ ...sky(held([onLeft])), cardLeft: end - 1 });
+    expect(words(none)).toEqual([]);
+    expect(arrowheads(none)).toHaveLength(2);
+    // Not a finite number: no card.
+    expect(words(run({ ...sky(lone), cardLeft: Number.NaN }))).toEqual(words(free));
+  });
+
   it('gives way to a leader line where the line, not its note, lies on the left-hand place', () => {
     // A belt tilted so its inner left end sits below its outer one: the "oldest" leader runs down through the place
     // below the left-hand arrowhead, and its text ends lower; a still moon's name takes the right-hand place.

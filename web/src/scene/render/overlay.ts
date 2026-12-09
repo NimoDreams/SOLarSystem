@@ -106,6 +106,11 @@ export interface OverlayScene {
   highlight?: Highlight | null;
   /** The selected planet shows its turn hint (round-two design, 5): the wide sky only, until it is first turned. */
   turnHint: boolean;
+  /**
+   * The memecoin card's left edge in css px while it stands beside the planet card over the sky (close-up round, 7):
+   * the hint's words are not placed where they would pass under it. Null or absent: no card there.
+   */
+  cardLeft?: number | null;
   /** Each planet's stance (sky/stance.ts); absent, every planet is at rest. */
   stance?: (planetId: string) => Readonly<Stance>;
 }
@@ -683,7 +688,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
    * arrowheads' alpha (`hintAlpha`), centred below the arrowhead at the right-hand end of the outermost orbit, its top
    * HINT_WORDS_GAP below the arrowhead's lowest point. Placed after everything else in the planet's text: when that box
    * overlaps one of `taken` (the planet's label, its notes, its moon names), a leader line's box or a moon drawn this
-   * frame (`onMoon`, from the places `drawSelectedMoons` kept), the words go below
+   * frame (`onMoon`, from the places `drawSelectedMoons` kept), or would pass the memecoin card's left edge
+   * (`cardLeft`: the canvas lies under the cards), the words go below
    * the left-hand arrowhead instead; when that is taken too they are left out. Only when the arrowheads are drawn.
    */
   function drawHintWords(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number, hair: number, taken: ReadonlyArray<Box>): void {
@@ -702,6 +708,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       hintFont = font;
     }
     const w = hintWidth;
+    const card = s.cardLeft != null && Number.isFinite(s.cardLeft) ? s.cardLeft : null;
     const length = HINT_LENGTH * hair;
     const half = HINT_HALF * hair;
     // The end with the larger x is the right-hand one.
@@ -719,6 +726,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       hintBox.w = w;
       hintBox.h = size * SCENE.tickerLine;
       if (!Number.isFinite(hintBox.x) || !Number.isFinite(hintBox.y) || !Number.isFinite(hintBox.w) || blocked(hintBox, taken) || onMoon(hintBox, p.moons.length, hair)) continue;
+      // The overlay lies under the cards: a place whose box would pass the memecoin card's left edge is taken.
+      if (card !== null && hintBox.x + hintBox.w > card) continue;
       ctx.globalAlpha = hintAlpha(s);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';

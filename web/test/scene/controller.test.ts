@@ -6,7 +6,8 @@ import { placesOf } from '../../src/scene/sky/glide.js';
 import { layoutPlanets, relayout, systemBox } from '../../src/scene/sky/layout.js';
 import { systemsOf } from '../../src/scene/sky/model.js';
 import { moonBehindGlobe, moonPosition } from '../../src/scene/sky/moons.js';
-import { unproject, viewportOf } from '../../src/scene/sky/project.js';
+import { planetOnScreen, project, unproject, viewportOf } from '../../src/scene/sky/project.js';
+import { systemRadius } from '../../src/scene/pick.js';
 import type { Camera, SkyModel, Viewport } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
@@ -1696,5 +1697,159 @@ describe('a selected planet held and turned in the hand (round-two design, 5)', 
     expect(a.state().camera).not.toEqual(held().state().camera);
     expect(a.stance('hot').turn).toBe(0);
     expect(a.state().turned).toBe(false);
+  });
+});
+
+describe('the view makes room for the memecoin card (close-up round, 8)', () => {
+  // A window 1100 px wide: the memecoin card's left edge is 506, and `hot`'s system is wide enough to need moving.
+  const small = viewportOf(1100, 700)!;
+  const cardLeft = small.w - SCENE.sideEdge - SCENE.sideWidth - SCENE.sideGap - SCENE.coinCardWidth;
+  const rest = (c: ReturnType<typeof createController>): void => {
+    for (let i = 0; i < 400; i++) c.tick(0.05, 5);
+  };
+  function focused(reducedMotion = false) {
+    const c = createController({ reducedMotion });
+    give(c, sky, small);
+    c.tick(0.016, 5);
+    c.select({ company: 'hot', coin: 'moonA' }, { turn: true });
+    rest(c);
+    return c;
+  }
+  /** Where `hot` is drawn with camera `cam`, and the right and left ends of its outermost orbit. */
+  function ends(cam: Camera): { x: number; right: number; left: number } {
+    const x = project(hot.place.dir, cam, small)!.x;
+    // The belt is level in the fixture: the orbit reaches its long radius to each side.
+    const r = systemRadius(hot, cam, small)!;
+    return { x, right: x + r, left: x - r };
+  }
+
+  it('reports the card, and with none the planet sits 13% of the width left of centre as ever', () => {
+    const c = focused();
+    expect(cardLeft).toBe(506);
+    expect(c.state().sideCard).toBeNull();
+    expect(c.state().target).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, small)));
+    // The system would reach past the card's edge: that is what the card would cover.
+    expect(ends(c.state().target).right).toBeGreaterThan(cardLeft);
+  });
+
+  it('setSideCard re-aims a focus so the system ends 16 px short of the card, and null returns it', () => {
+    const c = focused();
+    const before = c.state().target;
+    c.setSideCard(cardLeft);
+    expect(c.state().sideCard).toBe(cardLeft);
+    const after = c.state().target;
+    expect(after.zoom).toBe(before.zoom);
+    expect(after.tilt).toBe(before.tilt);
+    const e = ends(after);
+    expect(e.right).toBeCloseTo(cardLeft - SCENE.focusClearPx, 1);
+    expect(e.left).toBeGreaterThanOrEqual(SCENE.focusClearPx);
+    // The camera eases there.
+    c.tick(0.016, 5);
+    expect(c.state().camera).not.toEqual(after);
+    rest(c);
+    expect(c.state().camera).toEqual(after);
+    c.setSideCard(null);
+    expect(c.state().sideCard).toBeNull();
+    expect(c.state().target).toEqual(before);
+  });
+
+  it('follows a zoom: the system reaches further, and still ends 16 px short of the card', () => {
+    const c = focused();
+    c.setSideCard(cardLeft);
+    const one = c.state().target;
+    c.zoomBy(1.05);
+    const zoomed = c.state().target;
+    expect(zoomed.zoom).toBeCloseTo(one.zoom * 1.05, 9);
+    const e = ends(zoomed);
+    expect(e.right - e.x).toBeGreaterThan(ends(one).right - ends(one).x);
+    expect(e.right).toBeCloseTo(cardLeft - SCENE.focusClearPx, 1);
+    expect(e.left).toBeGreaterThanOrEqual(SCENE.focusClearPx);
+    expect(e.x).toBeLessThan(ends(one).x);
+    c.setSideCard(null);
+    expect(c.state().target).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, small, 1.05)));
+  });
+
+  it('a system wider than the sky left free is centred in it, 16 px in from the window and from the card', () => {
+    const c = focused();
+    c.setSideCard(cardLeft);
+    c.zoomBy(1.3);
+    const e = ends(c.state().target);
+    // Too wide for both: the right end passes the line, and the room either side is equal.
+    expect(e.right - e.left).toBeGreaterThan(cardLeft - 2 * SCENE.focusClearPx);
+    expect(e.left - SCENE.focusClearPx).toBeCloseTo(cardLeft - SCENE.focusClearPx - e.right, 1);
+  });
+
+  it('a new size re-aims with the card in force', () => {
+    const c = focused();
+    c.setSideCard(cardLeft);
+    const wide = viewportOf(1400, 800)!;
+    c.setSize(wide);
+    const t = c.state().target;
+    const x = project(hot.place.dir, t, wide)!.x;
+    const r = systemRadius(hot, t, wide)!;
+    // The card's edge is still 506 (SkyView reports a new one): at this size the system is wider than the sky left
+    // free left of it, so it is centred there, as much room on either side.
+    expect(2 * r).toBeGreaterThan(cardLeft - 2 * SCENE.focusClearPx);
+    expect(x - r - SCENE.focusClearPx).toBeCloseTo(cardLeft - SCENE.focusClearPx - (x + r), 1);
+    // A card at the new size's own place: the system ends clear of it at 13% of the width, so it sits there.
+    const wideCard = wide.w - SCENE.sideEdge - SCENE.sideWidth - SCENE.sideGap - SCENE.coinCardWidth;
+    c.setSideCard(wideCard);
+    const t2 = c.state().target;
+    const x2 = project(hot.place.dir, t2, wide)!.x;
+    const r2 = systemRadius(hot, t2, wide)!;
+    expect(x2 + r2).toBeLessThan(wideCard - SCENE.focusClearPx);
+    expect(t2).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, wide)));
+  });
+
+  it('after a sky drag setSideCard moves nothing; it is still reported', () => {
+    const c = focused();
+    c.dragStart(100, 100);
+    c.dragMove(160, 130);
+    c.dragEnd();
+    rest(c);
+    const before = c.state().target;
+    c.setSideCard(cardLeft);
+    expect(c.state().target).toEqual(before);
+    expect(c.state().sideCard).toBe(cardLeft);
+    c.setSideCard(null);
+    expect(c.state().target).toEqual(before);
+  });
+
+  it('under reduced motion the camera is there at the next tick', () => {
+    const c = focused(true);
+    c.setSideCard(cardLeft);
+    c.tick(0.016, 5);
+    expect(c.state().camera).toEqual(c.state().target);
+    expect(ends(c.state().camera).right).toBeCloseTo(cardLeft - SCENE.focusClearPx, 1);
+  });
+
+  it('treats an argument that is not a finite number as null', () => {
+    const c = focused();
+    const base = c.state().target;
+    for (const v of [NaN, Infinity, -Infinity]) {
+      c.setSideCard(cardLeft);
+      c.setSideCard(v);
+      expect(c.state().sideCard, String(v)).toBeNull();
+      expect(c.state().target).toEqual(base);
+    }
+  });
+
+  it('a planet with no moons and no pieces stays at 13%: its globe ends clear of the card', () => {
+    const c = createController({ reducedMotion: false });
+    give(c, sky, small);
+    c.select({ company: 'cool', coin: null }, { turn: true });
+    c.setSideCard(cardLeft);
+    expect(c.state().target).toEqual(clampCamera(focusTarget(cool.place.dir, cool.place.radius, small)));
+  });
+
+  it('keeps a moonless planet\'s globe itself clear of the card: the reach is never less than its own radius', () => {
+    const c = createController({ reducedMotion: false });
+    give(c, sky, small);
+    c.select({ company: 'cool', coin: null }, { turn: true });
+    // A card nearer than the planet's usual place.
+    c.setSideCard(400);
+    const t = c.state().target;
+    const at = planetOnScreen(cool.place.dir, t, small)!;
+    expect(at.x + cool.place.radius * at.px).toBeCloseTo(400 - SCENE.focusClearPx, 1);
   });
 });

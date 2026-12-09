@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { SCENE } from '../src/scene/legend.js';
 import { ASTEROID_COLUMNS, MOON_COLUMNS, PLANET_COLUMNS, STAR_COLUMNS } from '../src/table/columns.js';
 
 // Source-level checks of rules jsdom cannot lay out: what they protect is measured in a real browser.
@@ -233,5 +234,78 @@ describe('the table column widths', () => {
     const ids = new Set([...PLANET_COLUMNS, ...STAR_COLUMNS, ...MOON_COLUMNS, ...ASTEROID_COLUMNS].map((c) => c.id));
     const missing = [...ids].filter((id) => !rules(css('table/table.css'), `.col-${id}`).some((b) => /(?:^|[;{\s])width\s*:\s*\d+px/.test(b)));
     expect(missing).toEqual([]);
+  });
+});
+
+describe('the memecoin card beside the planet card on the wide sky (close-up round, 7)', () => {
+  /** The body of the `@media (min-width: Npx)` block of a sheet, and N; empty when there is none. */
+  function wide(text: string): { px: number; body: string } {
+    const m = /@media \(min-width: (\d+)px\) \{\n([\s\S]*?)\n\}/.exec(text);
+    return m === null ? { px: Number.NaN, body: '' } : { px: Number(m[1]), body: m[2]! };
+  }
+  const shell = css('shell/shell.css');
+  const cards = css('cards/cards.css');
+
+  it('holds the widths, the gap, the edge and the breakpoint SCENE holds', () => {
+    expect(rules(shell, '.sky-page').some((b) => declares(b, '--edge', `${SCENE.sideEdge}px`))).toBe(true);
+    expect(rules(shell, '.sky-side').some((b) => declares(b, 'width', `${SCENE.sideWidth}px`))).toBe(true);
+    expect(rules(shell, '.sky-search').some((b) => declares(b, 'width', `${SCENE.sideWidth}px`))).toBe(true);
+    expect(wide(shell).px).toBe(SCENE.sideBySideMinWidth);
+    expect(wide(cards).px).toBe(SCENE.sideBySideMinWidth);
+    const two = rules(wide(shell).body, '.sky-side .side-panel-two').join('');
+    expect(declares(two, 'grid-template-columns', `${SCENE.coinCardWidth}px ${SCENE.sideWidth}px`)).toBe(true);
+    expect(declares(two, 'column-gap', `${SCENE.sideGap}px`)).toBe(true);
+    expect(declares(two, 'width', `${SCENE.coinCardWidth + SCENE.sideGap + SCENE.sideWidth}px`)).toBe(true);
+    // The hairline spans the gap, from the memecoin card's right edge.
+    const line = rules(wide(shell).body, '.sky-side .side-panel-two::after').join('');
+    expect(declares(line, 'left', `${SCENE.coinCardWidth}px`)).toBe(true);
+    expect(declares(line, 'width', `${SCENE.sideGap}px`)).toBe(true);
+    expect(declares(line, 'border-top', '1px solid var(--ink-35)')).toBe(true);
+  });
+
+  it('stands the memecoin card left of the planet card, top-aligned, each scrolling by itself; only the cards take the pointer', () => {
+    const body = wide(shell).body;
+    const two = rules(body, '.sky-side .side-panel-two').join('');
+    expect(declares(two, 'display', 'grid')).toBe(true);
+    expect(declares(two, 'align-items', 'start')).toBe(true);
+    // Its right edge stays the column's: it reaches out to the left.
+    expect(declares(two, 'align-self', 'flex-end')).toBe(true);
+    // The sky between and below the cards takes the pointer; the panel no longer scrolls, sideways or down.
+    expect(declares(two, 'pointer-events', 'none')).toBe(true);
+    expect(declares(two, 'overflow', 'hidden')).toBe(true);
+    const each = rules(body, '.sky-side .side-panel-two > .panel-card').join('');
+    for (const [p, v] of [['grid-row', '1'], ['max-height', '100%'], ['overflow-y', 'auto'], ['overflow-x', 'hidden'], ['pointer-events', 'auto'], ['position', 'relative']]) {
+      expect(declares(each, p!, v!), p).toBe(true);
+    }
+    expect(declares(rules(body, '.sky-side .side-panel-two > .token-card').join(''), 'grid-column', '1')).toBe(true);
+    expect(declares(rules(body, '.sky-side .side-panel-two > .panel-card:first-child').join(''), 'grid-column', '2')).toBe(true);
+    // A card still slides in by its margin: nothing here moves it by a transform.
+    expect(body).not.toMatch(/transform|translate/);
+  });
+
+  it('gives the memecoin card beside it the quieter look: its padding, a 35% border, no inset rule, smaller title and figures', () => {
+    const look = rules(wide(cards).body, '.sky-side .side-panel-two > .token-card').join('');
+    expect(declares(look, 'padding', '13px 15px')).toBe(true);
+    expect(declares(look, 'border', '1px solid var(--ink-35)')).toBe(true);
+    expect(declares(look, 'box-shadow', 'none')).toBe(true);
+    expect(declares(look, '--size-panel-title', '19px')).toBe(true);
+    expect(declares(look, '--size-panel-value', '15.5px')).toBe(true);
+    // The title and the figures read those sizes.
+    expect(declares(rules(cards, '.card-title').join(''), 'font-size', 'var(--size-panel-title)')).toBe(true);
+    expect(declares(rules(cards, '.figure-value').join(''), 'font-size', 'var(--size-panel-value)')).toBe(true);
+  });
+
+  it('under 1100 px, on the strip and on the tables page the cards stack as before: the two columns are only over the wide sky', () => {
+    for (const text of [shell, cards]) {
+      const outside = text.replace(wide(text).body, '');
+      expect(outside).not.toContain('side-panel-two');
+    }
+    for (const text of [wide(shell).body, wide(cards).body]) {
+      for (const m of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)) expect(m[1]!.trim(), m[1]).toMatch(/^\.sky-side \.side-panel-two/);
+    }
+    // The stacked column keeps its scrolling and its backstop.
+    const panel = rules(cards, '.side-panel').join('');
+    expect(declares(panel, 'overflow-x', 'hidden')).toBe(true);
+    expect(declares(panel, 'overflow-y', 'auto')).toBe(true);
   });
 });

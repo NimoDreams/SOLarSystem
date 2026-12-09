@@ -1,4 +1,5 @@
-// The right-hand column: the selected company's panel and, under it, the selected memecoin's card; with no company,
+// The right-hand column: the selected company's panel and, under it (beside it, over a wide sky), the selected
+// memecoin's card; with no company,
 // the selected constellation's panel, or the open launchpad's card. Esc closes an open popover first, then the How it
 // works page, then the card, then the company's panel, then the constellation's or the launchpad's. Focus moves to a heading
 // when it opens and goes back to where it was when it closes.
@@ -150,8 +151,11 @@ export function SidePanel({ lifeReplay = false, settlesConstellation = false }: 
     );
   }
   const close = (): void => set({ company: null, coin: null });
+  // A planet's memecoin card: over the wide sky, at sideBySideMinWidth and wider, it stands left of the planet card
+  // (close-up round, 7; shell.css). In the page it still comes after it, so reading and tab order are unchanged.
+  const two = company !== undefined && company.kind !== 'star' && view.coin !== null;
   return (
-    <aside className="side-panel" ref={root} aria-label="Selection">
+    <aside className={two ? 'side-panel side-panel-two' : 'side-panel'} ref={root} aria-label="Selection">
       {!loaded ? (
         <section className="panel-card">
           <p className="panel-note">Loading the latest data.</p>

@@ -320,7 +320,18 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         state.reported = shownNow;
         if (!gone) setShown(shownNow);
       }
+      const s = controller.state();
+      // The memecoin card beside the planet card (close-up round, 7 and 8): where its left edge is while a planet and
+      // one of its coins are open on the wide sky, at least sideBySideMinWidth wide; told again at every size.
+      const v = latestView.current;
+      const vp = state.vp;
+      const cardLeft =
+        !compact && vp !== null && vp.w >= SCENE.sideBySideMinWidth && v.coin !== null && v.company !== null && s.selection.planet === v.company
+          ? vp.w - SCENE.sideEdge - SCENE.sideWidth - SCENE.sideGap - SCENE.coinCardWidth
+          : null;
+      controller.setSideCard(cardLeft);
       if (state.renderer === null) return;
+      state.renderer.setCardLeft(cardLeft);
       // Mid-glide the renderer draws the newest content at the old places, moved part of the way; otherwise the
       // model on screen. A glide's end hands it the model it was going to.
       const glide = controller.glide();
@@ -331,7 +342,6 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         state.renderer.setModel(shownNow);
         state.drawn = shownNow;
       }
-      const s = controller.state();
       // A zoom on the selected planet is not a turn: the edge veil does not rise for it.
       state.renderer.setCamera(s.camera, s.zooming);
       // The hint shows on the wide sky until the selected planet is first turned (the overlay looks for the planet).

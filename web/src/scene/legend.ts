@@ -37,6 +37,17 @@ export const SCENE = {
   focusZoomMax: 3.4,
   focusZoomRadius: 150,
   focusOffsetX: 0.13,
+  // The side column over the wide sky, in css px (shell.css and cards.css hold the same values; a test keeps them
+  // equal): the planet card's width, the memecoin card's width beside it, the gap between the two, the column's
+  // distance from the window's right edge, and the window width from which the two cards stand side by side (close-up
+  // round, 7). With the memecoin card beside it, a focused planet sits further left when its system needs it, its
+  // outermost orbit focusClearPx clear of that card and of the window's left edge (close-up round, 8).
+  sideWidth: 300,
+  coinCardWidth: 244,
+  sideGap: 14,
+  sideEdge: 36,
+  sideBySideMinWidth: 1100,
+  focusClearPx: 16,
   starElevationDeg: 55,
   factoryFirstAzDeg: 6,
   factoryStepDeg: 72,
@@ -347,6 +358,7 @@ export const LEGEND: ReadonlyArray<{
       `On the wide sky the wheel, a trackpad pinch and the plus and minus keys zoom in on a selected planet, from the view selecting it gives up to ${s.selectZoomMax} times that and never further out, wherever the view is: ` +
       'after a drag of the sky or an arrow key it keeps how far in it is and zooms where it looks, without turning back to the planet; ' +
       'a small ruled line at the bottom left of the sky marks the two ends and where the view is between them while the planet is selected, and Esc, Close or selecting something else returns to the usual view. ' +
+      `On a window at least ${s.sideBySideMinWidth} pixels wide a memecoin's card opens beside its planet's card, to its left, and the view moves the planet left far enough to keep its system ${s.focusClearPx} pixels clear of that card, never nearer than ${s.focusClearPx} pixels to the window's left edge (a system too wide for both is centred between them); a view moved by hand stays where it was put. ` +
       'With reduced motion turned on a turn or a zoom still applies, at once.',
   },
   {
