@@ -166,17 +166,17 @@ describe('LEGEND', () => {
     expect(t).not.toContain('Where two planets');
   });
 
-  it('says a selected planet\u2019s moons pass behind it and a turn brings them out, and its asteroids show on top of a moon (close-up round, 4 and 5)', () => {
+  it('says a selected planet covers the part of a far moon that passes behind it and a turn brings it out, and its asteroids show on top of a moon (close-up round, 4 and 5)', () => {
     const t = LEGEND.find((e) => e.id === 'moons')!.text();
     expect(t).toContain(
-      "On the wide sky a selected planet's moons pass behind it on the far half of their orbits, and a turn brings them out; its asteroids show on top of a moon that passes over them, while its dust stays under the moon.",
+      "On the wide sky a selected planet covers the part of a moon on the far half of its orbit that passes behind it, and a turn brings the moon out; its asteroids show on top of a moon that passes over them, while its dust stays under the moon.",
     );
   });
 
   it('says a memecoin\'s card opens beside its planet\'s card on a wide window and the view keeps the system clear of it, from SCENE (close-up round, 7 and 8)', () => {
     const moons = LEGEND.find((e) => e.id === 'moons')!;
     expect(moons.text()).toContain(
-      "On a window at least 1100 pixels wide a memecoin's card opens beside its planet's card, to its left, and the view moves the planet left far enough to keep its system 16 pixels clear of that card, never nearer than 16 pixels to the window's left edge (a system too wide for both is centred between them); a view moved by hand stays where it was put.",
+      "On a window at least 1100 pixels wide a memecoin's card opens beside its planet's card, to its left, and the view moves the planet left far enough to keep its system 16 pixels clear of that card, never nearer than 16 pixels to the window's left edge (a system too wide for both is centred between them); once the view is moved by hand, a moon clicked in the sky leaves it where it was put, while a moon chosen from the planet card\u2019s list, or the memecoin\u2019s card closed with Close or Esc, turns it back to the planet.",
     );
     const other = moons.text({ ...SCENE, sideBySideMinWidth: 1200, focusClearPx: 20 });
     expect(other).toContain('at least 1200 pixels wide');
@@ -218,7 +218,7 @@ describe('LEGEND', () => {
   it('quotes the hint\u2019s words from HINT_TEXT, and says they give way (close-up round, 1)', () => {
     const t = LEGEND.find((e) => e.id === 'moons')!.text();
     expect(t).toContain(
-      `With the arrowheads the words \u201c${HINT_TEXT}\u201d are written below the one at the right-hand end, or below the left-hand one when the planet\u2019s label, a moon, a moon\u2019s name or a note is in the way there; with no room at either they are left out. `,
+      `With the arrowheads the words \u201c${HINT_TEXT}\u201d are written below the one at the right-hand end, or below the left-hand one when the planet\u2019s label, a moon, a moon\u2019s name, a note or the memecoin\u2019s card is in the way there; with no room at either they are left out. `,
     );
   });
 

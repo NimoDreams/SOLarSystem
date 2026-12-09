@@ -305,6 +305,8 @@
 }
 
 .fdv-mark {
+  /* Its own line-height: inheriting the row's 29px in a smaller face would grow the line box past the 30px row. */
+  line-height: 1;
   margin-right: 0.3em;
   font-family: var(--font-text);
   font-size: var(--size-small-caps);

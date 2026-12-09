@@ -224,8 +224,9 @@ function Sources({ inForce }: { inForce: InForce }) {
           token's deepest pool as CoinGecko reports it, and are as old as that pool's last reading.
         </p>
         <p>
-          Most memecoins show FDV: CoinGecko gives a market cap only where it has a verified circulating supply. A thin pool can
-          make an FDV large. Neither figure shapes the sky.
+          The figure shown is the market cap where CoinGecko has one for the memecoin, which it gives only where it has a
+          verified circulating supply. Otherwise it is the FDV, marked as FDV, and where CoinGecko has neither the figure is
+          marked as not available. A thin pool can make an FDV large. Neither figure shapes the sky.
         </p>
       </div>
     </Section>

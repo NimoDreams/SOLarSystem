@@ -230,6 +230,11 @@ describe('stylesheets', () => {
 });
 
 describe('the table column widths', () => {
+  it('the FDV mark sets its own line-height, so a row holding it stays one 30 px line (final review of the close-up round)', () => {
+    const mark = rules(css('table/table.css'), '.fdv-mark').join('');
+    expect(declares(mark, 'line-height', '1')).toBe(true);
+  });
+
   it('every column of every table has a width rule, as the tables are laid out fixed', () => {
     const ids = new Set([...PLANET_COLUMNS, ...STAR_COLUMNS, ...MOON_COLUMNS, ...ASTEROID_COLUMNS].map((c) => c.id));
     const missing = [...ids].filter((id) => !rules(css('table/table.css'), `.col-${id}`).some((b) => /(?:^|[;{\s])width\s*:\s*\d+px/.test(b)));

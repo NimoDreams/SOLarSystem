@@ -417,8 +417,12 @@ Rulings made while building, each with its cost:
    as before. Cost: a piece's glow near a moon's disc is cut at the opening's edge.
 7. **Part 5, what "the globe" is.** The planet's whole drawn disc at its own radius, the same disc that hides the far
    half of the belt. A far-half moon is drawn before that disc is cleared, so it slides behind the edge. A moon whose
-   centre is behind has no name or ring and is not picked, even where a sliver of it shows past the edge (that cannot
-   occur with today's orbit sizes). A far-half moon partly covered keeps its hover or selection ring whole. Cost: none.
+   centre is behind has no name or ring and is not picked, even where a sliver of it shows past the edge. With today's
+   values no moon's centre is ever behind: the innermost orbit is `moonOrbitStart` 2.95 planet radii and the least squash
+   `beltSquashMin` 0.34, so a far-half moon's centre comes no nearer than 2.95 x 0.34 = 1.003 radii; a far-half moon is
+   covered only where it overlaps the disc, at most just under half of it, and is never wholly hidden. The rule stays in
+   the code (`moonBehindGlobe`) as a guard. A far-half moon partly covered keeps its hover or selection ring whole.
+   Cost: none.
 8. **Part 1, one more thing the words give way to:** a drawn moon of the selected planet (its disc with rim and halo),
    which the design's list did not name. So on a planet whose outermost moon sits at the orbit's end the words go left or
    are left out; seen in the recorded sample on Amazon, where only the arrowheads show. The words sit below the
@@ -434,20 +438,19 @@ Rulings made while building, each with its cost:
 11. **Parts 7 and 8, the hint and the hairline.** The hint's words keep out from under the memecoin card at both places,
     not only the right-hand one. The hairline joining the two cards is at a fixed height (26 px from the card's top,
     the title's first line) and does not move when the card scrolls. Cost: none.
-12. **What stays, found before and not fixed:** the issuer note's leader line is drawn about 3 px wide (`lineWidth` is
-    not reset after the halo text in `drawNotes`, `web/src/scene/render/overlay.ts`). It is from before this plan and
-    was left alone.
+12. **Found from before this plan, fixed in the final fix wave (9 Dec 2026):** the issuer note's leader line was drawn
+    about 3 px wide (`lineWidth` left at the halo's width in `drawNotes`, `web/src/scene/render/overlay.ts`).
 
 Checked:
 
-- **Tests:** 2,056 pass (122 files), including tests that hold the parsers (both fields read, zero, negatives and
+- **Tests:** 2,059 pass (122 files), including tests that hold the parsers (both fields read, zero, negatives and
   non-numbers refused), the deepest pool's values on the memecoin and the published row, an old database gaining the
   columns, a row without the fields reading as null, the three cases of the figure, the turn area, zoom off the focus,
   the openings (asteroids only, selected planet only), the covering and picking of far-half moons, `pick` on names and
   tickers, the two cards beside each other from 1100 px and the focus offset's four rules.
 - **Looked at, headless, by the plan's controller** on the recorded sample, at 1600 x 900 and 1280 x 720, at normal size
   and enlarged, after each of tasks 3 to 6: the changed behaviour of the task, and the strip at 375 x 812 unchanged. The
-  opening over a moon enlarged and brightened, a turn bringing a hidden moon out, a tall memecoin card, and the view
+  opening over a moon enlarged and brightened, a turn bringing a partly covered moon out, a tall memecoin card, and the view
   before and after the card opens. The crowded-moons scene (`?moons=N`, development server only) was used to put a
   moon over the belt and behind the planet, which the sample does not have placed so.
 - **Frame rate, headless, on the built site:** 60 fps at 1600 x 900, 1280 x 720 and 375 x 812, at rest, turning the

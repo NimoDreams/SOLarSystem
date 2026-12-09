@@ -521,6 +521,12 @@ describe('the market cap entry', () => {
     expect(t).toContain('FDV');
     expect(t).toMatch(/deepest pool/);
     expect(t).toMatch(/verified circulating supply/);
+    // The three cases of the figure, as web/src/cards/cap.ts has them.
+    expect(t).toMatch(/The figure shown is the market cap where CoinGecko has one for the memecoin/);
+    expect(t).toMatch(/Otherwise it is the FDV, marked as FDV/);
+    expect(t).toMatch(/where CoinGecko has neither the figure is marked as not available/);
+    // No real figure has been seen on the page yet: it does not say how many memecoins show which.
+    expect(t).not.toMatch(/Most memecoins/);
     expect(t).toMatch(/thin pool/);
     expect(t).toMatch(/neither .*sky/i);
   });
