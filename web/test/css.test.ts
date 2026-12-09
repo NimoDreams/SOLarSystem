@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { ASTEROID_COLUMNS, MOON_COLUMNS, PLANET_COLUMNS, STAR_COLUMNS } from '../src/table/columns.js';
 
 // Source-level checks of rules jsdom cannot lay out: what they protect is measured in a real browser.
 const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
@@ -224,5 +225,13 @@ describe('stylesheets', () => {
     expect(rules(shell, '.sky-strip > .sky-view').some((b) => declares(b, 'inset', '5px'))).toBe(true);
     expect(rules(shell, '.sky-strip::after').some((b) => declares(b, 'inset', '4px'))).toBe(true);
     expect(rules(css('scene/scene.css'), '.sky-view').some((b) => declares(b, 'overflow', 'hidden'))).toBe(true);
+  });
+});
+
+describe('the table column widths', () => {
+  it('every column of every table has a width rule, as the tables are laid out fixed', () => {
+    const ids = new Set([...PLANET_COLUMNS, ...STAR_COLUMNS, ...MOON_COLUMNS, ...ASTEROID_COLUMNS].map((c) => c.id));
+    const missing = [...ids].filter((id) => !rules(css('table/table.css'), `.col-${id}`).some((b) => /(?:^|[;{\s])width\s*:\s*\d+px/.test(b)));
+    expect(missing).toEqual([]);
   });
 });
