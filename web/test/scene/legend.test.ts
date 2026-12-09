@@ -149,9 +149,10 @@ describe('LEGEND', () => {
     const entry = LEGEND.find((e) => e.id === 'moons')!;
     const t = entry.text();
     expect(t).toContain(
-      'A planet with more than 6 moons packs their orbits closer together, so it reaches little or no further than one with 6; there a moon arriving or leaving shifts the other orbits a little.',
+      'A planet with more than 6 moons packs their orbits closer together, so it reaches no further than one with 6 however many it has; there a moon arriving or leaving shifts the other orbits a little.',
     );
-    expect(entry.text({ ...SCENE, moonOrbitFull: 4 })).toContain('A planet with more than 4 moons packs their orbits closer together, so it reaches little or no further than one with 4;');
+    expect(entry.text({ ...SCENE, moonOrbitFull: 4 })).toContain('A planet with more than 4 moons packs their orbits closer together, so it reaches no further than one with 4 however many it has;');
+    expect(t).not.toContain('little or no further');
   });
 
   it('says that where two systems overlap the one that reaches less far is kept whole (orbit cut and cap design, "Cut")', () => {

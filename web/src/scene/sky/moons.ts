@@ -44,12 +44,18 @@ export function moonRadius(share: number, planetRadius: number): number {
 
 /**
  * The step between a planet's moon orbits, in planet radii, when it has `count` moons: the full step up to
- * moonOrbitFull moons; past that, packed so the outermost orbit stays where the last of moonOrbitFull was, but never
- * below moonOrbitStepMin (orbit cut and cap design, cap).
+ * moonOrbitFull moons; past that, packed so the outermost orbit stays where the last of moonOrbitFull was, however many
+ * moons there are (no overlap rows design, the hard cap).
  */
 export function moonOrbitStep(count: number, s: SceneValues = SCENE): number {
   if (count <= s.moonOrbitFull) return s.moonOrbitStep;
-  return Math.max(s.moonOrbitStepMin, (s.moonOrbitStep * (s.moonOrbitFull - 1)) / (count - 1));
+  return (s.moonOrbitStep * (s.moonOrbitFull - 1)) / (count - 1);
+}
+
+/** How far out a planet's outermost moon orbit is, in planet radii: 0 with no moons. */
+export function outermostMoonOrbit(count: number, s: SceneValues = SCENE): number {
+  if (count <= 0) return 0;
+  return s.moonOrbitStart + moonOrbitStep(count, s) * (count - 1);
 }
 
 /**
