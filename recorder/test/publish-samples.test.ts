@@ -16,7 +16,7 @@ const coin = (mint: string, companyId: string, o: Partial<Coin> = {}): Coin => (
   mint, companyId, name: mint, symbol: mint, originDex: 'pump-fun', tier: 'dust', tierSince: T - 100,
   firstPoolCreatedAt: T - 1000, lastActiveAt: T - 10, liquidityUsd: 10, volume24hUsd: 5, priceUsd: 1,
   lowLiquidityStreak: 0, lowSince: null, poolCount: 1, topPool: `P-${mint}`,
-  change24hPct: null, quoteMint: 'Q1', dexes: [], details: null, ...o,
+  change24hPct: null, marketCapUsd: null, fdvUsd: null, quoteMint: 'Q1', dexes: [], details: null, ...o,
 });
 function snapAt(takenAt: number, memecoins: Coin[] = [coin('M1', 'c')], launches: Array<[string, number]> = []): Snapshot {
   return {

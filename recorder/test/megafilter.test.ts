@@ -40,6 +40,18 @@ function withAttr(j: Json, attrs: Json): Json {
 }
 
 describe('parseMegafilterPage', () => {
+  it('reads the market cap and FDV, and treats anything unusable as null', () => {
+    const f = fixture('megafilter-volume');
+    const read = (attrs: Json) => {
+      const r = parseMegafilterPage(withAttr(f, attrs))[0]!;
+      return [r.marketCapUsd, r.fdvUsd];
+    };
+    expect(read({ market_cap_usd: '1234.5', fdv_usd: '99999' })).toEqual([1234.5, 99999]);
+    for (const bad of [null, undefined, '0', '-5', 'abc', Infinity]) {
+      expect(read({ market_cap_usd: bad, fdv_usd: bad })).toEqual([null, null]);
+    }
+  });
+
   it('reads the 24h price change, and treats anything unusable as null', () => {
     const f = fixture('megafilter-volume');
     expect(parseMegafilterPage(f)[0]!.change24hPct).toBe(1.63);

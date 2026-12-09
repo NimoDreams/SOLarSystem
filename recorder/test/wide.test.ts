@@ -102,8 +102,25 @@ describe('parseTokenPools', () => {
         volume24hUsd: 6000,
         priceUsd: 0.002,
         change24hPct: null,
+        marketCapUsd: null,
+        fdvUsd: null,
       },
     ]);
+  });
+
+  it('a pool listed memecoin-first keeps its market cap and FDV; one listing the stock first has neither', () => {
+    const withCaps = (b: unknown) => {
+      for (const d of (b as { data: Array<{ attributes: object }> }).data) Object.assign(d.attributes, { market_cap_usd: '1234.5', fdv_usd: '99999' });
+      return b;
+    };
+    const first = parseTokenPools(withCaps(body([{ address: poolAddr('b'), base: meme('b'), quote: S, baseName: 'Meme First' }])), S, 'TTWO').rows;
+    expect(first[0]).toMatchObject({ marketCapUsd: 1234.5, fdvUsd: 99999 });
+    const stockFirst = parseTokenPools(withCaps(body([{ address: poolAddr('c'), base: S, quote: meme('c') }])), S, 'TTWO').rows;
+    expect(stockFirst.length).toBeGreaterThan(0);
+    expect(stockFirst[0]).toMatchObject({ marketCapUsd: null, fdvUsd: null });
+    const unusable = body([{ address: poolAddr('d'), base: meme('d'), quote: S }]);
+    for (const d of (unusable as { data: Array<{ attributes: object }> }).data) Object.assign(d.attributes, { market_cap_usd: '0', fdv_usd: '-5' });
+    expect(parseTokenPools(unusable, S, 'TTWO').rows[0]).toMatchObject({ marketCapUsd: null, fdvUsd: null });
   });
 
   it('a pool listed memecoin-first keeps its 24h change', () => {

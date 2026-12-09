@@ -16,6 +16,10 @@ export interface PoolRow {
   priceUsd: number | null;
   /** `price_change_percentage.h24`, in percent; null when absent or not a number. */
   change24hPct: number | null;
+  /** `market_cap_usd` of the pool's base token: a finite number above zero, else null. */
+  marketCapUsd: number | null;
+  /** `fdv_usd` of the pool's base token: a finite number above zero, else null. */
+  fdvUsd: number | null;
 }
 
 const MAX_NAME = 64;
@@ -35,6 +39,12 @@ function num(v: unknown): number | null {
   if (typeof v === 'string' && v.trim() === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+/** A finite number above zero, else null: a market cap or FDV of 0 or less is no figure. */
+function positive(v: unknown): number | null {
+  const n = num(v);
+  return n !== null && n > 0 ? n : null;
 }
 
 function str(v: unknown): string {
@@ -91,6 +101,8 @@ export function parseMegafilterPage(json: unknown): PoolRow[] {
           volume24hUsd: num(isObj(a.volume_usd) ? a.volume_usd.h24 : null),
           priceUsd: num(a.base_token_price_usd),
           change24hPct: num(isObj(a.price_change_percentage) ? a.price_change_percentage.h24 : null),
+          marketCapUsd: positive(a.market_cap_usd),
+          fdvUsd: positive(a.fdv_usd),
         });
       } catch {
         // a malformed pool is skipped, never fatal

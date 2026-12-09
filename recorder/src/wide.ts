@@ -63,6 +63,12 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** A finite number above zero, else null: a market cap or FDV of 0 or less is no figure. */
+function positive(v: unknown): number | null {
+  const n = num(v);
+  return n !== null && n > 0 ? n : null;
+}
+
 /** The mint of a `solana_<mint>` relationship id, or null. */
 function relMint(rels: unknown, key: string): string | null {
   if (!isObj(rels)) return null;
@@ -138,6 +144,9 @@ export function parseTokenPools(
           volume24hUsd: num(isObj(a.volume_usd) ? a.volume_usd.h24 : null),
           priceUsd: num(memeIsBase ? a.base_token_price_usd : a.quote_token_price_usd),
           change24hPct: memeIsBase ? num(isObj(a.price_change_percentage) ? a.price_change_percentage.h24 : null) : null,
+          // both describe the base token, so a pool listing the memecoin second has neither
+          marketCapUsd: memeIsBase ? positive(a.market_cap_usd) : null,
+          fdvUsd: memeIsBase ? positive(a.fdv_usd) : null,
         });
       } catch {
         // a malformed pool is skipped, never fatal

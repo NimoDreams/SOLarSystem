@@ -163,6 +163,10 @@ export interface MemecoinRow {
   topPool: string | null;
   /** Price change over 24 hours, in percent, as of the deepest pool's last reading; it has no age of its own. */
   change24hPct: number | null;
+  /** CoinGecko's market cap for the token, as of the deepest pool's last reading; null when it has none. */
+  marketCapUsd: number | null;
+  /** Fully diluted value, as of the deepest pool's last reading; null when it has none. */
+  fdvUsd: number | null;
   /** Quote mint of the deepest pool. */
   quoteMint: string | null;
   /** Distinct DEX ids of its pools against this company, sorted, at most 8. */

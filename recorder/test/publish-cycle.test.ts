@@ -18,7 +18,7 @@ const T = 1_800_000_000;
 function pool(o: Partial<PoolRow> = {}): PoolRow {
   return {
     address: 'P1', createdAt: T - 600, dex: 'pump-fun', baseMint: 'M1', baseSymbol: 'MEME', baseName: 'Meme Coin',
-    quoteMint: 'Q1', quoteSymbol: 'TSLAx', liquidityUsd: 3000, volume24hUsd: 50, priceUsd: 0.5, change24hPct: null, ...o,
+    quoteMint: 'Q1', quoteSymbol: 'TSLAx', liquidityUsd: 3000, volume24hUsd: 50, priceUsd: 0.5, change24hPct: null, marketCapUsd: null, fdvUsd: null, ...o,
   };
 }
 

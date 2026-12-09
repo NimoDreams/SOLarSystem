@@ -98,7 +98,9 @@ describe('validation of published files', () => {
     expect(chunks).toBe(expectedChunks);
     // A valid file reads back as itself: nothing in the sample needed cleaning.
     expect(readSystem(parse('system.json'))).toEqual(parse('system.json'));
-    expect(readMoons(parse('moons.json'))).toEqual(parse('moons.json'));
+    // The sample is from before the market cap and FDV: its rows read back with both null and nothing else changed.
+    const withNulls = (f: { moons: object[] }) => ({ ...f, moons: f.moons.map((r) => ({ ...r, marketCapUsd: null, fdvUsd: null })) });
+    expect(readMoons(parse('moons.json'))).toEqual(withNulls(parse('moons.json') as { moons: object[] }));
   });
 
   it('drops a row whose mint is not base58 and keeps its neighbours', () => {
@@ -253,6 +255,18 @@ describe('validation of published files', () => {
       expect(m?.files.system).toBe(meta().files.system);
       expect(m?.files.replay).toBeNull();
     }
+  });
+
+  it('reads the market cap and FDV: absent is null (a recorder-v7 file), unusable is null and the row is kept', () => {
+    const { marketCapUsd: _a, fdvUsd: _b, ...v7Row } = row();
+    const old = readChunk(json(chunk([v7Row as never])))!.rows[0]!;
+    expect(old).toMatchObject({ marketCapUsd: null, fdvUsd: null });
+    for (const bad of ['5', 0, -3, NaN, null]) {
+      const r = readChunk({ ...(json(chunk([])) as object), rows: [{ ...row(), marketCapUsd: bad, fdvUsd: bad }] })!.rows;
+      expect(r).toHaveLength(1);
+      expect(r[0]).toMatchObject({ marketCapUsd: null, fdvUsd: null });
+    }
+    expect(readChunk(json(chunk([row({ marketCapUsd: 1234.5, fdvUsd: 99999 })])))!.rows[0]).toMatchObject({ marketCapUsd: 1234.5, fdvUsd: 99999 });
   });
 
   it('a non-finite or string number becomes null, never 0', () => {

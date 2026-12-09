@@ -67,6 +67,13 @@ describe('coin views', () => {
     expect(v).toMatchObject({ mint: fresh, name: null, symbol: null, originDex: null, nameFrom: null, live: true, fromSystem: 'all' });
   });
 
+  it('a row known only from a system.json body has no market cap or FDV', () => {
+    const fresh = addr('new');
+    const s = system([company({ planet: planetEntry({ bodies: [body(fresh, 1, 2500, 10)] }) })]);
+    const v = coinViews({ system: s, chunks: [], moons: null, arrivals: arrivals([]) })[0]!;
+    expect(v).toMatchObject({ marketCapUsd: null, fdvUsd: null });
+  });
+
   it('moons.json replaces the chunk row of a moon', () => {
     const moon = row({ tier: 'moon', name: 'Moon now', liquidityUsd: 80000, details: null });
     const s = system([company({ planet: planetEntry({ bodies: [body(coin, 0, null, null)] }) })]);

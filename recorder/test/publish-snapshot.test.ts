@@ -17,7 +17,7 @@ const DAY = 86400;
 function pool(o: Partial<PoolRow> = {}): PoolRow {
   return {
     address: 'P1', createdAt: T - 600, dex: 'pump-fun', baseMint: 'M1', baseSymbol: 'MEME', baseName: 'Meme Coin',
-    quoteMint: 'Q1', quoteSymbol: 'TSLAx', liquidityUsd: 3000, volume24hUsd: 50, priceUsd: 0.5, change24hPct: null, ...o,
+    quoteMint: 'Q1', quoteSymbol: 'TSLAx', liquidityUsd: 3000, volume24hUsd: 50, priceUsd: 0.5, change24hPct: null, marketCapUsd: null, fdvUsd: null, ...o,
   };
 }
 
@@ -225,6 +225,18 @@ describe('takeSnapshot', () => {
     });
     // the deepest pool's (P2) change
     expect(m.change24hPct).toBe(7);
+  });
+
+  it("gives each memecoin its deepest pool's market cap and FDV, null when it has none", () => {
+    const rw = track(openDb(file));
+    ingestPools(rw, [
+      pool({ address: 'P1', liquidityUsd: 3000, marketCapUsd: 10, fdvUsd: 20 }),
+      pool({ address: 'P2', liquidityUsd: 9000, marketCapUsd: 500, fdvUsd: 900 }),
+      pool({ address: 'P3', baseMint: 'M2', liquidityUsd: 100 }),
+    ], { now: T, sweep: 'partial' });
+    const by = new Map(takeSnapshot(rw, T).memecoins.map((m) => [m.mint, m]));
+    expect(by.get('M1')).toMatchObject({ marketCapUsd: 500, fdvUsd: 900 });
+    expect(by.get('M2')).toMatchObject({ marketCapUsd: null, fdvUsd: null });
   });
 
   it('reads the memecoin 24h change column and turns an unknown authority into null', () => {
