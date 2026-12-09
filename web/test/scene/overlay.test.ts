@@ -4,7 +4,7 @@ import { PALETTE, TYPE } from '../../src/scene/palette.js';
 import { globeExtent } from '../../src/scene/render/globe.js';
 import { createOverlay, highlightCountText, ORBIT_STYLE, textPx, VEIL, type OverlayScene } from '../../src/scene/render/overlay.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
-import { moonPosition } from '../../src/scene/sky/moons.js';
+import { moonBehindGlobe, moonPosition } from '../../src/scene/sky/moons.js';
 import { insideEdge, systemEdge } from '../../src/scene/sky/reach.js';
 import type { Box } from '../../src/scene/sky/labels.js';
 import { strokeLaunchpad } from '../../src/scene/sky/launchpadIcon.js';
@@ -466,9 +466,13 @@ describe('moon orbits pass behind every planet (polish design, goals 1 and 2)', 
     expect(mine).toHaveLength(3);
     for (const i of mine) expect(i).toBeGreaterThan(smallClear.at);
     expect(strokeAfter(ops, mine.at(-1)!)).toBe(1);
-    // Then its own globe is cleared again, over its own lines.
+    // Then its own globe is cleared again, over its own lines; and among its moons, its globe's own disc, which covers
+    // the moons on the far half (close-up round, 5).
     const after = c.filter((q) => q.at > mine.at(-1)!);
-    expect(after.map((q) => [q.x, q.y, q.r])).toEqual([[BIG.x, BIG.y, globeExtent(big) + SCENE.orbitClear]]);
+    expect(after.map((q) => [q.x, q.y, q.r])).toEqual([
+      [BIG.x, BIG.y, globeExtent(big) + SCENE.orbitClear],
+      [BIG.x, BIG.y, big.place.radius],
+    ]);
   });
 
   it('draws a neighbour\u2019s orbits veiled and before the clears when another planet is selected', () => {
@@ -1257,5 +1261,250 @@ describe('a smaller neighbour\u2019s system is kept whole (orbit cut and cap des
     const r = recorder();
     o.draw(r.ctx, moved);
     expect(r.ops).toEqual(run({ ...moved, changed: true }));
+  });
+});
+
+describe('the selected planet covers the moons behind it; asteroids show on top of a moon (close-up round, 4 and 5)', () => {
+  /** Where the planet is drawn, and its size. */
+  const C = { x: 800, y: 450 };
+  const R = 30;
+  /**
+   * A planet of radius 30 on a flat belt squashed to 0.3 (outer edge 2.7), with three moons of radius 8 on the 2.95
+   * orbit: `behind` straight behind it (0.885 radii from its centre, inside the globe), `front` straight in front, and
+   * `far` on the far half clear of the globe. Its pieces, on the belt's outer edge: two asteroids (kinds 1 and 2) and
+   * a dust piece under `front`, an asteroid under `behind` that the globe covers, an asteroid under `far`, and one
+   * clear of every moon. Every phase is less `shift`, for a stance turned by `shift`.
+   */
+  function system(shift = 0): SkyPlanet {
+    const ps = pieces([
+      { mint: 'a1', t: 1, phase: Math.PI / 2 - shift },
+      { mint: 'a2', t: 1, phase: Math.PI / 2 + 0.05 - shift },
+      { mint: 'd1', t: 1, phase: Math.PI / 2 - 0.03 - shift },
+      { mint: 'c1', t: 1, phase: -Math.PI / 2 - shift },
+      { mint: 'a3', t: 1, phase: -0.908 - shift },
+      { mint: 'o1', t: 0, phase: 0 - shift },
+    ]);
+    ps.kind.set([1, 2, 0, 1, 1, 1]);
+    const p = planet('sys', { az: 10, el: 20 }, R, {
+      pieces: ps,
+      moons: [
+        moon('behind', 2.95, -Math.PI / 2 - shift, { radius: 8, name: 'Behind' }),
+        moon('front', 2.95, Math.PI / 2 - shift, { radius: 8, name: 'Front' }),
+        moon('far', 2.95, -Math.PI / 2 + 0.6 - shift, { radius: 8, name: 'Far' }),
+      ],
+    });
+    return { ...p, belt: { ...p.belt, squash: 0.3 } };
+  }
+  const plain = system();
+  function sky(p: SkyPlanet, o: { selected?: boolean; selection?: Partial<Selection>; fonts?: boolean; timeSec?: number; stance?: { lag: number; turn: number }; px?: number; k?: number; highlight?: Highlight } = {}): OverlayScene {
+    return {
+      model: model([p]),
+      placed: { x: Float32Array.of(C.x), y: Float32Array.of(C.y), px: Float32Array.of(o.px ?? 1), k: Float32Array.of(o.k ?? 1), seen: Uint8Array.of(1) },
+      cam: { ...CAM, zoom: 1 },
+      vp: VP,
+      selection: { ...NONE, planet: o.selected === false ? null : p.id, ...o.selection },
+      timeSec: o.timeSec ?? 0,
+      fonts: o.fonts ?? false,
+      changed: true,
+      turnHint: false,
+      ...(o.stance === undefined ? {} : { stance: () => o.stance! }),
+      ...(o.highlight === undefined ? {} : { highlight: o.highlight }),
+    };
+  }
+  /** Where a moon or piece of `p` is on screen at own time `t` and turn `turn`, at `unit` css px per planet radius. */
+  const moonOn = (p: SkyPlanet, mint: string, t = 0, turn = 0, unit = R) => {
+    const at = moonPosition(p.belt, p.moons.find((m) => m.mint === mint)!, t, turn);
+    return { x: C.x + at.x * unit, y: C.y + at.y * unit, near: at.near, behind: moonBehindGlobe(p, at) };
+  };
+  const pieceOn = (p: SkyPlanet, mint: string, t = 0, turn = 0, unit = R) => {
+    const at = piecePosition(p.belt, p.pieces, p.pieces.mints.indexOf(mint), t, turn);
+    return { x: C.x + at.x * unit, y: C.y + at.y * unit, near: at.near, onGlobe: Math.hypot(at.x, at.y) < 1 };
+  };
+  const near = (o: { x: number; y: number }, q: { x: number; y: number }, eps = 1e-3): boolean => Math.abs(o.x - q.x) < eps && Math.abs(o.y - q.y) < eps;
+  /** The indices of the destination-out fills whose path is an arc at `q`, with that arc's radius. */
+  function clearsAt(ops: Op[], q: { x: number; y: number }): Array<{ at: number; r: number; fill: Extract<Op, { op: 'fill' }> }> {
+    const out: Array<{ at: number; r: number; fill: Extract<Op, { op: 'fill' }> }> = [];
+    ops.forEach((o, i) => {
+      if (!isClear(o)) return;
+      const path = ops.slice(0, i).findLast((x) => x.op === 'arc' || x.op === 'ellipse');
+      if (path?.op === 'arc' && near(path, q)) out.push({ at: i, r: path.r, fill: o as Extract<Op, { op: 'fill' }> });
+    });
+    return out;
+  }
+  /** The index of the first arc at `q` of radius `r` (a moon's ink disc, or a ring), or -1. */
+  const arcAt = (ops: Op[], q: { x: number; y: number }, r: number): number => ops.findIndex((o) => o.op === 'arc' && near(o, q) && Math.abs(o.r - r) < 1e-6);
+  /** The opening the ruling gives piece `mint` of `p` at `px`: its drawn square's half-diagonal plus the edge. */
+  const opening = (p: SkyPlanet, mint: string, px: number): number =>
+    p.pieces.size[p.pieces.mints.indexOf(mint)]! * px * Math.SQRT1_2 + SCENE.pieceOpeningEdge * px;
+  function run(sc: OverlayScene) {
+    const r = recorder();
+    // A translucent fill and alpha left over from an earlier frame, as a kept context has.
+    r.ctx.fillStyle = 'rgba(10, 20, 30, 0.38)';
+    r.ctx.globalAlpha = 0.38;
+    const marks: Array<{ text: string; at: number }> = [];
+    const ctx = new Proxy(r.ctx, {
+      get(t, k) {
+        if (k === 'fillText')
+          return (text: string, x: number, y: number) => {
+            marks.push({ text, at: r.ops.length });
+            t.fillText(text, x, y);
+          };
+        return Reflect.get(t, k) as unknown;
+      },
+      set(t, k, v) {
+        (t as unknown as Record<string | symbol, unknown>)[k] = v;
+        return true;
+      },
+    });
+    createOverlay().draw(ctx, sc);
+    return { ...r, marks };
+  }
+
+  it('the fixture: `behind` is behind the globe, `far` on the far half clear of it, `front` in front; the pieces lie where their names say', () => {
+    expect(moonOn(plain, 'behind').behind).toBe(true);
+    expect(moonOn(plain, 'far').near).toBe(false);
+    expect(moonOn(plain, 'far').behind).toBe(false);
+    expect(moonOn(plain, 'front').near).toBe(true);
+    const inside = (piece: string, m: string): boolean => {
+      const a = pieceOn(plain, piece);
+      const b = moonOn(plain, m);
+      return Math.hypot(a.x - b.x, a.y - b.y) < 8;
+    };
+    for (const piece of ['a1', 'a2', 'd1']) expect(inside(piece, 'front'), piece).toBe(true);
+    expect(inside('c1', 'behind')).toBe(true);
+    expect(pieceOn(plain, 'c1').near).toBe(false);
+    expect(pieceOn(plain, 'c1').onGlobe).toBe(true);
+    expect(inside('a3', 'far')).toBe(true);
+    expect(pieceOn(plain, 'a3').onGlobe).toBe(false);
+    for (const m of ['behind', 'front', 'far']) expect(inside('o1', m), m).toBe(false);
+  });
+
+  it('draws its far-half moons, then clears its globe’s own disc, then its near-half moons; the wider clearing stays first', () => {
+    const { ops } = run(sky(plain));
+    const globe = clearsAt(ops, C).filter((c) => c.r === R);
+    expect(globe).toHaveLength(1);
+    const wide = clearsAt(ops, C).filter((c) => c.r === globeExtent(plain) + SCENE.orbitClear);
+    expect(wide.length).toBeGreaterThan(0);
+    const body = (m: string): number => arcAt(ops, moonOn(plain, m), 8);
+    for (const m of ['behind', 'far', 'front']) expect(body(m), m).toBeGreaterThan(wide.at(-1)!.at);
+    expect(body('behind')).toBeLessThan(globe[0]!.at);
+    expect(body('far')).toBeLessThan(globe[0]!.at);
+    expect(body('front')).toBeGreaterThan(globe[0]!.at);
+    // At full strength, in an opaque colour, under a highlight that dims every moon too.
+    const H: Highlight = { dex: 'pump-fun', counts: new Map([['sys', 1]]), mints: new Set() };
+    for (const sc of [sky(plain), sky(plain, { highlight: H })]) {
+      const g = clearsAt(run(sc).ops, C).filter((c) => c.r === R);
+      expect(g).toHaveLength(1);
+      expect(g[0]!.fill.alpha).toBe(1);
+      expect(opaque(g[0]!.fill.colour)).toBe(true);
+    }
+  });
+
+  it('an unselected planet’s moons are drawn as before: no globe clearing of its own and no openings', () => {
+    const { ops } = run(sky(plain, { selected: false }));
+    expect(clearsAt(ops, C).filter((c) => c.r === R)).toEqual([]);
+    for (const m of ['behind', 'far', 'front']) expect(arcAt(ops, moonOn(plain, m), 8), m).toBeGreaterThanOrEqual(0);
+    for (const piece of plain.pieces.mints) expect(clearsAt(ops, pieceOn(plain, piece)), piece).toEqual([]);
+  });
+
+  it('the strip draws a selected planet\u2019s moons as before: no globe clearing of its own, no openings, a behind moon ringed', () => {
+    const r = recorder();
+    createOverlay({ reducedMotion: false, compact: true }).draw(r.ctx, sky(plain, { selection: { coin: 'behind' } }));
+    expect(clearsAt(r.ops, C).filter((c) => c.r === R)).toEqual([]);
+    for (const piece of plain.pieces.mints) expect(clearsAt(r.ops, pieceOn(plain, piece)), piece).toEqual([]);
+    expect(arcAt(r.ops, moonOn(plain, 'behind'), 8 + 3.5)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('a moon behind the globe has no selection ring, no hover ring and no name; turned to the near half it has all three', () => {
+    const ringR = 8 + 3.5;
+    const chosen = run(sky(plain, { selection: { coin: 'behind' }, fonts: true }));
+    expect(arcAt(chosen.ops, moonOn(plain, 'behind'), ringR)).toBe(-1);
+    expect(chosen.texts.map((t) => t.text)).not.toContain('Behind');
+    expect(chosen.texts.map((t) => t.text)).toContain('Front');
+    const hovered = run(sky(plain, { selection: { hover: { kind: 'moon', companyId: 'sys', mint: 'behind' } } }));
+    expect(arcAt(hovered.ops, moonOn(plain, 'behind'), ringR)).toBe(-1);
+    // A turn of pi: `behind` in front, `front` behind.
+    const stance = { lag: 0, turn: Math.PI };
+    const out = moonOn(plain, 'behind', 0, Math.PI);
+    expect(out.near).toBe(true);
+    expect(moonOn(plain, 'front', 0, Math.PI).behind).toBe(true);
+    const turned = run(sky(plain, { selection: { coin: 'behind' }, fonts: true, stance }));
+    expect(arcAt(turned.ops, out, ringR)).toBeGreaterThanOrEqual(0);
+    expect(turned.texts.map((t) => t.text)).toContain('Behind');
+    expect(turned.texts.map((t) => t.text)).not.toContain('Front');
+    const hoverTurned = run(sky(plain, { selection: { hover: { kind: 'moon', companyId: 'sys', mint: 'behind' } }, stance }));
+    expect(arcAt(hoverTurned.ops, out, ringR)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('a far-half moon clear of the globe keeps its ring and name', () => {
+    const r = run(sky(plain, { selection: { coin: 'far' }, fonts: true }));
+    expect(arcAt(r.ops, moonOn(plain, 'far'), 8 + 3.5)).toBeGreaterThanOrEqual(0);
+    expect(r.texts.map((t) => t.text)).toContain('Far');
+  });
+
+  it('clears one opening at each asteroid inside a moon, where piecePosition puts it on the planet’s own time and turn; none for dust, a piece the globe covers, or one clear of the moons', () => {
+    expect(SCENE.pieceOpeningEdge).toBe(0.5);
+    // Held at own time 0 at scene time 100, turned by 0.7: every phase of the fixture is 0.7 less.
+    const shifted = system(0.7);
+    const stance = { lag: 100, turn: 0.7 };
+    const { ops } = run(sky(shifted, { timeSec: 100, stance }));
+    for (const piece of ['a1', 'a2', 'a3']) {
+      const c = clearsAt(ops, pieceOn(shifted, piece, 0, 0.7));
+      expect(c, piece).toHaveLength(1);
+      expect(c[0]!.r, piece).toBeCloseTo(opening(shifted, piece, 1), 9);
+    }
+    for (const piece of ['d1', 'c1', 'o1']) expect(clearsAt(ops, pieceOn(shifted, piece, 0, 0.7)), piece).toEqual([]);
+    // Nowhere else: at scene time 100 unheld, the pieces would be elsewhere.
+    const discs = ops.filter((o, i) => isClear(o) && ops.slice(0, i).findLast((x) => x.op === 'arc' || x.op === 'ellipse')?.op === 'arc').length;
+    expect(discs).toBe(clearsAt(ops, C).length + 3);
+  });
+
+  it('each opening sets its own opaque fill at full strength, under a highlight that dims the moon too', () => {
+    const H: Highlight = { dex: 'pump-fun', counts: new Map([['sys', 1]]), mints: new Set() };
+    for (const highlight of [undefined, H]) {
+      const { ops } = run(sky(plain, highlight === undefined ? {} : { highlight }));
+      for (const piece of ['a1', 'a2', 'a3']) {
+        const c = clearsAt(ops, pieceOn(plain, piece));
+        expect(c, piece).toHaveLength(1);
+        expect(c[0]!.fill.alpha, piece).toBe(1);
+        expect(opaque(c[0]!.fill.colour), `${piece}: ${c[0]!.fill.colour}`).toBe(true);
+      }
+    }
+  });
+
+  it('openings are sized in css px as pieces are: by the planet’s px, not its glide size, at the place the belt draws them', () => {
+    const { ops } = run(sky(plain, { px: 2, k: 1.5 }));
+    const c = clearsAt(ops, pieceOn(plain, 'a1', 0, 0, R * 2 * 1.5));
+    expect(c).toHaveLength(1);
+    expect(c[0]!.r).toBeCloseTo(opening(plain, 'a1', 2), 9);
+  });
+
+  it('each opening follows its own asteroid\u2019s size: the half-diagonal of the square the belt draws, plus a thin edge', () => {
+    // a1 and a2 under the same moon, a1 the smallest asteroid and a2 the largest.
+    const sized = system();
+    const size = Float32Array.from(sized.pieces.size);
+    size[sized.pieces.mints.indexOf('a1')] = SCENE.sizeMin;
+    size[sized.pieces.mints.indexOf('a2')] = SCENE.sizeMax;
+    const p = { ...sized, pieces: { ...sized.pieces, size } };
+    for (const px of [1, 2]) {
+      const { ops } = run(sky(p, { px }));
+      const r1 = clearsAt(ops, pieceOn(p, 'a1', 0, 0, R * px))[0]!.r;
+      const r2 = clearsAt(ops, pieceOn(p, 'a2', 0, 0, R * px))[0]!.r;
+      expect(r1).toBeCloseTo(SCENE.sizeMin * px * Math.SQRT1_2 + SCENE.pieceOpeningEdge * px, 5);
+      expect(r2).toBeCloseTo(SCENE.sizeMax * px * Math.SQRT1_2 + SCENE.pieceOpeningEdge * px, 5);
+      expect(r2).toBeGreaterThan(r1);
+    }
+  });
+
+  it('the moon’s rings and names are drawn after the openings', () => {
+    const { ops, marks } = run(sky(plain, { selection: { coin: 'front', hover: { kind: 'moon', companyId: 'sys', mint: 'far' } }, fonts: true }));
+    const last = Math.max(...['a1', 'a2', 'a3'].map((p) => clearsAt(ops, pieceOn(plain, p))[0]!.at));
+    expect(arcAt(ops, moonOn(plain, 'front'), 8 + 3.5)).toBeGreaterThan(last);
+    expect(arcAt(ops, moonOn(plain, 'far'), 8 + 3.5)).toBeGreaterThan(last);
+    const names = marks.filter((m) => m.text === 'Front' || m.text === 'Far');
+    expect(names).toHaveLength(2);
+    for (const n of names) expect(n.at, n.text).toBeGreaterThan(last);
+    // And nothing is cleared after the first name.
+    expect(ops.slice(Math.min(...names.map((n) => n.at))).some(isClear)).toBe(false);
   });
 });

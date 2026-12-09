@@ -3,7 +3,7 @@ import { SCENE } from '../../src/scene/legend.js';
 import { insideSystem, pick } from '../../src/scene/pick.js';
 import { launchpadSize } from '../../src/scene/sky/launchpadIcon.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
-import { moonPosition } from '../../src/scene/sky/moons.js';
+import { moonBehindGlobe, moonPosition } from '../../src/scene/sky/moons.js';
 import { planetOnScreen, project, unproject, viewportOf } from '../../src/scene/sky/project.js';
 import { AT_REST } from '../../src/scene/sky/stance.js';
 import type { Camera, SkyPlanet } from '../../src/scene/types.js';
@@ -296,5 +296,76 @@ describe('a selected planet held and turned (round-two design, 5)', () => {
       const behind = { ...moonsOnly, place: { ...moonsOnly.place, dir: { az: 180, el: 0 } } };
       expect(insideSystem(behind, cam, vp, vp.w / 2, vp.h / 2)).toBeNull();
     });
+  });
+});
+
+describe('pick: the selected planet covers the moons behind it (close-up round, 5)', () => {
+  // A flat belt squashed to 0.3: a moon on the 2.95 orbit straight behind the planet is 0.885 radii from its centre.
+  // `behind` is there; `edge` is on the far half with its centre a little outside the globe and its disc over it.
+  const flat = { ...big.belt, squash: 0.3 };
+  const behind = moon('behind', 2.95, -Math.PI / 2, { radius: 8 });
+  const edge = moon('edge', 2.95, -Math.PI / 2 + 0.2, { radius: 8 });
+  const p = planet('big', { az: 0, el: 0 }, 40, { belt: flat, moons: [behind, edge] });
+  const s = model([p]);
+  const at = planetOnScreen(p.place.dir, cam, vp)!;
+  const unit = p.place.radius * at.px;
+  const screen = (o: { x: number; y: number }) => ({ x: at.x + o.x * unit, y: at.y + o.y * unit });
+
+  it('the fixture: `behind` is behind the globe; `edge` is not, and its disc reaches over the globe', () => {
+    const b = moonPosition(p.belt, behind, 0);
+    expect(b.near).toBe(false);
+    expect(moonBehindGlobe(p, b)).toBe(true);
+    const e = moonPosition(p.belt, edge, 0);
+    expect(e.near).toBe(false);
+    expect(moonBehindGlobe(p, e)).toBe(false);
+    expect(Math.hypot(e.x, e.y)).toBeGreaterThan(1);
+    expect(Math.hypot(e.x, e.y) - (edge.radius * at.px) / unit).toBeLessThan(1);
+  });
+
+  it('a moon whose centre is behind the globe is not hit: the planet is', () => {
+    const b = screen(moonPosition(p.belt, behind, 0));
+    expect(pick(s, cam, vp, b.x, b.y, 'big', 0)).toEqual({ kind: 'planet', id: 'big' });
+  });
+
+  it('a far-half moon partly over the globe is hit only at points outside the globe\u2019s disc', () => {
+    const o = moonPosition(p.belt, edge, 0);
+    const d = Math.hypot(o.x, o.y);
+    const centre = screen(o);
+    expect(pick(s, cam, vp, centre.x, centre.y, 'big', 0)).toEqual({ kind: 'moon', companyId: 'big', mint: 'edge' });
+    // A point of its disc just inside the globe, on the line to the planet's centre.
+    const inside = screen({ x: (o.x / d) * 0.98, y: (o.y / d) * 0.98 });
+    expect(Math.hypot(inside.x - centre.x, inside.y - centre.y)).toBeLessThan(edge.radius * at.px);
+    expect(pick(s, cam, vp, inside.x, inside.y, 'big', 0)).toEqual({ kind: 'planet', id: 'big' });
+    // And just outside it, the moon.
+    const outside = screen({ x: (o.x / d) * 1.01, y: (o.y / d) * 1.01 });
+    expect(pick(s, cam, vp, outside.x, outside.y, 'big', 0)).toEqual({ kind: 'moon', companyId: 'big', mint: 'edge' });
+  });
+
+  it('the same moons turned to the near half are hit as before, over the globe too', () => {
+    // A turn of pi takes each to the mirror place on the near half.
+    const stance = { lag: 0, turn: Math.PI };
+    const b = moonPosition(p.belt, behind, 0, stance.turn);
+    expect(b.near).toBe(true);
+    const bs = screen(b);
+    expect(pick(s, cam, vp, bs.x, bs.y, 'big', 0, stance)).toEqual({ kind: 'moon', companyId: 'big', mint: 'behind' });
+    const o = moonPosition(p.belt, edge, 0, stance.turn);
+    expect(o.near).toBe(true);
+    const d = Math.hypot(o.x, o.y);
+    const inside = screen({ x: (o.x / d) * 0.98, y: (o.y / d) * 0.98 });
+    expect(pick(s, cam, vp, inside.x, inside.y, 'big', 0, stance)).toEqual({ kind: 'moon', companyId: 'big', mint: 'edge' });
+  });
+
+  it('a moon whose centre is exactly on the globe\u2019s edge is hit at its centre', () => {
+    // On the 1 / 0.3 orbit straight behind: its centre is one planet radius from the planet's.
+    const onEdge = moon('onEdge', 1 / 0.3, -Math.PI / 2, { radius: 8 });
+    const q = planet('big', { az: 0, el: 0 }, 40, { belt: flat, moons: [onEdge] });
+    const o = moonPosition(q.belt, onEdge, 0);
+    expect(o.near).toBe(false);
+    expect(moonBehindGlobe(q, o)).toBe(false);
+    const c = screen(o);
+    expect(pick(model([q]), cam, vp, c.x, c.y, 'big', 0)).toEqual({ kind: 'moon', companyId: 'big', mint: 'onEdge' });
+    expect(pick(model([q]), cam, vp, c.x, c.y - 1, 'big', 0)).toEqual({ kind: 'moon', companyId: 'big', mint: 'onEdge' });
+    // Its lower half is over the globe, which covers it there.
+    expect(pick(model([q]), cam, vp, c.x, c.y + 1, 'big', 0)).toEqual({ kind: 'planet', id: 'big' });
   });
 });

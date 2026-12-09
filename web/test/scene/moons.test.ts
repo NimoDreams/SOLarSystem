@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { CoinView } from '../../src/data/merge.js';
 import { hash01 } from '../../src/scene/sky/hash.js';
 import { SCENE } from '../../src/scene/legend.js';
-import { buildMoons, moonOrbitStep, moonPosition, outermostMoonOrbit } from '../../src/scene/sky/moons.js';
+import { buildMoons, moonBehindGlobe, moonOrbitStep, moonPosition, outermostMoonOrbit } from '../../src/scene/sky/moons.js';
+import { planet } from './sky-fixtures.js';
 
 const row = (mint: string, tierSince: number | null, volume24hUsd: number | null, name: string | null = null): CoinView =>
   ({ mint, name, tierSince, volume24hUsd, companyId: 'p', tier: 'moon' }) as CoinView;
@@ -140,3 +141,23 @@ function piecePointAt(b: { squash: number; tilt: number }, rho: number, angle: n
   const y0 = rho * Math.sin(angle) * b.squash;
   return { x: x0 * Math.cos(b.tilt) - y0 * Math.sin(b.tilt), y: x0 * Math.sin(b.tilt) + y0 * Math.cos(b.tilt), near: Math.sin(angle) > 0 };
 }
+
+describe('moonBehindGlobe (close-up round, 5)', () => {
+  const p = planet('p', { az: 0, el: 0 }, 30);
+  it('is true on the far half with the centre inside the globe, false outside it, on the near half, or exactly on its edge', () => {
+    expect(moonBehindGlobe(p, { x: 0.3, y: -0.4, near: false })).toBe(true);
+    expect(moonBehindGlobe(p, { x: 0.72, y: -0.96, near: false })).toBe(false);
+    expect(moonBehindGlobe(p, { x: 0.3, y: 0.4, near: true })).toBe(false);
+    expect(moonBehindGlobe(p, { x: 0.6, y: -0.8, near: false })).toBe(false);
+    expect(moonBehindGlobe(p, { x: 0, y: -1, near: false })).toBe(false);
+    expect(moonBehindGlobe(p, { x: 0, y: -0.999999, near: false })).toBe(true);
+  });
+  it('is the same for a planet of any size: the distance is in planet radii', () => {
+    const big = planet('big', { az: 0, el: 0 }, 80);
+    expect(moonBehindGlobe(big, { x: 0, y: -0.5, near: false })).toBe(true);
+    expect(moonBehindGlobe(big, { x: 0, y: -1.2, near: false })).toBe(false);
+  });
+  it('is false for a place that is not a number', () => {
+    expect(moonBehindGlobe(p, { x: NaN, y: 0, near: false })).toBe(false);
+  });
+});

@@ -93,6 +93,10 @@ export const SCENE = {
   dustSize: 0.9,
   sizeMin: 1.2,
   sizeMax: 2.5,
+  // The opening a selected planet's moon leaves round each of its asteroids under it (close-up round, 4), so the belt's
+  // own piece shows on top: the half-diagonal of the square the belt draws that piece as, plus this thin dark edge, in
+  // css px at landing zoom, scaled with the view as the pieces are.
+  pieceOpeningEdge: 0.5,
   glowShare: 0.2,
   // Belt drift: rad/s at the inner edge, falling off with radius to this power.
   driftInner: 0.045,
@@ -330,7 +334,8 @@ export const LEGEND: ReadonlyArray<{
       `growing on a logarithmic scale up to ${pct(s.moonRadiusShare)} of its planet's radius at ${usd(s.moonVolumeMaxUsd)} or more. ` +
       `Around a small planet, where that share is under ${s.moonRadiusMin} pixels, every moon is drawn at ${s.moonRadiusMin} pixels. ` +
       'Moons further out move more slowly, down to a slowest pace that the outermost moons share. ' +
-      'While planets are moving to new places two systems can briefly overlap; then the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole, and a neighbour\u2019s moons inside its system are not drawn while it is selected. ' +
+      'While planets are moving to new places two systems can briefly overlap; then the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows its orbits whole, and a neighbour\u2019s moons inside its system are not drawn while it is selected. ' +
+      "On the wide sky a selected planet's moons pass behind it on the far half of their orbits, and a turn brings them out; its asteroids show on top of a moon that passes over them, while its dust stays under the moon. " +
       "On the wide sky a selected planet's moons are named beside them, and a name is left out while it would cover a note, the planet's label or another name; the panel lists every moon. " +
       'With reduced motion turned on moons stand still, so what is hidden stays hidden. ' +
       'While a planet is selected its moons and belt stand still where they were, and when it is closed they move on from there. ' +

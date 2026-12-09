@@ -56,15 +56,30 @@ export function pieceSpeed(shape: BeltShape, t: number): number {
   return SCENE.driftInner * (rhoOf(shape, t) / shape.inner) ** -SCENE.driftPower;
 }
 
+/** A point in planet radii from a planet's centre, and whether it is on the half in front of the planet. */
+export interface BeltPoint {
+  x: number;
+  y: number;
+  near: boolean;
+}
+
 /** A piece's point on the tilted ellipse, in planet radii. `near` is the half in front of the planet. */
-export function piecePoint(shape: BeltShape, t: number, angle: number): { x: number; y: number; near: boolean } {
+export function piecePoint(shape: BeltShape, t: number, angle: number): BeltPoint {
+  return piecePointInto(shape, t, angle, { x: 0, y: 0, near: false });
+}
+
+/** `piecePoint`, written into `out` (and returned), so a caller that keeps `out` makes nothing per call. */
+export function piecePointInto(shape: BeltShape, t: number, angle: number, out: BeltPoint): BeltPoint {
   const rho = rhoOf(shape, t);
   const sin = Math.sin(angle);
   const x0 = rho * Math.cos(angle);
   const y0 = rho * sin * shape.squash;
   const ct = Math.cos(shape.tilt);
   const st = Math.sin(shape.tilt);
-  return { x: x0 * ct - y0 * st, y: x0 * st + y0 * ct, near: sin > 0 };
+  out.x = x0 * ct - y0 * st;
+  out.y = x0 * st + y0 * ct;
+  out.near = sin > 0;
+  return out;
 }
 
 /**
@@ -72,9 +87,17 @@ export function piecePoint(shape: BeltShape, t: number, angle: number): { x: num
  * plus its drift plus the turn, on the tilted ellipse. The belt shader does the same sums; the picking and the
  * overlay's rings use this. For a planet held or turned (sky/stance.ts) they pass its own time and turn.
  */
-export function piecePosition(shape: BeltShape, pieces: BeltPieces, i: number, timeSec: number, turn = 0): { x: number; y: number; near: boolean } {
+export function piecePosition(shape: BeltShape, pieces: BeltPieces, i: number, timeSec: number, turn = 0): BeltPoint {
+  return piecePositionInto(shape, pieces, i, timeSec, turn, { x: 0, y: 0, near: false });
+}
+
+/**
+ * `piecePosition`, written into `out` (and returned): the same sums, for a caller that works every piece's place out
+ * each frame and keeps one scratch point, so the frame makes nothing.
+ */
+export function piecePositionInto(shape: BeltShape, pieces: BeltPieces, i: number, timeSec: number, turn: number, out: BeltPoint): BeltPoint {
   const t = pieces.t[i]!;
-  return piecePoint(shape, t, pieces.phase[i]! + pieceSpeed(shape, t) * timeSec + turn);
+  return piecePointInto(shape, t, pieces.phase[i]! + pieceSpeed(shape, t) * timeSec + turn, out);
 }
 
 /** Brightness of an asteroid or fresh piece: 24h volume on a log scale. A missing volume counts as none. */

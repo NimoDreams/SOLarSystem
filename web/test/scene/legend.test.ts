@@ -159,10 +159,18 @@ describe('LEGEND', () => {
     const t = LEGEND.find((e) => e.id === 'moons')!.text();
     expect(t).toContain('kept whole');
     expect(t).toContain(
-      'While planets are moving to new places two systems can briefly overlap; then the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole, and a neighbour\u2019s moons inside its system are not drawn while it is selected.',
+      'While planets are moving to new places two systems can briefly overlap; then the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows its orbits whole, and a neighbour\u2019s moons inside its system are not drawn while it is selected.',
     );
+    expect(t).not.toContain('shows all its moons');
     expect(t).not.toContain('A moon passing behind another planet');
     expect(t).not.toContain('Where two planets');
+  });
+
+  it('says a selected planet\u2019s moons pass behind it and a turn brings them out, and its asteroids show on top of a moon (close-up round, 4 and 5)', () => {
+    const t = LEGEND.find((e) => e.id === 'moons')!.text();
+    expect(t).toContain(
+      "On the wide sky a selected planet's moons pass behind it on the far half of their orbits, and a turn brings them out; its asteroids show on top of a moon that passes over them, while its dust stays under the moon.",
+    );
   });
 
   it('says how a selected planet zooms, from SCENE: the wheel, a pinch and the plus and minus keys, up to selectZoomMax times, at once under reduced motion', () => {

@@ -1,20 +1,21 @@
 // The over layer, drawn with the 2D canvas above the WebGL scene: moon orbits and moons (visual direction 5.3),
 // constellation lines, names and vertex tickers (5.7), planet labels (5.2), launchpads (5.8), hover and selection rings, the focused planet's moon names and leader-line
 // notes (6.1), the open launchpad's highlight (round-two design, 4), a selected planet's turn hint (round-two design,
-// 5), and the double frame (5.1). Moons and belt rings are placed on their planet's own clock and turn (sky/stance.ts).
+// 5), the selected planet's far moons under its globe and openings for its asteroids over its moons (close-up round, 4
+// and 5), and the double frame (5.1). Moons and belt rings are placed on their planet's own clock and turn (sky/stance.ts).
 // Every text from the published files passes through `sceneLabel` and is drawn with `fillText`.
 import { count } from '../../format.js';
 import { SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
-import { piecePoint, piecePosition } from '../sky/belt.js';
+import { piecePoint, piecePosition, piecePositionInto, type BeltPoint } from '../sky/belt.js';
 import { LABEL_GAP, LABEL_LINE, labelTypePx } from '../sky/labelMetrics.js';
 import { coinName, placeMoonNames, placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../sky/labels.js';
 import { launchpadSize, strokeLaunchpad } from '../sky/launchpadIcon.js';
-import { moonPosition } from '../sky/moons.js';
+import { moonBehindGlobe, moonPosition } from '../sky/moons.js';
 import { planetOnScreen, project } from '../sky/project.js';
 import { cutOrder, insideEdge, systemEdge, type SystemEdge } from '../sky/reach.js';
 import { AT_REST, outermostOrbit, type Stance } from '../sky/stance.js';
-import type { Camera, Highlight, Selection, SkyConstellation, SkyModel, SkyPlanet, SkyStar, Viewport } from '../types.js';
+import type { Camera, Highlight, Selection, SkyConstellation, SkyModel, SkyMoon, SkyPlanet, SkyStar, Viewport } from '../types.js';
 import { globeExtent } from './globe.js';
 
 const TAU = 2 * Math.PI;
@@ -69,6 +70,11 @@ const ISSUER_NOTE_ANGLE = (-60 * Math.PI) / 180;
 const HINT_LENGTH = 6;
 const HINT_HALF = 4;
 const HINT_WIDTH = 1.3;
+/** A belt piece of this kind is dust (sky/belt.ts): it gets no opening in a moon. */
+const KIND_DUST = 0;
+/** The selected planet's moons as `drawSelectedMoons` keeps them: on the near half, and with the centre behind the globe. */
+const MOON_NEAR = 1;
+const MOON_BEHIND = 2;
 
 /** Where each planet of the model is on screen this frame, in the model's order. */
 export interface Placed {
@@ -194,6 +200,16 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   let chosenNow = -1;
   let cleared = new Float32Array(0);
   /**
+   * The selected planet's moons this frame, as `drawSelectedMoons` works them out: each one's centre and radius in css px
+   * and its state (MOON_NEAR, MOON_BEHIND); and one point each asteroid's place is written into. Kept and grown, never
+   * made per frame.
+   */
+  let moonX = new Float64Array(0);
+  let moonY = new Float64Array(0);
+  let moonR = new Float64Array(0);
+  let moonState = new Uint8Array(0);
+  const spot: BeltPoint = { x: 0, y: 0, near: false };
+  /**
    * The cut (orbit cut and cap design, "Cut"): the model's planets in the order they give way (`cutOrder`), worked out
    * again only for a new list of planets; each planet's place in that order; and each seen planet's system edge on
    * screen (`hasEdge` 1 when it has one), worked out again when the scene changed. All kept and reused: a frame makes
@@ -305,7 +321,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
    * The planet's moons on their orbits, at `alpha` (and dimmed under a highlight when not the launchpad's), with the
    * selected planet's rings round its hovered or chosen moon. A moon for which `hidden` is true is not drawn: its
    * planet is not selected and its centre is behind another planet's globe, inside a smaller neighbour's system edge
-   * (a system kept whole), or inside the selected planet's system edge. The names are `drawMoonNames`'.
+   * (a system kept whole), or inside the selected planet's system edge. The names are `drawMoonNames`'. The selected
+   * planet's moons on the wide sky are `drawSelectedMoons`'.
    */
   function drawMoonBodies(
     ctx: CanvasRenderingContext2D,
@@ -328,48 +345,143 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       if (hidden(mx, my)) continue;
       // A moon that is not one of the open launchpad's coins is dimmed, by brightness alone.
       ctx.globalAlpha = alpha * coinLight(s.highlight, m.mint);
-      const r = m.radius * px;
-      ctx.fillStyle = PALETTE['--paper'];
-      ctx.beginPath();
-      ctx.arc(mx, my, r + MOON_HALO * hair, 0, TAU);
-      ctx.fill();
-      ctx.fillStyle = PALETTE['--ink'];
-      ctx.beginPath();
-      ctx.arc(mx, my, r, 0, TAU);
-      ctx.fill();
-      ctx.fillStyle = PALETTE['--moon-dark'];
-      ctx.beginPath();
-      ctx.arc(mx, my, r, MOON_DARK_TURN, MOON_DARK_TURN + Math.PI);
-      ctx.fill();
-      ctx.strokeStyle = PALETTE['--ink'];
-      ctx.lineWidth = ORBIT_WIDTH * hair;
-      ctx.beginPath();
-      ctx.arc(mx, my, r, 0, TAU);
-      ctx.stroke();
-      if (!focused) continue;
-      const hovered = s.selection.hover?.kind === 'moon' && s.selection.hover.mint === m.mint && s.selection.hover.companyId === p.id;
-      if (s.selection.coin === m.mint) ring(ctx, mx, my, r + 3.5 * hair, PALETTE['--focus'], 1.2 * hair);
-      else if (hovered) ring(ctx, mx, my, r + 3.5 * hair, PALETTE['--ink'], ORBIT_WIDTH * hair);
+      moonBody(ctx, mx, my, m.radius * px, hair);
+      if (focused) moonRings(ctx, s, p, m, mx, my, m.radius * px, hair);
     }
+  }
+
+  /**
+   * The selected planet's moons on the wide sky (close-up round, 4 and 5), in this order: the moons on the far half of
+   * their orbits; then the globe's own disc (the planet's radius, not its rings) is cleared, so the globe covers the
+   * part of a far moon over it; then the moons on the near half, over the globe; then an opening at each of its
+   * asteroids that lies inside a moon (`drawOpenings`); last the hover and selection rings, of every moon but one whose
+   * centre is behind the globe (`moonBehindGlobe`, the rule `pick` uses). Each moon's place is worked out once, into
+   * the kept arrays. `sizePx` is the css px per reference px the belt sizes its pieces by (the planet's, without the
+   * glide's growth); `px` includes it, as every place does.
+   */
+  function drawSelectedMoons(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number, sizePx: number, hair: number): void {
+    const unit = p.place.radius * px;
+    const st = stanceIn(s, p.id);
+    const n = p.moons.length;
+    if (moonX.length < n) {
+      moonX = new Float64Array(n);
+      moonY = new Float64Array(n);
+      moonR = new Float64Array(n);
+      moonState = new Uint8Array(n);
+    }
+    for (let k = 0; k < n; k++) {
+      const at = moonPosition(p.belt, p.moons[k]!, s.timeSec - st.lag, st.turn);
+      moonX[k] = x + at.x * unit;
+      moonY[k] = y + at.y * unit;
+      moonR[k] = p.moons[k]!.radius * px;
+      moonState[k] = (at.near ? MOON_NEAR : 0) | (moonBehindGlobe(p, at) ? MOON_BEHIND : 0);
+    }
+    for (let k = 0; k < n; k++) {
+      if ((moonState[k]! & MOON_NEAR) !== 0) continue;
+      ctx.globalAlpha = coinLight(s.highlight, p.moons[k]!.mint);
+      moonBody(ctx, moonX[k]!, moonY[k]!, moonR[k]!, hair);
+    }
+    ctx.globalAlpha = 1;
+    clearDisc(ctx, x, y, p.place.radius * px);
+    for (let k = 0; k < n; k++) {
+      if ((moonState[k]! & MOON_NEAR) === 0) continue;
+      ctx.globalAlpha = coinLight(s.highlight, p.moons[k]!.mint);
+      moonBody(ctx, moonX[k]!, moonY[k]!, moonR[k]!, hair);
+    }
+    drawOpenings(ctx, s, p, x, y, unit, sizePx, n);
+    for (let k = 0; k < n; k++) {
+      if ((moonState[k]! & MOON_BEHIND) !== 0) continue;
+      ctx.globalAlpha = coinLight(s.highlight, p.moons[k]!.mint);
+      moonRings(ctx, s, p, p.moons[k]!, moonX[k]!, moonY[k]!, moonR[k]!, hair);
+    }
+  }
+
+  /**
+   * Asteroids on top of a moon (close-up round, 4): for each asteroid of the selected planet (kinds 1 and 2; dust gets
+   * none) whose centre is inside the disc of one of its first `n` moons (as `drawSelectedMoons` kept them), a round
+   * opening the size of the square the belt draws the piece as (its size times `sizePx`, the belt shader's
+   * `aSize * uPx`), out to its corners, plus SCENE.pieceOpeningEdge css px scaled the same way, is cleared in the overlay
+   * at the place the belt draws the piece (`piecePosition`, on the planet's own time and turn), so the belt's own piece
+   * shows through from the scene below. A piece of the far half that the globe covers is not drawn by the belt and
+   * gets none. Each piece's place is written into one kept point: nothing is made.
+   */
+  function drawOpenings(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, unit: number, sizePx: number, n: number): void {
+    if (n === 0) return;
+    const st = stanceIn(s, p.id);
+    const own = s.timeSec - st.lag;
+    const edge = SCENE.pieceOpeningEdge * sizePx;
+    const { kind, size } = p.pieces;
+    // The clearing is at full strength, whatever the moon was drawn at.
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < kind.length; i++) {
+      if (kind[i] === KIND_DUST) continue;
+      const at = piecePositionInto(p.belt, p.pieces, i, own, st.turn, spot);
+      if (!at.near && Math.hypot(at.x, at.y) < 1) continue;
+      const px = x + at.x * unit;
+      const py = y + at.y * unit;
+      for (let k = 0; k < n; k++) {
+        const dx = px - moonX[k]!;
+        const dy = py - moonY[k]!;
+        const mr = moonR[k]!;
+        if (dx * dx + dy * dy < mr * mr) {
+          // The half-diagonal of the piece's square: the opening follows the square, not a glow round it.
+          clearDisc(ctx, px, py, size[i]! * sizePx * Math.SQRT1_2 + edge);
+          break;
+        }
+      }
+    }
+  }
+
+  /** A moon's body: a paper halo, the ink disc, its dark half, and its outline. */
+  function moonBody(ctx: CanvasRenderingContext2D, mx: number, my: number, r: number, hair: number): void {
+    ctx.fillStyle = PALETTE['--paper'];
+    ctx.beginPath();
+    ctx.arc(mx, my, r + MOON_HALO * hair, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = PALETTE['--ink'];
+    ctx.beginPath();
+    ctx.arc(mx, my, r, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = PALETTE['--moon-dark'];
+    ctx.beginPath();
+    ctx.arc(mx, my, r, MOON_DARK_TURN, MOON_DARK_TURN + Math.PI);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE['--ink'];
+    ctx.lineWidth = ORBIT_WIDTH * hair;
+    ctx.beginPath();
+    ctx.arc(mx, my, r, 0, TAU);
+    ctx.stroke();
+  }
+
+  /** The selected planet's ring round moon `m` when it is the chosen coin (the focus colour) or hovered (ink). */
+  function moonRings(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, m: SkyMoon, mx: number, my: number, r: number, hair: number): void {
+    const hovered = s.selection.hover?.kind === 'moon' && s.selection.hover.mint === m.mint && s.selection.hover.companyId === p.id;
+    if (s.selection.coin === m.mint) ring(ctx, mx, my, r + 3.5 * hair, PALETTE['--focus'], 1.2 * hair);
+    else if (hovered) ring(ctx, mx, my, r + 3.5 * hair, PALETTE['--ink'], ORBIT_WIDTH * hair);
   }
 
   /**
    * The selected planet's moon names in the wide sky (never the strip, where the panel lists them): each its name, or
    * its shortened address when the data has none, right of its moon, else left (`placeMoonNames`). A name that would
    * cover a box of `fixed` (the planet's notes and its own label) or a name already placed is not drawn this frame.
-   * Every moon of the selected planet is drawn, so each is a candidate.
+   * Every moon of the selected planet is drawn, so each is a candidate, but one whose centre is behind the globe
+   * (`moonBehindGlobe`) has no name until a turn brings it out (close-up round, 5).
    */
   function drawMoonNames(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number, hair: number, fixed: Box[]): void {
     if (p.moons.length === 0) return;
     const size = tx(TYPE['--size-sub-label'] * s.vp.scale);
     ctx.font = italic(size);
     const unit = p.place.radius * px;
-    const names = p.moons.map((m) => coinName(m.name, m.mint));
+    const names: string[] = [];
+    const moons: Array<{ x: number; y: number; r: number; w: number }> = [];
     const st = stanceIn(s, p.id);
-    const moons = p.moons.map((m, i) => {
+    for (const m of p.moons) {
       const at = moonPosition(p.belt, m, s.timeSec - st.lag, st.turn);
-      return { x: x + at.x * unit, y: y + at.y * unit, r: m.radius * px, w: ctx.measureText(names[i]!).width };
-    });
+      if (moonBehindGlobe(p, at)) continue;
+      const name = coinName(m.name, m.mint);
+      names.push(name);
+      moons.push({ x: x + at.x * unit, y: y + at.y * unit, r: m.radius * px, w: ctx.measureText(name).width });
+    }
     const places = placeMoonNames(moons, fixed, { gap: SCENE.moonNameGap * hair, h: size * SCENE.tickerLine });
     ctx.textBaseline = 'middle';
     places.forEach((t, i) => {
@@ -757,7 +869,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       // planet's, the widest first: each clears its edge, so the lines of every wider system stop there, then draws
       // its orbits, veiled when another planet is selected. Then each seen planet clears its globe and rings with a
       // margin; then the selected planet clears its edge and draws its orbits, whole over its veiled neighbours, and
-      // its own globe is cleared again; last the moons, smallest planet first as the globes are drawn.
+      // its own globe is cleared again; last the moons, smallest planet first as the globes are drawn. On the wide sky
+      // the selected planet's far moons go under its globe and its near ones over it (`drawSelectedMoons`).
       const n = model.planets.length;
       if (cleared.length < n) cleared = new Float32Array(n);
       cleared.fill(0);
@@ -806,7 +919,10 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         const px = placed.px[i]! * placed.k[i]!;
         const hair = px * hairOfZoom;
         owner = i;
-        if (p.moons.length > 0) drawMoonBodies(ctx, s, p, x, y, px, hair, hidden, chosen === i ? 1 : veil);
+        // The selected planet on the wide sky covers the moons behind it, and its asteroids show on top of a moon
+        // (close-up round, 4 and 5); the strip draws it as before.
+        if (p.moons.length > 0 && chosen === i && !compact) drawSelectedMoons(ctx, s, p, x, y, px, placed.px[i]!, hair);
+        else if (p.moons.length > 0) drawMoonBodies(ctx, s, p, x, y, px, hair, hidden, chosen === i ? 1 : veil);
         ctx.globalAlpha = 1;
         if (chosen === i) drawPieceRings(ctx, s, p, x, y, px, hair);
         if (s.selection.hover?.kind === 'planet' && s.selection.hover.id === p.id && chosen !== i) {

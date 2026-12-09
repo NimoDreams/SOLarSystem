@@ -3,7 +3,7 @@
 import { SCENE } from './legend.js';
 import { piecePosition } from './sky/belt.js';
 import { launchpadSize } from './sky/launchpadIcon.js';
-import { moonPosition } from './sky/moons.js';
+import { moonBehindGlobe, moonPosition } from './sky/moons.js';
 import { planetOnScreen, project } from './sky/project.js';
 import { outerRingRadius } from './sky/rings.js';
 import { AT_REST, outermostOrbit, type Stance } from './sky/stance.js';
@@ -55,7 +55,10 @@ export function insideSystem(p: SkyPlanet, cam: Camera, vp: Viewport, x: number,
   return (u / ga) ** 2 + (v / gb) ** 2 <= 1 ? { r: a } : null;
 }
 
-/** A moon or belt piece of the selected planet under (x, y), nearest first, where its stance puts it; null when there is none. */
+/**
+ * A moon or belt piece of the selected planet under (x, y), nearest first, where its stance puts it; null when there is
+ * none. The globe covers the far half: what the overlay draws under it is not found there (close-up round, 5).
+ */
 function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: number, timeSec: number, stance: Readonly<Stance>): Hit | null {
   const at = planetOnScreen(p.place.dir, cam, vp);
   if (at === null) return null;
@@ -63,10 +66,14 @@ function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: numbe
   const own = Number.isFinite(timeSec - stance.lag) ? timeSec - stance.lag : timeSec;
   const turn = Number.isFinite(stance.turn) ? stance.turn : 0;
 
+  // The globe covers what is behind it: a moon whose centre is behind it is not found at all (close-up round, 5), and a
+  // moon or piece of the far half is not found where the globe covers it.
+  const onGlobe = Math.hypot(at.x - x, at.y - y) < p.place.radius * at.px;
   let moon: string | null = null;
   let best = Infinity;
   for (const m of p.moons) {
     const o = moonPosition(p.belt, m, own, turn);
+    if (moonBehindGlobe(p, o) || (!o.near && onGlobe)) continue;
     const d = Math.hypot(at.x + o.x * unit - x, at.y + o.y * unit - y);
     if (d <= (m.radius + SCENE.pickMoonPx) * at.px && d < best) {
       best = d;
@@ -75,8 +82,6 @@ function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: numbe
   }
   if (moon !== null) return { kind: 'moon', companyId: p.id, mint: moon };
 
-  // A piece of the far half is hidden where the globe covers it.
-  const onGlobe = Math.hypot(at.x - x, at.y - y) < p.place.radius * at.px;
   const reach = SCENE.pickPiecePx * vp.scale;
   let piece = -1;
   best = Infinity;
@@ -93,7 +98,8 @@ function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: numbe
 }
 
 /**
- * What is under the screen point (x, y), in this order: a moon of the selected planet, an asteroid or dust piece of
+ * What is under the screen point (x, y), in this order: a moon of the selected planet (not one whose centre is behind
+ * its globe, `moonBehindGlobe`, and not a far-half moon at a point the globe covers), an asteroid or dust piece of
  * the selected planet (the nearest within `pickPiecePx`), a planet (inside its outermost ring; the one drawn on top
  * when they overlap), a launchpad (inside its drawn box, sized as the overlay sizes it, and `pickStarPx` round it), a star (the nearest within `pickStarPx`), a constellation (the nearest line within
  * `pickLinePx`). Belts of other planets are not pickable. `timeSec` is
