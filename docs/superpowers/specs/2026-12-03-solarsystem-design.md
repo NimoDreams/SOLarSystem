@@ -437,6 +437,20 @@ Checked: 1,939 tests pass; no two boxes closer than the gap in the 200 generated
 
 Merged without an independent line-by-line review: nothing. Each of the code changes (#131 to #133) had an independent review before it merged. The whole-plan review was done after pull request #134, independently and over the whole diff of the plan; it found no Critical issue, and its fixes (the label above the launchpads, the widened sentence, tests and documents) are in the pull request that carries this note.
 
+## Changes since approval: the close-up round (plan 12), 9 Dec 2026
+
+These record how plan 12 built `2026-12-09-close-up-round-design.md`, which the owner approved with the plan on 9 Dec 2026, after feedback on the close-up view of a selected planet and a request for a market cap on a memecoin. It is on `main` (pull requests #137 to #142, and the documents pull request that carries this note); two tags carry it, `recorder-v8` and `site-v12`, and runbook section 24 is their install. It reads `recorder-v5` to `recorder-v8` (a row without the new fields is read as null), and `recorder-v8` runs under `site-v11` as well. Nothing in `infra/` changed, there is no `cdk deploy`, and no new CoinGecko call was added: the two fields are in answers the recorder already receives.
+
+- **A memecoin's market cap or FDV** (amends the approval's decision to leave them out; the line in section 3 that neither may drive a tier or size stands). The recorder reads `market_cap_usd` and `fdv_usd` with each pool reading (a finite number above zero, else nothing), stores them on the pool, and carries them to the memecoin from its deepest pool as it does the 24 hour change: four new nullable columns, added on start-up when missing, schema version unchanged, so a rollback to `recorder-v7` runs against the database with them. `MemecoinRow` gains `marketCapUsd` and `fdvUsd`, each a number or null. The card shows one figure after "24h volume" and the moons and asteroids tables one column: "Market cap" where CoinGecko gives one, otherwise "FDV" (the owner's choice), otherwise "Market cap" with the missing mark; no figure during a replay. Neither figure sets a size, a tier, a brightness, a heat or an order in the sky.
+- **The close-up view of a selected planet** (amends visual direction 6.1). The words "Drag to rotate" go with the turn hint's arrowheads. A press on any moon or belt piece of the selected planet, or a little past its outermost orbit, turns the system. Zoom works wherever the view has been moved while the planet stays selected. An asteroid is seen on top of a moon that overlaps it (a small opening in the moon), and the near half of a selected planet's moons passes in front of the globe and the far half behind it, a turn bringing a hidden moon out (this replaces the plan 9 "selecting a planet shows all its moons", on the sky; the planet card still lists all of them). A constellation's name and the tickers beside the stars of a selected constellation can be clicked, on the strip as well.
+- **A memecoin's card beside the planet's** (amends visual direction 7.3). On the wide sky, from a window 1100 px wide, the card opens to the left of the planet card, 244 px wide and quieter, and the view moves the system left to keep it clear of the card.
+
+Costs, accepted with the rulings: on a planet whose outermost moon sits at the orbit's end the hint shows only its arrowheads; on a window where the system is wider than the sky left free beside the card it is centred between the window's edge and the card, and can sit under the open "New arrivals" panel; a figure of FDV beside a thin pool can be large, and says so in its note.
+
+Checked: 2,056 tests pass; the plan's controller looked at each task's behaviour headless at 1600 x 900 and 1280 x 720 and the strip unchanged at 375 x 812; 60 fps headless at the three sizes, with a planet selected and with a memecoin card open. The recorded sample holds no market cap or FDV, so the figure's three cases are proved in tests only. The design's "As built" lists the rulings with their costs and what is left for the owner's eye.
+
+Merged without an independent line-by-line review: nothing. Each of the code changes (#137 to #142) had an independent review before it merged.
+
 ## 1. Intent
 
 On Solana, people launch memecoins quoted in tokenized stocks (a coin called WARREN paired against BRK.Bx, for example). SOLarSystem shows that whole corner in one place, as a space scene backed by sortable tables.
@@ -490,7 +504,7 @@ Sources: `../probes/p5_stock_universe.py`, `../probes/p6_rwa_stocks.py` and thei
 - 6,442 pools, 6,188 distinct memecoins, quoted in 45 stock tokens. 130 memecoins have more than one pool.
 - Launch rate was about 35 a day until 22 Nov, then 500 to 900 a day. Expect the universe to roughly triple by the deadline.
 - 87% of pools have $1k to $5k liquidity. 67% had under $1 of 24h volume.
-- `market_cap_usd` is null on 98% of pools. `fdv_usd` is unreliable (40 tokens over $1M with under $10k liquidity). Neither may drive any tier or size.
+- `market_cap_usd` is null on 98% of pools. `fdv_usd` is unreliable (40 tokens over $1M with under $10k liquidity). Neither may drive any tier or size. (As built, plan 12, 9 Dec 2026: both are now kept and shown, a memecoin's card and the tables naming each for what it is; neither drives a tier, size or order. See "Changes since approval: the close-up round (plan 12)".)
 - Zero-volume pools back to July 2025 are still returned, so megafilter does retain dead pools in this corner. This is observed, not guaranteed.
 - A newest-first sweep missed 10 of the 1,200 pools found by a volume-sorted sweep. Always take the union of sweeps.
 - DEX ids seen: pump-fun 4,093, stonkfun 751, raydium 316, raydium-clmm 305, pumpswap 291, letsbonk-fun 246, meteora-damm-v2 127, raydium-launchlab 119, orca 89, meteora-dbc 66, meteora 26, others under 10.

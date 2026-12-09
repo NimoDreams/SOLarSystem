@@ -40,8 +40,9 @@ What it costs, about $21 to $24 a month in `us-east-1`:
 What it deliberately does not include yet (a later plan adds them):
 
 - No custom domain. The site lives on the `cloudfront.net` address the stack prints.
-- On a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v7` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, `site-v7` is `site-v6` with the three constellations set higher, and `site-v5` and `site-v6` were tagged but never uploaded); from `site-v8` on, the sky turns without its edges racing, a planet has one ink ring for its issuers, a memecoin's card has three small link icons, the launchpads are rocket pads that open a card, and a selected planet holds still and can be turned and zoomed (section 20); from `site-v9` on, a planet with more than six moons packs its orbits closer, and a planet's orbit lines and moons stay out of a smaller neighbour's system (section 21); from `site-v10` on, the planets stand in four rows spaced so that no two systems touch when nothing is moving, a planet reaches no further with a dozen moons than with six, a planet's neighbours in its row make room when its system grows, and the launchpads sit lower, found with a drag upward of about half the window's height (section 22); from `site-v11` on, the planets sit a little above or below their row lines with uneven gaps between them, and the constellations stand 2 degrees higher, so at landing Solana shows only its lower bar (section 23). Before `site-v1` it showed a one-page placeholder with a live status line.
+- On a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v7` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, `site-v7` is `site-v6` with the three constellations set higher, and `site-v5` and `site-v6` were tagged but never uploaded); from `site-v8` on, the sky turns without its edges racing, a planet has one ink ring for its issuers, a memecoin's card has three small link icons, the launchpads are rocket pads that open a card, and a selected planet holds still and can be turned and zoomed (section 20); from `site-v9` on, a planet with more than six moons packs its orbits closer, and a planet's orbit lines and moons stay out of a smaller neighbour's system (section 21); from `site-v10` on, the planets stand in four rows spaced so that no two systems touch when nothing is moving, a planet reaches no further with a dozen moons than with six, a planet's neighbours in its row make room when its system grows, and the launchpads sit lower, found with a drag upward of about half the window's height (section 22); from `site-v11` on, the planets sit a little above or below their row lines with uneven gaps between them, and the constellations stand 2 degrees higher, so at landing Solana shows only its lower bar (section 23); from `site-v12` on, a selected planet says "Drag to rotate", a press on any of its moons or belt pieces turns its system, the wheel zooms wherever the view has been moved, an asteroid shows on top of a moon and a planet covers the moons behind it, a constellation's name and the tickers beside its stars can be clicked, a memecoin's card opens beside the planet's card on a wide window, and a memecoin shows a market cap or an FDV (section 24). Before `site-v1` it showed a one-page placeholder with a live status line.
 - Before `recorder-v7` there was no replay file: from `recorder-v7` on the publisher also writes the recorded states for replay, every 30 minutes (section 18).
+- Before `recorder-v8` a memecoin had no market cap or FDV in the published files: from `recorder-v8` on the recorder keeps both and the publisher writes them (section 24).
 
 ## 1. Before you start
 
@@ -1522,8 +1523,9 @@ The site and the server are released separately, and a site release can be rolle
 | `site-v9` | The same as `site-v8`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. Everything new in it works on all three (21.1). |
 | `site-v10` | The same as `site-v9`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. Everything new in it works on all three (22.1). |
 | `site-v11` | The same as `site-v10`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. Everything new in it works on all three (23.1). |
+| `site-v12` | `recorder-v5`, `recorder-v6`, `recorder-v7` and `recorder-v8`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. A memecoin's market cap or FDV shows only on `recorder-v8`: on the earlier three the figure is the missing mark, and everything else in it works (24.1). |
 
-So before going back to a site release, check in the table that it reads the server release that is running (`readlink /opt/solarsystem/current` on the server shows it). If it does not, roll the server back first. From `recorder-v6` on, going back to `site-v1` therefore means rolling the server back to `recorder-v5` first (16.6).
+Every site release above also reads `recorder-v8` exactly as it reads `recorder-v7`: it ignores the two new fields (24.1). So before going back to a site release, check in the table that it reads the server release that is running (`readlink /opt/solarsystem/current` on the server shows it). If it does not, roll the server back first. From `recorder-v6` on, going back to `site-v1` therefore means rolling the server back to `recorder-v5` first (16.6).
 
 - **To an earlier site release:** check out the earlier site tag (for example `git checkout site-v1`), build as in 15.4 and upload as in 15.5. The upload puts the earlier pages back; the earlier asset files are still in the bucket (15.5 never deletes them), and upload 1 puts back any that are missing.
 - **To the placeholder page:** check out `recorder-v4` (the placeholder lives there, in `infra/site`; `git checkout recorder-v4`) and do section 9.4. Its dry run then also lists `delete` lines for `404.css` and for every file under `/site/assets/` (the web app's files), because `infra/site` has none of them; all of them must be under `/site/`. That is expected. Afterwards go back to the main branch: `git checkout main`.
@@ -2446,3 +2448,139 @@ If not:
 If `site-v11` misbehaves, upload `site-v10` again: check out `site-v10`, build as in 17.2 and upload as in 17.3, with `site-v10` in place of `site-v3` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then do "Check the page itself is the new one" from 17.3, with `web/dist` holding the `site-v10` build: if the two paths differ, do the two commands under "Two different paths" there. Then `git checkout main`.
 
 The server needs nothing: no server step came with `site-v11`, and any server release in the table in 15.7 serves both `site-v10` and `site-v11` alike. No link changes meaning between the two. To go forward again later, do 23.2 once more.
+
+## 24. The close-up round (releases recorder-v8 and site-v12)
+
+This release answers feedback about one place, the close-up of a selected planet, and adds a market cap to a memecoin. It has two halves: `recorder-v8`, whose recorder and publisher keep and publish two more figures for each memecoin, and `site-v12`, the page that shows them and changes the close-up. **Update the server first (24.2), then upload the site (24.3).** Either order is safe (24.5 says why), but this way the new page finds the figures as soon as the server has them. 24.4 is what to check in the browser, and 24.5 how to go back. About 30 minutes in all.
+
+### 24.1 What changes and what does not
+
+- **No `cdk deploy`.** No part of the stack changes and nothing in `infra/` changed. Do not run `cdk deploy` for this release.
+- **No new CoinGecko call.** The recorder asks CoinGecko for exactly what it asked for in `recorder-v7`, as often. The two new figures are in answers it already receives.
+- **The database gains four nullable columns, and its schema version is unchanged.** `market_cap_usd` and `fdv_usd` are added to both the pools table and the memecoins table when the recorder starts and finds them missing. Nothing else in the database changes and no existing value is touched. The columns stay empty for a memecoin until a sweep reads its pool again, so right after the update most memecoins have no figure (24.2 says what to expect).
+- **Two new fields on each memecoin in the published files.** `marketCapUsd` and `fdvUsd`, each a number or `null`, in the planet files, the moons file and the tables, and nothing else in any file. They are as old as the memecoin's deepest pool's last reading, like its 24 hour change. The replay file and `meta.json` are as before.
+- **One update run on the server**, as in section 8. The update stops and starts the recorder and the publisher, as every update does: **recording pauses for up to 5 minutes**, and the alarms can raise a short false alarm that clears by itself.
+- **The page, on a window at least 900 pixels wide.**
+  - A selected planet that can be turned shows the words "Drag to rotate" with its two gold arrowheads, below the one at the right-hand end of the outermost orbit (below the left-hand one where the right has no room; left out where neither has). The words go with the arrowheads at the first turn. On a planet whose outermost moon sits at the end of the orbit you may see only the arrowheads.
+  - A press on any moon or belt piece of the selected planet, or a little past its outermost orbit, turns the system instead of the sky. A press that does not move is still a click on what is under it.
+  - The wheel, a pinch and the plus and minus keys zoom for as long as a planet stays selected, also after the view has been moved away from it by a drag or an arrow key.
+  - Where a moon of the selected planet is drawn over an asteroid, the asteroid shows through on top of the moon. A selected planet covers the moons behind it: the far half of its moons passes behind the planet, and a turn brings them out.
+  - A constellation's name can be clicked, and so can the ticker beside a star of a selected constellation. The name also works on a small screen.
+  - On a window **1100 pixels wide or wider**, a memecoin's card opens to the left of the planet's card, smaller and quieter, and the view moves the planet left so the system is not under it. Under 1100 pixels, on a small screen and on the tables page, the card opens under the planet's card as before.
+  - A memecoin's card and the moons and asteroids tables show **"Market cap"**, **"FDV"** or the missing mark. The card shows "Market cap" where CoinGecko has one for the token, otherwise "FDV" (the fully diluted value: the price in its deepest pool times its total supply, which a thin pool can make large), otherwise "Market cap" with the missing mark. Most memecoins show FDV. In the tables one column, "Market cap", shows the same, with "FDV" written beside a fully diluted value. During a replay the card shows the missing mark, since nothing was recorded.
+- **Not changed:** the size, tier, brightness, heat and order of everything in the sky. A market cap or an FDV never sets any of them. Planet places, the rows, the replay, the strip on a small screen and the tables page otherwise look and behave as in `site-v11`.
+- **"How it works"** has changed to match: the entry on the figures is under "Where the data comes from", and the sentences on the hint, the turn, zoom, asteroids on a moon, the covering and the two cards are in the rules (24.4, check 10).
+
+### 24.2 Update the server
+
+Open a session (section 6, Check 2) with the `<instance-id>` from your notes. Then:
+
+```
+sudo solarsystem-update recorder-v8
+```
+
+Once. Expect what section 8 describes: build output, then
+
+```
+previous release: <old-release-name>
+roll back with: sudo solarsystem-update --rollback <old-release-name>
+stopping the recorder (can take up to 5 minutes while it finishes its current step)...
+log shipping: /solarsystem/recorder
+active release: /opt/solarsystem/releases/recorder-v8-<sha>
+previous release: <old-release-name>
+roll back with: sudo solarsystem-update --rollback <old-release-name>
+```
+
+`<old-release-name>` starts with `recorder-v7-`. **Copy the `roll back with` line into your notes.** If the command ends with `solarsystem-update:` and a message, see the table in section 8; nothing was switched unless you saw `active release`.
+
+Then, after a minute:
+
+```
+sudo solarsystem-status
+```
+
+Expect the first line `Publisher: active`. The rest is as it was before the update: the same ten `Last success` lines (the recorder's jobs did not change).
+
+**What to expect over the next hours.** The recorder adds the four columns the moment it starts, with no output of its own. The figures arrive as it reads pools: each sweep that comes round to a memecoin's deepest pool stores that pool's market cap and FDV, and the publisher carries them into the files within a minute. So right after the update most memecoins show the missing mark on their card and in the tables, and they fill in as the sweeps come round to each pool. Nothing is to be done and nothing is wrong. How long the last memecoin takes depends on when a sweep comes round to its pool; look again the next day. A memecoin that CoinGecko gives neither figure for keeps the missing mark.
+
+**If something is wrong:** `sudo solarsystem-status` says `Publisher: inactive` or `failed` for more than five minutes, or a `Last success` line stays old: the first thing to try is the update's own safety net, the rollback line you copied (24.5). Tell the agents what the status printed, replacing any ids, names or addresses with placeholders.
+
+**Rolling back** is in 24.5.
+
+### 24.3 Build and upload the site
+
+Do 17.2, and then 17.3 up to but not including its last two steps ("Check the page itself is the new one" and the paragraph after it, which sends you back to the main branch): this section ends with those two, below. Use `site-v12` in place of `site-v3` everywhere (in `git ls-remote` and `git checkout`). Nothing on the server is needed for this step.
+
+What differs from `site-v3`, described there:
+
+- `ls web/dist web/dist/assets`: the same four names under `web/dist`, and **20** files under `web/dist/assets`, as in `site-v11`: three `.js`, two `.css`, twelve fonts and three icons. At the time of writing the three `.js` are `SkyView-C0R-g1Us.js`, `index-RnWvbICn.js` and `renderer-BdPT3E5T.js`; the letters after the dash can differ if a later fix changed the build, so what to check is the count of 20 and the three prefixes (`SkyView-`, `index-`, `renderer-`). You can see them in your own build: `ls web/dist/assets | grep -E '\.js$'` prints exactly three names. About 1.3 MB in all. If `web/dist/assets` holds a different number of files, do not upload: tell the agents what `ls` printed.
+- **Upload 1 (the assets):** among the `(dryrun) upload:` lines must be the new `.js` files (`index-` and `SkyView-` certainly; `renderer-` only if the drawing library's file changed, so it may be absent) and the new `.css` files. The fonts and the icons may be listed or not. No `delete` line.
+- **Upload 2 (the pages):** usually all three pages (`index.html`, `404.html`, `404.css`) and **no `delete` line**. If `index.html` is not among them, use the check under "If the dry run lists fewer uploads than you expect" in 15.5 before going on. If there is any `delete` line, do not run the upload: stop and ask the agents.
+- **"Check the sky's two script files are served"** is unchanged: expect `HTTP/2 200` for both names.
+
+**Finish with "Check the page itself is the new one" from 17.3.** It is the step that tells you the new page is really being served, and it ends in the check and the cure for CloudFront's stored copy of `index.html`. Wait a minute after upload 2, then, with `web/dist` still holding the `site-v12` build:
+
+```
+grep -o 'assets/[^"]*\.js' web/dist/index.html
+curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'
+```
+
+Each prints one line like `assets/index-AbC123xY.js`. **The same path twice:** the new page is live; go on. **Two different paths:** CloudFront is still handing out its stored copy of the old page. Do the two commands under "Two different paths" in 17.3 (send `index.html` again by name, then the invalidation), wait a minute and compare again; they must now print the same path. Doing the uploads again does not help.
+
+Then go back to the main branch (`git checkout main`) and run checks 1 to 4 of 15.6, which are unchanged.
+
+### 24.4 Checks in the browser
+
+Wait a minute after 24.3. Use a browser window at least 1100 pixels wide and at least 800 pixels tall, with "Reduce motion" off (System Settings, Accessibility, Display):
+
+```
+open "$SITE"
+```
+
+The address is in the address bar; keep it out of screenshots you share. Expect the sky as in 23.3 (which builds on 22.3, 21.3, 20.3 and 17.4), and in addition. What you can see depends on the data this minute: nothing is drawn that is not in it.
+
+1. **"Drag to rotate".** Click "Tables", open the Planets tab and click a planet that has moons (Nvidia had some on 6 Dec; the Moons tab lists others). The sky turns to the planet and its panel opens. On its outermost orbit two small gold arrowheads fade slowly in and out, and the words "Drag to rotate" in gold italic stand below the one at the right-hand end. If the words are not there, look below the left-hand arrowhead: they go there when something is in the way on the right, and they are left out where neither end has room (a moon at the very end of the orbit can do that). That is intended; the arrowheads still show. Press on the orbit and drag sideways: the system turns, the arrowheads and the words go, and they do not come back while the planet stays selected.
+2. **A press on a moon turns the system.** On the selected planet, press on a moon (also on its outer edge, on the outermost orbit) or on an asteroid at the belt's outer edge, and drag sideways: the system turns and the sky stays still. A press just past the outermost orbit does the same. A press on the same moon that does not move opens its card, as before. A press well outside the system turns the sky.
+3. **The wheel zooms wherever the view is.** With the planet still selected, drag the empty sky a little, so the view moves off the planet, then use the wheel (or `+` and `-`): the view zooms in and out, between the selection's view and twice that, and does not jump back to the planet. The small ruled zoom mark at the bottom left stays and moves. Click the planet again: the view returns to it at the zoom you had set.
+4. **Asteroids on top of a moon.** Look where a moon on the selected planet crosses the belt, and turn the system a little (drag, or `[` and `]`): where the moon's disc lies over an asteroid, the asteroid shows on top of the moon, with a thin dark edge. Dust, the faint fine part of the belt, stays under the moon. Whether this reads well is for your eye; tell the agents if it does not.
+5. **The planet on top.** A moon on the far half of the orbit passes behind the planet's disc and slides behind its edge; the same moon on the near half passes in front. A moon wholly behind the planet has no name. Turn the system until it comes out. Every moon is still listed in the planet's panel.
+6. **A constellation's name.** Press Esc until nothing is selected and the view is level, then turn the sky to a constellation (its gold eight-point mark on the compass strip does it). Move the mouse onto the name written beside the shape: it lights up with the lines, and a click selects the constellation. With it selected, click the ticker beside one of its stars: that star's card opens and the constellation stays lit.
+7. **A moon's card stands beside the planet's.** On a window 1100 pixels wide or wider, with a planet selected, click a moon in the panel's list: the moon's card opens to the left of the planet's card, narrower and with a thinner border, level with its top, with a thin line across the gap at the height of its title. The view moves the planet to the left so its system is clear of the card, and moves back when you close the card (Esc). A tall card scrolls by itself. Narrow the window to under 1100 pixels: the card is under the planet's card as before.
+8. **"Market cap", "FDV" or the missing mark, on a moon's card.** The card shows one more figure after "24h volume". It is labelled "Market cap" (with the note "CoinGecko's market cap for this token, as of its deepest pool's last reading."), or "FDV" (with the note "Fully diluted value: the price in its deepest pool times its total supply. A thin pool can make this large."), or "Market cap" with the missing mark and no note. Open several moons: right after the server update most show the missing mark, and as the sweeps come round to each pool more fill in (24.2, "What to expect over the next hours"). Look again a few hours later, and the next day. Most that have a figure show FDV.
+9. **The tables.** Click "Tables", then the Moons tab: a column headed "Market cap" is there, after the volume column. Click its heading: the rows sort by the value shown (largest first on the first click). A row that shows a fully diluted value has "FDV" written beside the figure in small capitals; a row with neither shows the missing mark. The Asteroids tab has the column too. Make the window narrow: the column is still there and does not collapse to nothing. Planets and Stars tabs have no new column; the Planets tab's "Market cap (all chains)" is the company's and is not changed.
+10. **"How it works".** Under "Where the data comes from" there is a "Market cap and FDV" entry that says what the two figures are, that they are as old as the deepest pool's last reading, that most memecoins show an FDV, and that neither shapes the sky. The rules for a selected planet mention the words beside the arrowheads, the turn area, zoom wherever the view is, asteroids on a moon, a planet covering the moons behind it, the clickable names and the card beside the planet's card.
+11. **During a replay.** Start a replay (the play button) with a moon's card open: its figure shows "Market cap" with the missing mark and no note. Nothing is made up for the past. Go back to `LIVE` and the figure returns.
+12. **A small screen is unchanged.** Make the window narrower than 900 pixels: the tables page of 17.4, check 7, with the strip above it, as in `site-v11`; the cards stack under each other, and the Moons table has the new column. A tap on a constellation's name on the strip selects it.
+
+Things that look wrong and are not:
+
+- **Most memecoins show the missing mark for the first hours after the server update.** The figures arrive as sweeps come round to each pool (24.2).
+- **Most figures say "FDV".** CoinGecko fills a market cap only for a token whose circulating supply it has verified; when measured on 3 Dec 2026 it was empty for 98% of these pools. The FDV is the price in the deepest pool times the total supply.
+- **A large FDV beside a small liquidity.** A thin pool can make the fully diluted value large (on 3 Dec 2026 about 40 tokens showed over $1 million with under $10,000 of liquidity). The note on the card says so. The figure is CoinGecko's, shown as it is, and drives nothing in the sky. Whether such figures read acceptably is for your eye; tell the agents what you think.
+- **No words under the arrowheads on one planet.** They are left out where a moon or a label is in the way at both ends.
+- **The system sits partly under the "New arrivals" panel with a memecoin card open on a window near 1100 pixels wide.** On a window where the system is wider than the free sky it is centred between the left edge and the card. Tell the agents if you want that changed.
+- **A moon behind the planet is missing from the sky.** It is behind the planet's disc; turn the system and it comes out. The planet's panel lists it.
+- **The card does not open beside the planet's card.** The window is under 1100 pixels wide, or no planet is selected. Widen the window.
+
+If not:
+
+- **No "Drag to rotate" on a planet that has moons, and no "Market cap" column in the Moons table:** the old page may still be served. Compare script names as at the end of 24.3; if they differ, do the two commands under "Two different paths" in 17.3. If they are the same, take a screenshot (without the address bar), note the time, and tell the agents.
+- **The "Market cap" column is there but every moon shows the missing mark a day after the update:** on the server, run `sudo solarsystem-status` and check that the first line says `Publisher: active` and `readlink /opt/solarsystem/current` shows `recorder-v8-` followed by letters and digits. If both are right, tell the agents (with any ids, names or addresses replaced by placeholders).
+- **A planet or a moon is missing, or the sky stutters:** reload once; if it stays, take a screenshot and note your window size and browser, and tell the agents.
+- Anything else that is wrong: as under "If not" in 17.4.
+
+### 24.5 Going back
+
+Each half can go back alone; the other half carries on correctly. Either order of the two installs is also safe, for the same reason: the page reads each memecoin's two figures when they are there and treats a file that does not have them as holding `null` for both, so `site-v12` on the old server shows the missing mark everywhere and nothing else is lost, and `site-v11` (and every earlier site release) ignores the two fields on the new server.
+
+**The site.** If `site-v12` misbehaves, upload `site-v11` again: check out `site-v11`, build as in 17.2 and upload as in 17.3, with `site-v11` in place of `site-v3` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then do "Check the page itself is the new one" from 17.3, with `web/dist` holding the `site-v11` build: if the two paths differ, do the two commands under "Two different paths" there. Then `git checkout main`. The server needs nothing: `site-v11` on `recorder-v8` is today's site, ignoring the two new fields.
+
+**The server.** If `recorder-v8` misbehaves, **on the server** use the line you copied in 24.2:
+
+```
+sudo solarsystem-update --rollback <old-release-name>
+```
+
+This is the section 8 rollback, to `recorder-v7`, against the same database, which keeps the four new columns: they are additive and empty or full as they were, and `recorder-v7` does not use them. Nothing recorded is lost, and recording pauses for up to 5 minutes as in any update. The `recorder-v7` publisher writes memecoin rows without the two fields, and `site-v12` then shows the missing mark for every figure, which is the site working as designed on the old server, not a fault; the site does not need to go back for a server rollback. A later `solarsystem-update recorder-v8` finds the columns already there.
+
+Tell the agents what went wrong. To go forward again later, run `sudo solarsystem-update recorder-v8` (or the newer tag the agents give you), once, and, for the site, do 24.3 once more.

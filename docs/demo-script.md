@@ -36,12 +36,12 @@ All times are UTC, as the site shows them.
 
 **Point:** useful numbers from CoinGecko.
 
-1. Press `/` and type the ticker `nvda`. Check that the first row of the list ends `NVDA · Planet`, then press Return. The sky turns to Nvidia and its panel opens: Solana price, liquidity and 24h volume, the all-chains market cap labelled as such, the issuers, the memecoins by tier, and its moons.
+1. Press `/` and type the ticker `nvda`. Check that the first row of the list ends `NVDA · Planet`, then press Return. The sky turns to Nvidia and its panel opens: Solana price, liquidity and 24h volume, the all-chains market cap labelled as such, the issuers, the memecoins by tier, and its moons. Gold arrowheads show on the outermost orbit with the words "Drag to rotate" under the one at the right (where a moon sits at the orbit's end they may show only the arrowheads): press on a moon or on the belt and drag sideways, and the system turns, the words go, and a moon that was behind the planet comes out.
 2. Rest the mouse on a figure in the panel: it says its source and the time of its file.
-3. In the panel's moon list, click a moon. Its card opens: price, liquidity, 24h volume, age, origin launchpad, holders, mint and freeze authority, locked liquidity, each with its time, and three small link icons: Solscan, DEX Screener and GeckoTerminal.
+3. In the panel's moon list, click a moon. Its card opens to the left of the planet's card (on a window at least 1100 pixels wide; the view moves the planet left to make room): price, liquidity, 24h volume, then "Market cap", "FDV" or the missing mark, age, origin launchpad, holders, mint and freeze authority, locked liquidity, each with its time, and three small link icons: Solscan, DEX Screener and GeckoTerminal.
 4. Press Esc to close the card, and Esc again to step back to the wide view.
 
-**Data:** live. Nvidia had moons on 6 Dec 2026; if it has none on the day, choose a planet that has (the Moons tab of the tables lists them).
+**Data:** live. Nvidia had moons on 6 Dec 2026; if it has none on the day, choose a planet that has (the Moons tab of the tables lists them). Which of "Market cap" or "FDV" a moon's card shows is what CoinGecko gave for that token as of its deepest pool's last reading; a coin whose pool has not been read since the server update shows the missing mark. Choose a moon that shows one if there is time.
 
 ### 1:15 to 1:50: the Berkshire burst of 1 Dec
 
@@ -77,9 +77,9 @@ If Poopcoin has since left the data, any recorded promotion will do: "New arriva
 
 1. Click the playhead's right end (or press End) to go back to `LIVE`, then click `1 hour a second` so it reads `30 days in 12 s` again.
 2. Click "Tables" at the top centre. Point at the line above the table: it names the source of each column's figures and the time of the file.
-3. Click the "Moons" tab, then the "24h volume" heading: the moons sort by volume, highest first (the heading shows ▼).
+3. Click the "Moons" tab, then the "24h volume" heading: the moons sort by volume, highest first (the heading shows ▼). The "Market cap" column beside it sorts the same way; a cell that holds a fully diluted value says "FDV" beside it.
 4. Type `poop` in the filter box above the table: Poopcoin's row remains. Click it. The drawer closes, the sky turns to Nvidia and the coin's card opens. Press Esc twice to step back. The view still faces Nvidia, so the constellation may be out of view.
-5. Trace the Solana constellation: first click the small gold eight-point mark on the compass strip just right of `HOTTEST NOW` (the one further left is CoinGecko's, the one furthest right Superteam's). The sky turns to the constellation and selects it. Press Esc once to let it go while keeping the view, then move the mouse onto one of its faint gold lines: the lines and the name `Solana` light up in gold. Click a line to select it again. The sky turns and zooms to it, each corner is labelled with its stock's ticker, and the panel lists its twelve stocks with issuer and price. Every corner is a real tokenized stock; which one sits where means nothing, and the panel says so. Press Esc.
+5. Trace the Solana constellation: first click the small gold eight-point mark on the compass strip just right of `HOTTEST NOW` (the one further left is CoinGecko's, the one furthest right Superteam's). The sky turns to the constellation and selects it. Press Esc once to let it go while keeping the view, then move the mouse onto one of its faint gold lines, or onto its name: the lines and the name `Solana` light up in gold. Click a line, or the name, to select it again. The sky turns and zooms to it, each corner is labelled with its stock's ticker, and the panel lists its twelve stocks with issuer and price. Every corner is a real tokenized stock; which one sits where means nothing, and the panel says so. Press Esc.
 6. Press `/` and type `tsla`. Check that the first row ends `TSLA · Planet`, then press Return: the sky turns to Tesla and its panel opens.
 
 **Data:** live. Solana's stocks are the twelve largest stars by all-chains market cap on 6 Dec 2026. The CoinGecko constellation (its gold mark is left of `HOTTEST NOW`, its link `?constellation=coingecko`) takes the next eleven, and the Superteam constellation (its gold mark is furthest right, its link `?constellation=superteam`) the 21 after them, if there is time to show them.
