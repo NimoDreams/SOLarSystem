@@ -660,10 +660,30 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   }
 
   /**
+   * Whether the box `b` overlaps the disc of one of the selected planet's first `n` moons as `drawSelectedMoons` kept
+   * them this frame: its radius plus its paper halo and half its rim. A moon whose centre is behind the globe blocks
+   * nothing.
+   */
+  function onMoon(b: Box, n: number, hair: number): boolean {
+    const edge = MOON_HALO * hair + (ORBIT_WIDTH * hair) / 2;
+    for (let k = 0; k < n && k < moonX.length; k++) {
+      if ((moonState[k]! & MOON_BEHIND) !== 0) continue;
+      const cx = moonX[k]!;
+      const cy = moonY[k]!;
+      const r = moonR[k]! + edge;
+      const dx = Math.max(b.x, Math.min(cx, b.x + b.w)) - cx;
+      const dy = Math.max(b.y, Math.min(cy, b.y + b.h)) - cy;
+      if (dx * dx + dy * dy < r * r) return true;
+    }
+    return false;
+  }
+
+  /**
    * The turn hint's words (close-up round, 1): HINT_TEXT in gold, in the italic text face at the sub-label size, at the
    * arrowheads' alpha (`hintAlpha`), centred below the arrowhead at the right-hand end of the outermost orbit, its top
    * HINT_WORDS_GAP below the arrowhead's lowest point. Placed after everything else in the planet's text: when that box
-   * overlaps one of `taken` (the planet's label, its notes, its moon names) or a leader line's box, the words go below
+   * overlaps one of `taken` (the planet's label, its notes, its moon names), a leader line's box or a moon drawn this
+   * frame (`onMoon`, from the places `drawSelectedMoons` kept), the words go below
    * the left-hand arrowhead instead; when that is taken too they are left out. Only when the arrowheads are drawn.
    */
   function drawHintWords(ctx: CanvasRenderingContext2D, s: OverlayScene, p: SkyPlanet, x: number, y: number, px: number, hair: number, taken: ReadonlyArray<Box>): void {
@@ -698,7 +718,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       hintBox.y = low + HINT_WORDS_GAP * s.vp.scale;
       hintBox.w = w;
       hintBox.h = size * SCENE.tickerLine;
-      if (!Number.isFinite(hintBox.x) || !Number.isFinite(hintBox.y) || !Number.isFinite(hintBox.w) || blocked(hintBox, taken)) continue;
+      if (!Number.isFinite(hintBox.x) || !Number.isFinite(hintBox.y) || !Number.isFinite(hintBox.w) || blocked(hintBox, taken) || onMoon(hintBox, p.moons.length, hair)) continue;
       ctx.globalAlpha = hintAlpha(s);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';

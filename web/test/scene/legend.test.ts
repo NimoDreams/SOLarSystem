@@ -208,7 +208,7 @@ describe('LEGEND', () => {
   it('quotes the hint\u2019s words from HINT_TEXT, and says they give way (close-up round, 1)', () => {
     const t = LEGEND.find((e) => e.id === 'moons')!.text();
     expect(t).toContain(
-      `With the arrowheads the words \u201c${HINT_TEXT}\u201d are written below the one at the right-hand end, or below the left-hand one when the planet\u2019s label, a moon\u2019s name or a note is in the way there; with no room at either they are left out. `,
+      `With the arrowheads the words \u201c${HINT_TEXT}\u201d are written below the one at the right-hand end, or below the left-hand one when the planet\u2019s label, a moon, a moon\u2019s name or a note is in the way there; with no room at either they are left out. `,
     );
   });
 

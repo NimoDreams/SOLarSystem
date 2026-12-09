@@ -1541,8 +1541,9 @@ describe('the turn hint\u2019s words (close-up round, 1)', () => {
       moon('f3', 3.91, 4.2, { name: 'Callisto', speed: 0.08, radius: 4 }),
     ],
   });
-  function sky(p: SkyPlanet, o: { timeSec?: number; turnHint?: boolean; fonts?: boolean } = {}): OverlayScene {
+  function sky(p: SkyPlanet, o: { timeSec?: number; turnHint?: boolean; fonts?: boolean; turn?: number } = {}): OverlayScene {
     return {
+      ...(o.turn === undefined ? {} : { stance: () => ({ lag: 0, turn: o.turn! }) }),
       model: model([p]),
       placed: { x: Float32Array.of(800), y: Float32Array.of(450), px: Float32Array.of(1), k: Float32Array.of(1), seen: Uint8Array.of(1) },
       cam: { ...CAM, zoom: 1 },
@@ -1651,6 +1652,58 @@ describe('the turn hint\u2019s words (close-up round, 1)', () => {
     expect(arrowheads(r)).toHaveLength(2);
   });
 
+  it('gives way to a moon\u2019s disc: right-hand place covered goes left, both covered is left out, the moon turned away is back at the right', () => {
+    // Big still moons just above each end: their names sit level with them, clear of the words; their discs reach down
+    // over the place below the arrowhead (with the halo and rim round them).
+    const right = moon('mr', 3.91, -0.15, { name: 'Ra', speed: 0, radius: 16 });
+    const left = moon('ml', 3.91, Math.PI + 0.15, { name: 'Lu', speed: 0, radius: 16 });
+    /** Whether a box overlaps the disc of radius r round (cx, cy). */
+    const onDisc = (b: Box, cx: number, cy: number, r: number): boolean => {
+      const nx = Math.max(b.x, Math.min(cx, b.x + b.w));
+      const ny = Math.max(b.y, Math.min(cy, b.y + b.h));
+      return Math.hypot(nx - cx, ny - cy) < r;
+    };
+    const discOf = (m: SkyPlanet['moons'][number], turn = 0) => {
+      const at = moonPosition(held([m]).belt, m, 0, turn);
+      return { x: 800 + at.x * 30, y: 450 + at.y * 30, r: m.radius };
+    };
+    // The fixture: the free right-hand place lies over the right moon's disc, and its name does not block it.
+    const free = words(run(sky(lone)))[0]!;
+    const dr = discOf(right);
+    expect(onDisc(boxOf(free), dr.x, dr.y, dr.r)).toBe(true);
+
+    const one = run(sky(held([right])));
+    expect(one.texts.some((t) => t.text === 'Ra')).toBe(true);
+    const w = words(one);
+    expect(w).toHaveLength(1);
+    expect(below(w[0]!, heads(one).left)).toBe(true);
+    expect(onDisc(boxOf(w[0]!), dr.x, dr.y, dr.r + 2)).toBe(false);
+
+    const both = run(sky(held([right, left])));
+    expect(words(both)).toEqual([]);
+    expect(arrowheads(both)).toHaveLength(2);
+
+    // Turned a quarter round, the right moon is near the bottom of its orbit: the right-hand place is free again.
+    const turned = run(sky(held([right]), { turn: Math.PI / 2 }));
+    const back = words(turned);
+    expect(back).toHaveLength(1);
+    expect(below(back[0]!, heads(turned).right)).toBe(true);
+    const dt = discOf(right, Math.PI / 2);
+    expect(onDisc(boxOf(back[0]!), dt.x, dt.y, dt.r + 2)).toBe(false);
+  });
+
+  it('a moon behind the globe blocks nothing', () => {
+    // A flat orbit puts the moon's centre behind the globe at the top of it; so big a disc would reach over both places.
+    const hidden = moon('mh', 3.91, -Math.PI / 2, { name: 'Nyx', speed: 0, radius: 80 });
+    const base = held([hidden]);
+    const p: SkyPlanet = { ...base, belt: { ...base.belt, squash: 0.2, tilt: 0 } };
+    expect(moonBehindGlobe(p, moonPosition(p.belt, hidden, 0))).toBe(true);
+    const r = run(sky(p));
+    const w = words(r);
+    expect(w).toHaveLength(1);
+    expect(below(w[0]!, heads(r).right)).toBe(true);
+  });
+
   it('never covers the label, a moon name, a note or a leader line, and moves nothing that is drawn, at every timeSec from 0 to 600 in steps of 10', () => {
     const NOTE_LINES = new Set([PALETTE['--gold'], ink(0.6)]);
     const sides = new Set<string>();
@@ -1671,6 +1724,16 @@ describe('the turn hint\u2019s words (close-up round, 1)', () => {
       const h = heads(r);
       sides.add(below(w[0]!, h.right) ? 'right' : below(w[0]!, h.left) ? 'left' : 'elsewhere');
       for (const x of r.texts) if (x.text !== HINT_TEXT) expect(overlap(box, boxOf(x)), `${x.text} at ${t}`).toBe(false);
+      // Nor a moon drawn this frame, with its halo.
+      for (const m of full.moons) {
+        const at = moonPosition(full.belt, m, t);
+        if (moonBehindGlobe(full, at)) continue;
+        const cx = 800 + at.x * 30;
+        const cy = 450 + at.y * 30;
+        const nx = Math.max(box.x, Math.min(cx, box.x + box.w));
+        const ny = Math.max(box.y, Math.min(cy, box.y + box.h));
+        expect(Math.hypot(nx - cx, ny - cy), `${m.mint} at ${t}`).toBeGreaterThanOrEqual(m.radius + 2);
+      }
       // A leader line: a note's line, gold for "new arrivals" and ink for the rest (the arrowheads are the other gold paths).
       const heads2 = arrowheads(r);
       const leaders = r.paths.filter((q) => NOTE_LINES.has(q.colour) && !heads2.includes(q));
