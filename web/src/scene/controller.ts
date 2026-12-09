@@ -520,7 +520,8 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     /**
      * The memecoin card's left edge in css px while it stands beside the planet card, or null (one that is not a finite
      * number is null). A focus on the selected planet the viewer has not moved away from is re-aimed to keep its system
-     * clear of the card (close-up round, 8); a view moved by hand stays where it was put.
+     * clear of the card (close-up round, 8); this call leaves a view that is not on that focus alone. (A selection made
+     * with the card, such as a moon chosen from the planet card's list, may still turn the view back; that is `select`.)
      */
     setSideCard(leftPx: number | null): void {
       const next = leftPx !== null && Number.isFinite(leftPx) ? leftPx : null;
