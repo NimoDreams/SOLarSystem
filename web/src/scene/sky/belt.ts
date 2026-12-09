@@ -10,7 +10,8 @@ const DAY = 86400;
 const TAU = 2 * Math.PI;
 const TIER_MOON = 0;
 const TIER_ASTEROID = 1;
-const KIND_DUST = 0;
+/** A belt piece of this kind is dust; the overlay reads it to give dust no opening in a moon. */
+export const KIND_DUST = 0;
 const KIND_ASTEROID = 1;
 const KIND_FRESH = 2;
 

@@ -521,6 +521,9 @@ describe('the market cap entry', () => {
     expect(t).toContain('FDV');
     expect(t).toMatch(/deepest pool/);
     expect(t).toMatch(/verified circulating supply/);
+    expect(t).toMatch(/where it has no market cap for a memecoin, the figure shown is its FDV/);
+    // No real figure has been seen on the page yet: it does not say how many memecoins show which.
+    expect(t).not.toMatch(/Most memecoins/);
     expect(t).toMatch(/thin pool/);
     expect(t).toMatch(/neither .*sky/i);
   });

@@ -1600,6 +1600,33 @@ describe('a selected planet held and turned in the hand (round-two design, 5)', 
       expect(c.state().zooming).toBe(false);
     });
 
+    it('selecting the still-selected planet after a sky drag returns to its focus at the zoom the viewer set; another planet or the selection ending resets it (ruling R5)', () => {
+      const c = zoomed();
+      c.dragStart(100, 100);
+      c.dragMove(160, 130);
+      c.dragEnd();
+      rest(c);
+      const focus15 = clampCamera(focusTarget(hot.place.dir, hot.place.radius, vp, 1.5));
+      expect(c.state().target.az).not.toBeCloseTo(focus15.az, 3);
+      c.select({ company: 'hot', coin: null }, { turn: true });
+      expect(c.state().zoom).toEqual({ extra: 1.5, max: SCENE.selectZoomMax });
+      expect(c.state().target).toEqual(focus15);
+      rest(c);
+      expect(c.state().camera.zoom).toBeCloseTo(base() * 1.5, 9);
+      // Another planet: the zoom is reset, and stays so on coming back.
+      c.select({ company: 'cool', coin: null }, { turn: true });
+      expect(c.state().zoom!.extra).toBe(1);
+      c.select({ company: 'hot', coin: null }, { turn: true });
+      expect(c.state().zoom!.extra).toBe(1);
+      expect(c.state().target).toEqual(clampCamera(focusTarget(hot.place.dir, hot.place.radius, vp)));
+      // The selection ends: the zoom is gone, and selecting the planet again starts from 1.
+      c.zoomBy(1.5);
+      c.key('Escape');
+      expect(c.state().zoom).toBeNull();
+      c.select({ company: 'hot', coin: null }, { turn: true });
+      expect(c.state().zoom!.extra).toBe(1);
+    });
+
     it('selecting another planet, Esc, or selecting it again after the selection ended, return to the usual view', () => {
       const c = zoomed();
       c.key('ArrowLeft');

@@ -8,7 +8,7 @@
 import { count } from '../../format.js';
 import { HINT_TEXT, SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
-import { piecePoint, piecePosition, piecePositionInto, type BeltPoint } from '../sky/belt.js';
+import { KIND_DUST, piecePoint, piecePosition, piecePositionInto, type BeltPoint } from '../sky/belt.js';
 import { LABEL_GAP, LABEL_LINE, labelTypePx } from '../sky/labelMetrics.js';
 import { coinName, overlaps, placeMoonNames, placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../sky/labels.js';
 import { launchpadSize, strokeLaunchpad } from '../sky/launchpadIcon.js';
@@ -73,8 +73,6 @@ const HINT_HALF = 4;
 const HINT_WIDTH = 1.3;
 /** The gap between an arrowhead's lowest point and the top of the hint's words, in reference px. */
 const HINT_WORDS_GAP = 4;
-/** A belt piece of this kind is dust (sky/belt.ts): it gets no opening in a moon. */
-const KIND_DUST = 0;
 /** The selected planet's moons as `drawSelectedMoons` keeps them: on the near half, and with the centre behind the globe. */
 const MOON_NEAR = 1;
 const MOON_BEHIND = 2;
@@ -577,6 +575,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     const row = y - Math.max(beltDrop(p) * unit, globeExtent(p) * px) - NOTE_CLEAR * k;
     const textX = anchor.x + NOTE_REACH * k;
     ctx.strokeStyle = NOTE_LINE_STYLE;
+    // The belt notes' halo text before this leaves the halo's width set; the leader is the notes' thin line.
+    ctx.lineWidth = NOTE_LINE_WIDTH;
     ctx.beginPath();
     ctx.moveTo(anchor.x, anchor.y);
     ctx.lineTo(anchor.x, row);

@@ -170,7 +170,10 @@ export const createRenderer: RendererFactory = (host, o) => {
   let calmAz = 0;
   let calmTilt = 0;
   let calmAt = Number.NaN;
-  /** The camera is easing to a zoom on its focus: the veil takes it as no turn, so it falls and does not rise. */
+  /**
+   * The camera is easing to a zoom, on the selected planet's focus or off it: the veil takes it as no turn, so it
+   * falls and does not rise.
+   */
   let zooming = false;
   // What every halo shares: the sprite, the gold, and the pulse, which stands still under reduced motion.
   const haloShared: Record<string, IUniform> = {

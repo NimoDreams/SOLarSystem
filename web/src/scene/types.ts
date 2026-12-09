@@ -175,8 +175,8 @@ export interface Highlight {
 export interface SkyRenderer {
   setModel(m: SkyModel): void;
   /**
-   * The camera to draw with. `zooming`: it is easing to a zoom on a selected planet's focus (the controller's
-   * `zooming`), and the edge veil does not rise for that movement.
+   * The camera to draw with. `zooming`: it is easing to a zoom for a selected planet, on its focus or wherever the
+   * view is (the controller's `zooming`), and the edge veil does not rise for that movement.
    */
   setCamera(c: Camera, zooming?: boolean): void;
   setSelection(s: Selection): void;

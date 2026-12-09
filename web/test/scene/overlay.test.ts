@@ -634,6 +634,23 @@ describe('a selected planet\u2019s moon names keep off its notes and label (poli
     for (const s of r.strokes) expect(issuerColours.has(s.colour)).toBe(false);
   });
 
+  it('strokes the issuer note’s leader at the notes’ thin width, after the belt notes’ halo text (final review of the close-up round)', () => {
+    const r = recorder({ perPx: true });
+    createOverlay().draw(r.ctx, sky(full, 0));
+    const issuer = r.texts.find((t) => t.text === ISSUERS[0])!;
+    // The issuer leader: up from the ring, then right to its note's row.
+    const leader = r.paths.filter(
+      ({ points: p }) => p.length === 3 && p[0]![0] === p[1]![0] && p[1]![1] === issuer.y && p[2]![1] === issuer.y && p[2]![0] > p[1]![0],
+    );
+    expect(leader).toHaveLength(1);
+    // The belt notes' leaders, drawn by `note`, set the thin width; their halo text, drawn before the issuer leader, sets a wider one.
+    const oldest = r.texts.find((t) => t.text === 'oldest')!;
+    const beltLeader = r.paths.find(({ points: p }) => p.length === 3 && p[2]![1] === oldest.y)!;
+    expect(beltLeader.width).toBeLessThan(1);
+    expect(leader[0]!.width).toBe(beltLeader.width);
+    expect(r.calls.some((c) => c.kind === 'stroke' && c.text === 'oldest')).toBe(true);
+  });
+
   it('every moon is named at some moment in that span', () => {
     const named = new Set<string>();
     const sides = new Set<string>();
