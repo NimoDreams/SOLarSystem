@@ -1,6 +1,6 @@
 // What the sky draws: today's data while live, the replayed moment while replaying (plan 5, calls 3, 6 and 8), and the
 // things to play since the last step. Planets, their places and the re-rank beat stay today's: only each planet's
-// bodies and the moons follow the replay time. Lives in the sky's chunk with history.ts.
+// bodies and the moons follow the replay time (the scene controller's holdPlaces keeps the places while replaying). Lives in the sky's chunk with history.ts.
 import { useEffect, useMemo, useRef } from 'react';
 import type { CoinView, CompanyView } from '../data/merge.js';
 import type { SceneEvent } from '../scene/types.js';

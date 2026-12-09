@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createController } from '../../src/scene/controller.js';
 import { SCENE } from '../../src/scene/legend.js';
 import { clampCamera, focusTarget } from '../../src/scene/sky/camera.js';
+import { placesOf } from '../../src/scene/sky/glide.js';
+import { layoutPlanets, relayout } from '../../src/scene/sky/layout.js';
+import { systemsOf } from '../../src/scene/sky/model.js';
 import { moonPosition } from '../../src/scene/sky/moons.js';
 import { unproject, viewportOf } from '../../src/scene/sky/project.js';
 import type { Camera, SkyModel, Viewport } from '../../src/scene/types.js';
@@ -521,8 +524,11 @@ describe('a selected constellation (visual direction 5.7, call 6)', () => {
 describe('the re-rank beat and the glide (visual direction 2.4)', () => {
   const BEAT = SCENE.rerankEverySec * 1000;
   const GLIDE = SCENE.rerankGlideSec * 1000;
-  /** The same two planets, re-ranked: they swap sides, and `hot` grows. Content (a body count) changes too. */
-  const swapped = model([planet('hot', { az: -30, el: 4 }, 36, { bodies: 7 }), planet('cool', { az: 40, el: 2 }, 12)], sky.stars);
+  /**
+   * The same two planets, re-ranked: they swap sides, and `hot` grows. Content (a body count) changes too; their
+   * systems (moons and belt pieces) do not, so no room is made at once.
+   */
+  const swapped = model([planet('hot', { az: -30, el: 4 }, 36, { bodies: 7, moons: hot.moons, pieces: hot.pieces }), planet('cool', { az: 40, el: 2 }, 12)], sky.stars);
   const placeOf = (m: SkyModel | null, id: string) => m!.planets.find((p) => p.id === id)!.place;
 
   function fresh(reducedMotion = false) {
@@ -751,6 +757,244 @@ describe('the re-rank beat and the glide (visual direction 2.4)', () => {
     d.setReducedMotion(true);
     expect(d.glide()).toBeNull();
     expect(d.drawn()).toBe(swapped);
+  });
+});
+
+describe('room is made at once when a system grows (plan 10, task 3)', () => {
+  const BEAT = SCENE.rerankEverySec * 1000;
+  const GLIDE = SCENE.rerankGlideSec * 1000;
+  const IDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+  /**
+   * Planets laid out as buildSky lays them out, two to a row with eight: ranked in the order of `ids` unless `ranks`
+   * says otherwise, with `moons` moons each (none by default) of `moonSize`, and no belts.
+   */
+  function laid(o: { ids?: string[]; ranks?: Record<string, number>; moons?: Record<string, number>; weights?: Record<string, number>; moonSize?: number } = {}): SkyModel {
+    const ins = (o.ids ?? IDS).map((id, k) => ({
+      id,
+      heatRank: o.ranks?.[id] ?? k + 1,
+      weight: o.weights?.[id] ?? 100 - k * 10,
+      moons: o.moons?.[id] ?? 0,
+      belt: false,
+    }));
+    const places = layoutPlanets(ins);
+    return model(
+      ins.map((p) => {
+        const at = places.get(p.id)!;
+        const moons = Array.from({ length: p.moons }, (_, j) => moon(`${p.id}-m${j}`, 3 + j * 0.3, j, { radius: o.moonSize ?? 4 }));
+        return planet(p.id, at.dir, at.radius, { heatRank: p.heatRank, place: at, moons });
+      }),
+    );
+  }
+
+  const A = laid();
+  /** `b` (slot 1, the upper row, with `f`) gains five moons; nothing else changes. */
+  const B = laid({ moons: { b: 5 } });
+  const rowOf = (slot: number): number => slot % SCENE.rowElevationsDeg.length;
+
+  function fresh(reducedMotion = false) {
+    const c = createController({ reducedMotion });
+    c.setSize(vp);
+    c.offerModel(A, 0);
+    return c;
+  }
+
+  it('the fixtures: B makes room in the upper row only', () => {
+    const room = relayout(systemsOf(B), placesOf(A))!;
+    expect(room).toEqual(placesOf(B));
+    for (const [id, at] of placesOf(A)) {
+      const r = room.get(id)!;
+      expect(r.slot).toBe(at.slot);
+      expect(r.radius).toBe(at.radius);
+      if (rowOf(at.slot) === 1) expect(r.dir.az).not.toBe(at.dir.az);
+      else expect(r).toEqual(at);
+    }
+  });
+
+  it('a system that grows makes room at once, with a glide, before the beat', () => {
+    const c = fresh();
+    expect(c.offerModel(B, 1000)).toBe('applied');
+    expect(c.glide()).not.toBeNull();
+    c.update(1000 + GLIDE);
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(relayout(systemsOf(B), placesOf(A)));
+    expect(placesOf(c.drawn()!)).toEqual(placesOf(B));
+  });
+
+  it('a change of order still waits for the beat', () => {
+    const C = laid({ ranks: { a: 2, b: 1 } });
+    const c = fresh();
+    expect(c.offerModel(C, 1000)).toBe('held');
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(placesOf(A));
+    c.update(BEAT - 1);
+    expect(placesOf(c.shown()!)).toEqual(placesOf(A));
+    c.update(BEAT);
+    expect(c.shown()).toBe(C);
+  });
+
+  it('growth during a waiting change of order: room at once in the order on screen, the new order at the beat', () => {
+    const D = laid({ ranks: { a: 2, b: 1 }, moons: { b: 5 } });
+    const c = fresh();
+    expect(c.offerModel(D, 1000)).toBe('held');
+    expect(c.glide()).not.toBeNull();
+    c.update(1000 + GLIDE);
+    const shown = placesOf(c.shown()!);
+    expect(shown).toEqual(relayout(systemsOf(D), placesOf(A)));
+    for (const [id, at] of placesOf(A)) {
+      const s = shown.get(id)!;
+      expect(s.slot).toBe(at.slot);
+      expect(s.radius).toBe(at.radius);
+      if (rowOf(at.slot) === 1) expect(s.dir.az).not.toBe(at.dir.az);
+      else expect(s).toEqual(at);
+    }
+    // The beat still counts from the first model: the order waits for it, no longer.
+    c.update(BEAT - 1);
+    expect(placesOf(c.shown()!)).toEqual(shown);
+    c.update(BEAT);
+    expect(c.shown()).toBe(D);
+  });
+
+  it('nothing moves while a planet is selected or the pointer is down; room is made when the hold ends', () => {
+    const room = relayout(systemsOf(B), placesOf(A));
+
+    const c = fresh();
+    c.select({ company: 'a', coin: null }, { turn: true });
+    expect(c.offerModel(B, 1000)).toBe('held');
+    expect(c.glide()).toBeNull();
+    c.update(2000);
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(placesOf(A));
+    c.stepBack();
+    c.update(3000);
+    expect(c.glide()).not.toBeNull();
+    c.update(3000 + GLIDE);
+    expect(placesOf(c.shown()!)).toEqual(room);
+
+    const d = fresh();
+    d.dragStart(800, 450);
+    expect(d.offerModel(B, 1000)).toBe('held');
+    d.update(2000);
+    expect(d.glide()).toBeNull();
+    expect(placesOf(d.shown()!)).toEqual(placesOf(A));
+    d.dragEnd();
+    d.update(3000);
+    expect(d.glide()).not.toBeNull();
+    d.update(3000 + GLIDE);
+    expect(placesOf(d.shown()!)).toEqual(room);
+  });
+
+  it('growth during a glide ends at the new places without a jump', () => {
+    /** `c` (slot 2, the lower row) gains five moons as well. */
+    const B2 = laid({ moons: { b: 5, c: 5 } });
+    const c = fresh();
+    c.offerModel(B, 1000);
+    const mid = 1000 + GLIDE / 2;
+    c.update(mid);
+    const before = placesOf(c.drawn()!);
+    expect(c.offerModel(B2, mid)).toBe('applied');
+    const after = placesOf(c.drawn()!);
+    for (const [id, at] of before) {
+      const now = after.get(id)!;
+      expect(now.dir.az).toBeCloseTo(at.dir.az, 9);
+      expect(now.dir.el).toBeCloseTo(at.dir.el, 9);
+      expect(now.radius).toBeCloseTo(at.radius, 9);
+    }
+    c.update(mid + GLIDE);
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(relayout(systemsOf(B2), relayout(systemsOf(B), placesOf(A))!));
+  });
+
+  it('a planet arriving or leaving with a growth uses the new-planet path', () => {
+    const E = laid({ ids: [...IDS, 'i'], moons: { b: 5 } });
+    expect(relayout(systemsOf(E), placesOf(A))).toBeNull();
+    const c = fresh();
+    expect(c.offerModel(E, 1000)).toBe('applied');
+    expect(c.shown()).toBe(E);
+
+    const F = laid({ ids: IDS.slice(0, 7), moons: { b: 5 } });
+    const d = fresh();
+    expect(d.offerModel(F, 1000)).toBe('applied');
+    expect(d.shown()).toBe(F);
+
+    // Held, it is not taken for "nothing changed": the new planet goes on when the hold ends.
+    const e = fresh();
+    e.dragStart(800, 450);
+    expect(e.offerModel(E, 1000)).toBe('held');
+    e.update(2000);
+    expect(e.glide()).toBeNull();
+    for (const [id, at] of placesOf(A)) expect(placesOf(e.shown()!).get(id)).toEqual(at);
+    e.dragEnd();
+    e.update(3000);
+    expect(e.shown()).toBe(E);
+  });
+
+  it('while replaying, moments with other moon counts move nothing, across a beat too; room is made when it ends', () => {
+    const c = fresh();
+    c.holdPlaces(true);
+    const moments = [B, laid({ moons: { b: 2, c: 5 } }), laid({ moons: { d: 6 } })];
+    moments.forEach((m, k) => {
+      expect(c.offerModel(m, 1000 + k * 1000)).toBe('applied');
+      expect(c.glide()).toBeNull();
+      expect(placesOf(c.shown()!)).toEqual(placesOf(A));
+    });
+    c.update(2 * BEAT);
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(placesOf(A));
+    // A real change of order during a replay still goes on at the beat, as ever.
+    const C = laid({ ranks: { a: 2, b: 1 }, moons: { d: 6 } });
+    expect(c.offerModel(C, 2 * BEAT + 1000)).toBe('applied');
+    expect(c.shown()).toBe(C);
+
+    // Back to live with a grown system: room at once, under the usual holds.
+    const d = fresh();
+    d.holdPlaces(true);
+    d.offerModel(B, 1000);
+    d.dragStart(800, 450);
+    d.holdPlaces(false);
+    d.update(2000);
+    expect(d.glide()).toBeNull();
+    expect(placesOf(d.shown()!)).toEqual(placesOf(A));
+    d.dragEnd();
+    d.update(3000);
+    expect(d.glide()).not.toBeNull();
+    d.update(3000 + GLIDE);
+    expect(placesOf(d.shown()!)).toEqual(relayout(systemsOf(B), placesOf(A)));
+    // The beat was not restarted by the replay or the room: B is its own layout, nothing waits.
+    expect(d.shown()).toBe(B);
+
+    // The live model offered as the replay ends makes room at once too.
+    const e = fresh();
+    e.holdPlaces(true);
+    e.offerModel(laid({ moons: { d: 6 } }), 1000);
+    e.holdPlaces(false);
+    expect(e.offerModel(B, 2000)).toBe('applied');
+    expect(e.glide()).not.toBeNull();
+  });
+
+  it('reduced motion: room is made at once with no glide', () => {
+    const c = fresh(true);
+    expect(c.offerModel(B, 1000)).toBe('applied');
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.drawn()!)).toEqual(relayout(systemsOf(B), placesOf(A)));
+  });
+
+  it('a moon’s size or a planet’s weight changing alone moves nothing before the beat', () => {
+    const c = createController({ reducedMotion: false });
+    c.setSize(vp);
+    c.offerModel(laid({ moons: { b: 2 } }), 0);
+    const on = placesOf(c.shown()!);
+    expect(c.offerModel(laid({ moons: { b: 2 }, moonSize: 7 }), 1000)).toBe('applied');
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(on);
+
+    const W = laid({ moons: { b: 2 }, weights: { a: 40 } });
+    expect(c.offerModel(W, 2000)).toBe('held');
+    c.update(3000);
+    expect(c.glide()).toBeNull();
+    expect(placesOf(c.shown()!)).toEqual(on);
+    c.update(BEAT);
+    expect(c.shown()).toBe(W);
   });
 });
 

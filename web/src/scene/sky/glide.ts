@@ -15,12 +15,34 @@ export function placesOf(m: SkyModel): Map<string, PlanetPlace> {
   return new Map(m.planets.map((p) => [p.id, p.place]));
 }
 
+const samePlace = (a: PlanetPlace, b: PlanetPlace): boolean => a.radius === b.radius && a.slot === b.slot && a.dir.az === b.dir.az && a.dir.el === b.dir.el;
+
 /** True when the model has exactly these planets, each at exactly this place and size: no re-rank to show. */
 export function samePlaces(places: ReadonlyMap<string, PlanetPlace>, m: SkyModel): boolean {
   if (places.size !== m.planets.length) return false;
   for (const p of m.planets) {
     const q = places.get(p.id);
-    if (q === undefined || q.radius !== p.place.radius || q.slot !== p.place.slot || q.dir.az !== p.place.dir.az || q.dir.el !== p.place.dir.el) return false;
+    if (q === undefined || !samePlace(q, p.place)) return false;
+  }
+  return true;
+}
+
+/** True when the model has exactly these planets, each in the same slot at the same size (wherever it is placed). */
+export function sameSeats(places: ReadonlyMap<string, PlanetPlace>, m: SkyModel): boolean {
+  if (places.size !== m.planets.length) return false;
+  for (const p of m.planets) {
+    const q = places.get(p.id);
+    if (q === undefined || q.slot !== p.place.slot || q.radius !== p.place.radius) return false;
+  }
+  return true;
+}
+
+/** True when two layouts have exactly the same planets, each at exactly the same place and size. */
+export function sameLayout(a: ReadonlyMap<string, PlanetPlace>, b: ReadonlyMap<string, PlanetPlace>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, p] of a) {
+    const q = b.get(id);
+    if (q === undefined || !samePlace(p, q)) return false;
   }
   return true;
 }
