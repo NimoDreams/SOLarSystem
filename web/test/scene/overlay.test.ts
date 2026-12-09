@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SCENE } from '../../src/scene/legend.js';
-import { PALETTE, TYPE } from '../../src/scene/palette.js';
+import { HINT_TEXT, SCENE } from '../../src/scene/legend.js';
+import { ink, PALETTE, TYPE } from '../../src/scene/palette.js';
 import { globeExtent } from '../../src/scene/render/globe.js';
 import { createOverlay, highlightCountText, ORBIT_STYLE, textPx, VEIL, type OverlayScene } from '../../src/scene/render/overlay.js';
 import { piecePosition } from '../../src/scene/sky/belt.js';
@@ -10,7 +10,7 @@ import type { Box } from '../../src/scene/sky/labels.js';
 import { strokeLaunchpad } from '../../src/scene/sky/launchpadIcon.js';
 import { factoryDirs } from '../../src/scene/sky/layout.js';
 import { project } from '../../src/scene/sky/project.js';
-import type { Camera, Highlight, Hit, Selection, SkyConstellation, SkyPlanet, Viewport } from '../../src/scene/types.js';
+import type { Camera, Highlight, Hit, NameTarget, Selection, SkyConstellation, SkyPlanet, Viewport } from '../../src/scene/types.js';
 import { constellation, model, moon, pieces, planet, star } from './sky-fixtures.js';
 
 // The launchpads are drawn by the real strokeLaunchpad, watched.
@@ -53,6 +53,9 @@ function recorder(o: { perPx?: boolean } = {}) {
   const ops: Op[] = [];
   const rects: Array<{ colour: string; width: number }> = [];
   const lines: Array<[number, number]> = [];
+  /** Each stroked path: the points its moveTo and lineTo calls passed through since its beginPath, with its colour and width. */
+  const paths: Array<{ colour: string; width: number; points: Array<[number, number]> }> = [];
+  let path: Array<[number, number]> = [];
   const state = { globalAlpha: 1, globalCompositeOperation: 'source-over', strokeStyle: '#000000', fillStyle: '#000000', shadowBlur: 0, shadowColor: '', lineWidth: 1, font: '', textAlign: 'start', textBaseline: 'alphabetic' };
   const saved: Array<typeof state> = [];
   const ctx = new Proxy(state as Record<string, unknown>, {
@@ -65,9 +68,15 @@ function recorder(o: { perPx?: boolean } = {}) {
       if (key === 'stroke')
         return () => {
           ops.push({ op: 'stroke', alpha: state.globalAlpha });
+          paths.push({ colour: state.strokeStyle, width: state.lineWidth, points: path });
           strokes.push({ alpha: state.globalAlpha, colour: state.strokeStyle, blur: state.shadowBlur, width: state.lineWidth });
         };
-      if (key === 'moveTo' || key === 'lineTo') return (x: number, y: number) => lines.push([x, y]);
+      if (key === 'beginPath') return () => void (path = []);
+      if (key === 'moveTo' || key === 'lineTo')
+        return (x: number, y: number) => {
+          lines.push([x, y]);
+          path.push([x, y]);
+        };
       if (key === 'strokeRect') return () => rects.push({ colour: state.strokeStyle, width: state.lineWidth });
       if (key === 'fillText')
         return (text: string, x: number, y: number) => {
@@ -84,7 +93,7 @@ function recorder(o: { perPx?: boolean } = {}) {
       return true;
     },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, strokes, texts, calls, ops, rects, lines, gold: () => strokes.filter((s) => s.colour === PALETTE['--gold']) };
+  return { ctx, strokes, texts, calls, ops, rects, lines, paths, gold: () => strokes.filter((s) => s.colour === PALETTE['--gold']) };
 }
 
 function scene(c: SkyConstellation[], o: { selection?: Partial<Selection>; timeSec?: number; cam?: Camera; fonts?: boolean } = {}): OverlayScene {
@@ -1506,5 +1515,336 @@ describe('the selected planet covers the moons behind it; asteroids show on top 
     for (const n of names) expect(n.at, n.text).toBeGreaterThan(last);
     // And nothing is cleared after the first name.
     expect(ops.slice(Math.min(...names.map((n) => n.at))).some(isClear)).toBe(false);
+  });
+});
+
+describe('the turn hint\u2019s words (close-up round, 1)', () => {
+  const SUB = TYPE['--size-sub-label'];
+  /** A planet at (800, 450), 1 css px per reference px, its belt flat: no belt pieces, no issuer note, moons on one orbit standing still. */
+  const held = (moons: SkyPlanet['moons']): SkyPlanet =>
+    planet('hp', { az: 10, el: 20 }, 30, { rings: [{ colour: PALETTE['--ink'], issuer: '', radius: 35, width: 2 }], moons });
+  const lone = held([moon('m0', 3.91, Math.PI / 2, { name: 'Io', speed: 0 })]);
+  /** A moon whose name lies on the place below the right-hand arrowhead, and one whose name lies on the left-hand place. */
+  const onRight = moon('m1', 3.91, 0.35, { name: 'Phobos', speed: 0 });
+  const onLeft = moon('m2', 3.91, Math.PI - 0.35, { name: 'Deimos', speed: 0 });
+  /** A selected planet with a belt, two named issuers and three named moons. */
+  const full = planet('sel', { az: 10, el: 20 }, 30, {
+    bodies: 12,
+    rings: [{ colour: PALETTE['--ink'], issuer: 'Issued by xStocks and Backed', radius: 35, width: 2.56 }],
+    pieces: pieces([
+      { mint: 'p1', t: 0.2, phase: 0 },
+      { mint: 'p2', t: 0.9, phase: 2 },
+    ]),
+    moons: [
+      moon('f1', 2.95, 0, { name: 'Phobos', speed: 0.12, radius: 6 }),
+      moon('f2', 3.43, 2.1, { name: 'Deimos', speed: 0.1, radius: 5 }),
+      moon('f3', 3.91, 4.2, { name: 'Callisto', speed: 0.08, radius: 4 }),
+    ],
+  });
+  function sky(p: SkyPlanet, o: { timeSec?: number; turnHint?: boolean; fonts?: boolean; turn?: number } = {}): OverlayScene {
+    return {
+      ...(o.turn === undefined ? {} : { stance: () => ({ lag: 0, turn: o.turn! }) }),
+      model: model([p]),
+      placed: { x: Float32Array.of(800), y: Float32Array.of(450), px: Float32Array.of(1), k: Float32Array.of(1), seen: Uint8Array.of(1) },
+      cam: { ...CAM, zoom: 1 },
+      vp: VP,
+      selection: { ...NONE, planet: p.id },
+      timeSec: o.timeSec ?? 0,
+      fonts: o.fonts ?? true,
+      changed: true,
+      turnHint: o.turnHint ?? true,
+    };
+  }
+  function run(sc: OverlayScene, overlay = createOverlay()) {
+    const r = recorder({ perPx: true });
+    overlay.draw(r.ctx, sc);
+    return r;
+  }
+  type R = ReturnType<typeof recorder>;
+  type Text = R['texts'][number];
+  function boxOf(t: Text): Box {
+    const h = sizeOf(t.font);
+    const w = (7 * t.text.length * h) / SUB;
+    const x = t.align === 'right' ? t.x - w : t.align === 'center' ? t.x - w / 2 : t.x;
+    const y = t.baseline === 'middle' ? t.y - h / 2 : t.baseline === 'top' ? t.y : Number.NaN;
+    return { x, y, w, h };
+  }
+  const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const words = (r: R): Text[] => r.texts.filter((t) => t.text === HINT_TEXT);
+  /** The two arrowheads as drawn: the gold paths of three points at the arrowheads' width (the notes' gold leader has its own). */
+  const arrowheads = (r: R) => r.paths.filter((q) => q.colour === PALETTE['--gold'] && q.points.length === 3 && q.width === 1.3);
+  /** The right-hand and left-hand arrowheads, by their tips (the middle point). */
+  function heads(r: R) {
+    const all = arrowheads(r);
+    expect(all).toHaveLength(2);
+    const [a, b] = all.map((q) => ({ tip: q.points[1]!, low: Math.max(...q.points.map((pt) => pt[1])) }));
+    return a!.tip[0] > b!.tip[0] ? { right: a!, left: b! } : { right: b!, left: a! };
+  }
+  /** Whether a text sits below an arrowhead: its top at or under the arrowhead's lowest point, its box across the tip. */
+  function below(t: Text, head: { tip: [number, number]; low: number }): boolean {
+    const b = boxOf(t);
+    return b.y >= head.low && b.y - head.low <= SUB && b.x < head.tip[0] && head.tip[0] < b.x + b.w;
+  }
+
+  it('says HINT_TEXT, the constant', () => {
+    expect(HINT_TEXT).toBe('Drag to rotate');
+  });
+
+  it('draws the words once, in gold italic at the sub-label size, below the right-hand arrowhead', () => {
+    const r = run(sky(lone));
+    const w = words(r);
+    expect(w).toHaveLength(1);
+    expect(w[0]!.colour).toBe(PALETTE['--gold']);
+    expect(w[0]!.font).toMatch(/^italic /);
+    expect(sizeOf(w[0]!.font)).toBe(SUB);
+    expect(below(w[0]!, heads(r).right)).toBe(true);
+  });
+
+  it('fades with the arrowheads at their alpha, and is steady under reduced motion', () => {
+    for (const t of [0, 0.5, 1, 1.5]) {
+      const r = run(sky(lone, { timeSec: t }));
+      const alpha = r.strokes.filter((x) => x.colour === PALETTE['--gold'])[0]!.alpha;
+      expect(words(r)[0]!.alpha, `at ${t}`).toBe(alpha);
+    }
+    expect(words(run(sky(lone, { timeSec: 1 })))[0]!.alpha).toBeCloseTo(SCENE.hintAlphaMin, 9);
+    for (const t of [0, 0.5, 1, 1.5]) expect(words(run(sky(lone, { timeSec: t }), createOverlay({ reducedMotion: true })))[0]!.alpha).toBe(1);
+  });
+
+  it('goes below the left-hand arrowhead when a name takes the right-hand place; with both taken it is left out and the arrowheads stay', () => {
+    const right = run(sky(held([onRight])));
+    expect(right.texts.some((t) => t.text === 'Phobos')).toBe(true);
+    const w = words(right);
+    expect(w).toHaveLength(1);
+    expect(below(w[0]!, heads(right).left)).toBe(true);
+    expect(overlap(boxOf(w[0]!), boxOf(right.texts.find((t) => t.text === 'Phobos')!))).toBe(false);
+    // Unblocked, the right-hand place would have covered the name: the fixture does block it.
+    const free = run(sky(lone));
+    expect(overlap(boxOf(words(free)[0]!), boxOf(right.texts.find((t) => t.text === 'Phobos')!))).toBe(true);
+
+    const both = run(sky(held([onRight, onLeft])));
+    expect(both.texts.filter((t) => t.text === 'Phobos' || t.text === 'Deimos')).toHaveLength(2);
+    expect(words(both)).toEqual([]);
+    expect(arrowheads(both)).toHaveLength(2);
+  });
+
+  it('gives way to a leader line where the line, not its note, lies on the left-hand place', () => {
+    // A belt tilted so its inner left end sits below its outer one: the "oldest" leader runs down through the place
+    // below the left-hand arrowhead, and its text ends lower; a still moon's name takes the right-hand place.
+    const tilt = 0.3;
+    const blocker = moon('mb', 2.7, 0.5, { name: 'Phobos', speed: 0 });
+    const base = held([blocker]);
+    const belted: SkyPlanet = {
+      ...base,
+      belt: { ...base.belt, inner: 1.55, outer: 2.7, squash: 0.4, tilt },
+      pieces: pieces([{ mint: 'p1', t: 0.5, phase: 1.5 }]),
+    };
+    const bare: SkyPlanet = { ...belted, pieces: pieces([]) };
+    const control = run(sky(bare));
+    // Without the belt's notes the words go left, so the right-hand place is taken and the left-hand one is free.
+    const w = words(control);
+    expect(w).toHaveLength(1);
+    expect(below(w[0]!, heads(control).left)).toBe(true);
+    const r = run(sky(belted));
+    // With them, the place the words took crosses the "oldest" leader but none of the notes' texts.
+    for (const t of r.texts) expect(overlap(boxOf(w[0]!), boxOf(t)), t.text).toBe(false);
+    expect(r.texts.map((t) => t.text)).toEqual(expect.arrayContaining(['new arrivals', 'oldest', 'Phobos']));
+    expect(words(r)).toEqual([]);
+    expect(arrowheads(r)).toHaveLength(2);
+  });
+
+  it('gives way to a moon\u2019s disc: right-hand place covered goes left, both covered is left out, the moon turned away is back at the right', () => {
+    // Big still moons just above each end: their names sit level with them, clear of the words; their discs reach down
+    // over the place below the arrowhead (with the halo and rim round them).
+    const right = moon('mr', 3.91, -0.15, { name: 'Ra', speed: 0, radius: 16 });
+    const left = moon('ml', 3.91, Math.PI + 0.15, { name: 'Lu', speed: 0, radius: 16 });
+    /** Whether a box overlaps the disc of radius r round (cx, cy). */
+    const onDisc = (b: Box, cx: number, cy: number, r: number): boolean => {
+      const nx = Math.max(b.x, Math.min(cx, b.x + b.w));
+      const ny = Math.max(b.y, Math.min(cy, b.y + b.h));
+      return Math.hypot(nx - cx, ny - cy) < r;
+    };
+    const discOf = (m: SkyPlanet['moons'][number], turn = 0) => {
+      const at = moonPosition(held([m]).belt, m, 0, turn);
+      return { x: 800 + at.x * 30, y: 450 + at.y * 30, r: m.radius };
+    };
+    // The fixture: the free right-hand place lies over the right moon's disc, and its name does not block it.
+    const free = words(run(sky(lone)))[0]!;
+    const dr = discOf(right);
+    expect(onDisc(boxOf(free), dr.x, dr.y, dr.r)).toBe(true);
+
+    const one = run(sky(held([right])));
+    expect(one.texts.some((t) => t.text === 'Ra')).toBe(true);
+    const w = words(one);
+    expect(w).toHaveLength(1);
+    expect(below(w[0]!, heads(one).left)).toBe(true);
+    expect(onDisc(boxOf(w[0]!), dr.x, dr.y, dr.r + 2)).toBe(false);
+
+    const both = run(sky(held([right, left])));
+    expect(words(both)).toEqual([]);
+    expect(arrowheads(both)).toHaveLength(2);
+
+    // Turned a quarter round, the right moon is near the bottom of its orbit: the right-hand place is free again.
+    const turned = run(sky(held([right]), { turn: Math.PI / 2 }));
+    const back = words(turned);
+    expect(back).toHaveLength(1);
+    expect(below(back[0]!, heads(turned).right)).toBe(true);
+    const dt = discOf(right, Math.PI / 2);
+    expect(onDisc(boxOf(back[0]!), dt.x, dt.y, dt.r + 2)).toBe(false);
+  });
+
+  it('a moon behind the globe blocks nothing', () => {
+    // A flat orbit puts the moon's centre behind the globe at the top of it; so big a disc would reach over both places.
+    const hidden = moon('mh', 3.91, -Math.PI / 2, { name: 'Nyx', speed: 0, radius: 80 });
+    const base = held([hidden]);
+    const p: SkyPlanet = { ...base, belt: { ...base.belt, squash: 0.2, tilt: 0 } };
+    expect(moonBehindGlobe(p, moonPosition(p.belt, hidden, 0))).toBe(true);
+    const r = run(sky(p));
+    const w = words(r);
+    expect(w).toHaveLength(1);
+    expect(below(w[0]!, heads(r).right)).toBe(true);
+  });
+
+  it('never covers the label, a moon name, a note or a leader line, and moves nothing that is drawn, at every timeSec from 0 to 600 in steps of 10', () => {
+    const NOTE_LINES = new Set([PALETTE['--gold'], ink(0.6)]);
+    const sides = new Set<string>();
+    const ov = createOverlay();
+    const offOv = createOverlay();
+    for (let t = 0; t <= 600; t += 10) {
+      const r = run(sky(full, { timeSec: t }), ov);
+      const off = run(sky(full, { timeSec: t, turnHint: false }), offOv);
+      // Everything else is drawn where it is without the hint.
+      expect(r.texts.filter((x) => x.text !== HINT_TEXT), `at ${t}`).toEqual(off.texts);
+      const w = words(r);
+      expect(w.length, `at ${t}`).toBeLessThanOrEqual(1);
+      if (w.length === 0) {
+        sides.add('none');
+        continue;
+      }
+      const box = boxOf(w[0]!);
+      const h = heads(r);
+      sides.add(below(w[0]!, h.right) ? 'right' : below(w[0]!, h.left) ? 'left' : 'elsewhere');
+      for (const x of r.texts) if (x.text !== HINT_TEXT) expect(overlap(box, boxOf(x)), `${x.text} at ${t}`).toBe(false);
+      // Nor a moon drawn this frame, with its halo.
+      for (const m of full.moons) {
+        const at = moonPosition(full.belt, m, t);
+        if (moonBehindGlobe(full, at)) continue;
+        const cx = 800 + at.x * 30;
+        const cy = 450 + at.y * 30;
+        const nx = Math.max(box.x, Math.min(cx, box.x + box.w));
+        const ny = Math.max(box.y, Math.min(cy, box.y + box.h));
+        expect(Math.hypot(nx - cx, ny - cy), `${m.mint} at ${t}`).toBeGreaterThanOrEqual(m.radius + 2);
+      }
+      // A leader line: a note's line, gold for "new arrivals" and ink for the rest (the arrowheads are the other gold paths).
+      const heads2 = arrowheads(r);
+      const leaders = r.paths.filter((q) => NOTE_LINES.has(q.colour) && !heads2.includes(q));
+      expect(leaders).toHaveLength(3);
+      for (const q of leaders)
+        for (let i = 1; i < q.points.length; i++) {
+          const [ax, ay] = q.points[i - 1]!;
+          const [bx, by] = q.points[i]!;
+          for (let k = 0; k <= 40; k++) {
+            const x = ax + ((bx - ax) * k) / 40;
+            const y = ay + ((by - ay) * k) / 40;
+            expect(x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h, `leader at ${t}`).toBe(false);
+          }
+        }
+    }
+    expect(sides.has('elsewhere')).toBe(false);
+    expect(sides.has('right')).toBe(true);
+  });
+
+  it('is not drawn with turnHint off, on the strip, before the fonts have loaded, or for a planet with nothing to turn', () => {
+    expect(words(run(sky(lone, { turnHint: false })))).toEqual([]);
+    expect(words(run(sky(lone), createOverlay({ reducedMotion: false, compact: true })))).toEqual([]);
+    expect(words(run(sky(lone, { fonts: false })))).toEqual([]);
+    const bare = planet('bare', { az: 10, el: 20 }, 30, { rings: [{ colour: PALETTE['--ink'], issuer: '', radius: 35, width: 2 }] });
+    const r = run(sky(bare));
+    expect(words(r)).toEqual([]);
+    expect(r.texts.map((t) => t.text)).toEqual(['BARE', '0 bodies']);
+  });
+});
+
+describe('the overlay hands pick the names it drew (close-up round, 6)', () => {
+  type R = ReturnType<typeof recorder>;
+  /** The box a recorded text covers, as the recorder measures it (7 px a character), with a middle baseline. */
+  const covers = (r: R, text: string) => {
+    const t = r.texts.find((x) => x.text === text)!;
+    const w = 7 * text.length;
+    return { x: t.align === 'right' ? t.x - w : t.align === 'center' ? t.x - w / 2 : t.x, y: t.y, w };
+  };
+  function check(b: NameTarget, r: R, text: string): void {
+    const c = covers(r, text);
+    expect(b.x).toBeCloseTo(c.x, 6);
+    expect(b.w).toBeCloseTo(c.w, 6);
+    // Level with the text, its middle on the text's middle, as tall as a line of it.
+    expect(b.y + b.h / 2).toBeCloseTo(c.y, 6);
+    expect(b.h).toBeGreaterThanOrEqual(sizeOf(r.texts.find((x) => x.text === text)!.font));
+  }
+
+  it('one constellation box per name drawn, at the name, with the constellation’s id', () => {
+    const ov = createOverlay();
+    const r = recorder();
+    ov.draw(r.ctx, scene([solana]));
+    const names = ov.names();
+    expect(names.map((n) => [n.kind, n.id])).toEqual([['constellation', 'solana']]);
+    check(names[0]!, r, 'Solana');
+  });
+
+  it('with a constellation selected on the wide sky, one star box per ticker drawn, by the star’s id, not its text', () => {
+    const ov = createOverlay();
+    const r = recorder();
+    ov.draw(r.ctx, scene([solana], { selection: { constellation: 'solana' } }));
+    const names = ov.names();
+    const stars = names.filter((n) => n.kind === 'star');
+    expect(stars.map((n) => n.id).sort()).toEqual(['a', 'b']);
+    check(stars.find((n) => n.id === 'a')!, r, 'A');
+    check(stars.find((n) => n.id === 'b')!, r, 'B');
+    expect(names.filter((n) => n.kind === 'constellation').map((n) => n.id)).toEqual(['solana']);
+    check(names.find((n) => n.kind === 'constellation')!, r, 'Solana');
+  });
+
+  it('nothing for a name not drawn: before the fonts load, behind the viewer, or a ticker left to the selected star’s label', () => {
+    const ov = createOverlay();
+    ov.draw(recorder().ctx, scene([solana], { fonts: false }));
+    expect(ov.names()).toEqual([]);
+    ov.draw(recorder().ctx, scene([solana], { cam: { az: 190, tilt: -20, zoom: 1 } }));
+    expect(ov.names()).toEqual([]);
+    const r = recorder();
+    ov.draw(r.ctx, scene([solana], { selection: { constellation: 'solana', star: 'a' } }));
+    // The selected star carries its own label, not a ticker: only b's ticker is a target.
+    expect(ov.names().filter((n) => n.kind === 'star').map((n) => n.id)).toEqual(['b']);
+  });
+
+  it('a ticker left out for want of room is no target: the star boxes are the tickers drawn', () => {
+    // Five seated stars packed close round one point: not every ticker finds a free side.
+    const packed = constellation(
+      'packed',
+      { az: 10, el: 23 },
+      [{ az: 0, el: 0 }, { az: 0.3, el: 0 }, { az: -0.3, el: 0 }, { az: 0, el: 0.3 }, { az: 0, el: -0.3 }],
+      [[0, 1], [0, 2], [0, 3], [0, 4]],
+      ['s0', 's1', 's2', 's3', 's4'],
+    );
+    const ov = createOverlay();
+    const r = recorder();
+    ov.draw(r.ctx, scene([packed], { selection: { constellation: 'packed' } }));
+    const tickers = r.texts.filter((t) => /^S\d$/.test(t.text)).map((t) => t.text.toLowerCase());
+    expect(tickers.length).toBeLessThan(5);
+    expect(ov.names().filter((n) => n.kind === 'star').map((n) => n.id).sort()).toEqual(tickers.sort());
+  });
+
+  it('on the strip the name is a target and no ticker is', () => {
+    const ov = createOverlay({ reducedMotion: false, compact: true });
+    ov.draw(recorder().ctx, scene([solana], { selection: { constellation: 'solana' } }));
+    expect(ov.names().map((n) => [n.kind, n.id])).toEqual([['constellation', 'solana']]);
+  });
+
+  it('keeps one array and its boxes from frame to frame', () => {
+    const ov = createOverlay();
+    ov.draw(recorder().ctx, scene([solana], { selection: { constellation: 'solana' } }));
+    const first = ov.names();
+    const boxes = [...first];
+    ov.draw(recorder().ctx, scene([solana], { selection: { constellation: 'solana' } }));
+    expect(ov.names()).toBe(first);
+    for (const b of ov.names()) expect(boxes).toContain(b);
   });
 });

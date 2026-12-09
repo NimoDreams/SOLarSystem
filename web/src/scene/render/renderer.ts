@@ -505,6 +505,9 @@ export const createRenderer: RendererFactory = (host, o) => {
     setTurnHint(on) {
       hint = on;
     },
+    names() {
+      return overlay.names();
+    },
     setHighlight(h) {
       if (h === highlight) return;
       highlight = h;

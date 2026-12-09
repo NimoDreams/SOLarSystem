@@ -733,10 +733,12 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     const drawn = compact ? { ...seen, planets: seen.planets.map((p) => ({ ...p, moons: [], pieces: NO_PIECES })) } : seen;
     // The selected planet's moons and pieces are where its stance puts them: held, and turned by hand.
     const stance = s.selection.planet === null ? AT_REST : controller.stance(s.selection.planet);
-    const hit = pick(drawn, s.camera, state.vp, x, y, s.selection.planet, state.time, stance);
+    // The names the overlay drew last frame are targets too (close-up round, 6).
+    const names = state.renderer?.names();
+    const hit = pick(drawn, s.camera, state.vp, x, y, s.selection.planet, state.time, stance, names);
     if (hit?.kind !== 'body' || rows.current?.id === hit.companyId) return hit;
     const beltless = { ...drawn, planets: drawn.planets.map((p) => (p.id === hit.companyId ? { ...p, pieces: NO_PIECES } : p)) };
-    return pick(beltless, s.camera, state.vp, x, y, s.selection.planet, state.time, stance);
+    return pick(beltless, s.camera, state.vp, x, y, s.selection.planet, state.time, stance, names);
   };
 
   const tipFor = (hit: Hit, x: number, y: number): Tip | null => {

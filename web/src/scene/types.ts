@@ -124,6 +124,20 @@ export type Hit =
   | { kind: 'launchpad'; dex: string };
 
 /**
+ * A name the overlay drew last frame, as a target (close-up round, 6): a constellation's name, or a ticker beside one of
+ * a selected constellation's stars. `id` is the constellation's or the star's id, never the text drawn. The box is in
+ * css px: its top left corner and its size.
+ */
+export interface NameTarget {
+  kind: 'constellation' | 'star';
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
  * What is selected and what the pointer is over: a planet's id, a coin's mint on that planet, a star's id, a
  * constellation's id, a launchpad's dex id. A launchpad is exclusive with all the others.
  */
@@ -175,6 +189,8 @@ export interface SkyRenderer {
   setStances(of: (planetId: string) => Readonly<Stance>): void;
   /** Whether the selected planet shows its turn hint (round-two design, 5): on until it is first turned. */
   setTurnHint(on: boolean): void;
+  /** The names drawn in the last frame, as targets for `pick` (close-up round, 6). Read it at once: the next frame reuses it. */
+  names(): ReadonlyArray<NameTarget>;
   /** The drawing area in css px and the device pixel ratio to draw at. */
   resize(vp: Viewport, dpr: number): void;
   /**
