@@ -1,0 +1,207 @@
+# Systems that never overlap, in four rows: design
+
+Date: 8 Dec 2026. Status: approved by the owner on 8 Dec 2026. Site only; ends in tag `site-v10`.
+
+## Intent
+
+`site-v9` (the orbit cut and cap, `2026-12-08-orbit-cut-and-cap-design.md`) tidies the places where two planets'
+systems overlap. The owner's words on seeing it: "a large improvement and a step in the right direction, but to be
+frank I think I just want the planets to not have any overlap at all." The owner has also had feedback that a fourth
+row at the bottom of the band would fill the view better, so the fourth row is wanted for its own sake.
+
+This reverses a decision. Round one and the cut-and-cap design both rejected "making room in the layout". The owner
+now asks for exactly that.
+
+## Goals
+
+1. **No overlap.** At rest (no glide under way), no planet's system touches another's. A system is everything the
+   planet draws around itself: its globe, its issuer ring, its belt, its moon orbits and the moons on them.
+2. **Four rows.** The band gains a fourth row below the present three.
+3. **Launchpads below the band.** They move down so they stay below the lowest row.
+4. **Room as needed (the owner's choice).** Each planet takes the room its system needs now. When a system grows or
+   shrinks, its neighbours glide to make or take up the room.
+
+## Non-goals
+
+- Changing planet sizes, moon sizes, belts, the heat order, or which planet is hottest in front.
+- Keeping labels, a surging planet's halo, a launch's flight or its landing ring out of a neighbour's system. Labels
+  keep today's rule (a label that would run into a bigger planet shows on pointing).
+- Anything in `recorder/`, `infra/`, `shared/` or the published file shapes.
+- Removing the cut. It stays, as the safety net (below).
+
+## Anti-goals
+
+- A moon, line or count drawn that is not in the data this minute.
+- A sky that visibly shuffles all the time. A system changing size moves only planets in its own row, and only
+  sideways.
+- The hottest planet leaving azimuth 0, or the hottest few no longer sitting together in front.
+- A drop below 60 fps headless at 1600 x 900, 1280 x 720 and 375 x 812.
+- A fourth script, or anything the live Content-Security-Policy would refuse.
+
+## Approaches
+
+1. **Row by row (chosen by the owner, 8 Dec 2026).** Planets are dealt to the rows as now. Along a row each planet
+   claims the width of its system; rows sit far enough apart that neighbouring rows cannot touch. No overlap is true
+   by construction and is simple to test; a growing system moves only its own row. Cost: the up-and-down nudge
+   shrinks for big systems, so rows read a little more regular.
+2. **Nudge apart.** Keep today's loose placement and push overlapping systems apart until none touch. Loosest look,
+   but hard to prove it settles, and one growing system can ripple through several rows.
+3. **Pack hottest first.** Place each planet in the free spot nearest the front. Guaranteed and dense, but one new
+   moon can send a planet somewhere quite different and the rows stop reading as rows.
+
+On what a growing system does to its neighbours the owner chose **room as needed** over **fixed room** (every planet
+reserving the capped reach whether or not it has moons: nothing ever moves for a moon, but the sky is sparser).
+
+On planets with a dozen or more moons the owner chose a **hard cap** (below) over rows that stretch apart for a
+giant, and over fixed rows with the cut tidying a giant's overlap: with the hard cap the rows never move up or down
+and the guarantee has no exception.
+
+## The design
+
+### A system's box
+
+- A planet's **reach** is as `systemReach` in `web/src/scene/sky/reach.ts` has it: its outermost moon orbit, or its
+  belt's outer edge when that is further out, in scene units (reference pixels at the landing zoom), independent of
+  the camera.
+- Its **extent** is what the layout keeps clear, measured from the planet's centre: the reach plus, when it has
+  moons, the radius of the largest moon that planet could carry (a moon is drawn centred on its orbit, so it sticks
+  out), or the issuer ring's outer edge, or the globe's radius, whichever is greatest. A planet with no belt pieces
+  and no moons still has an extent. (My call: the largest possible moon, not the moon there now, so that a moon's
+  volume changing minute by minute never moves a planet.)
+- Sideways the box is the full extent each way. (My call: the true sideways size of the tilted, squashed ellipse is a
+  little less, but the full extent is simpler and leaves a little air.)
+- Up and down the box is the tilted, squashed ellipse's real height for that planet (its own tilt and squash, as
+  `systemEdge` uses them), which is at most about 0.52 of the extent, and never less than the globe and ring.
+- A new number, `SCENE.systemGap` (start at 6 reference px), is the clear space kept between two boxes. It is at
+  least twice `SCENE.orbitClear`, so the cut never has anything to do at rest.
+
+### Along a row
+
+- Slots are dealt to rows in turn exactly as now (slot k to row k mod 4), and within a row the first planet sits at
+  the row's start, the next to its right, the next to its left, and so on outward.
+- Each planet's **claim** is the angle its box's width plus the gap takes up at its row's elevation (wider in
+  azimuth the further the row is from eye level). The claim replaces today's `radius * arcPerRadius + arcBase`.
+- A row's spare angle (360 degrees less the sum of its claims) is shared out. (My call: shared in proportion to
+  today's claim, `radius * arcPerRadius + arcBase`, so the spread of big and small planets round the circle looks as
+  it does now; those two numbers stay for that.)
+- Each planet sits in the middle of its arc (claim plus its share of the spare) and is nudged sideways as now, but
+  never by more than half its share of the spare, so its box stays inside its arc. The hottest keeps azimuth 0.
+- The row starts are shifted as now (`rowStartShift`), so nothing stacks in columns.
+
+### Hard cap
+
+- No system reaches further than a planet with `SCENE.moonOrbitFull` (6) moons: 5.35 planet radii. Past 6 moons the
+  outermost orbit stays there and the orbits are spaced evenly between the first and it, however many there are.
+- `SCENE.moonOrbitStepMin` goes: `site-v9` never packed orbits closer than 0.24 radii and let the reach grow again
+  past 11 moons. Now a planet with 12 moons has them 0.22 apart and one with 20 moons 0.13 apart. No moon is left
+  out and no two share an orbit. The cost, accepted by the owner: a planet with very many moons shows its orbits as
+  a dense band until it is selected and zoomed.
+- So the tallest box there can ever be is that of the largest planet (`radiusMax`) with 6 or more moons, at the
+  greatest tilt and squash: about 11 degrees tall, counting the moon on its outermost orbit.
+
+### Between rows
+
+- Rows are 11.5 degrees apart, not 10: `SCENE.rowElevationsDeg` becomes `[2.5, 14, -9, -20.5]` (middle, upper,
+  lower, lowest). (Corrected while planning, 8 Dec 2026: the approved text said 11 degrees and `[3, 14, -8, -19]`,
+  which left out the moon on the outermost orbit and so failed the rule in the next bullet.) Slot 3, the fourth hottest planet, starts the lowest row. (My call on its start: shifted to the right
+  like the upper row, by a different share, so it does not sit straight under the lower row's start. The share is
+  tuned in the look.)
+- The rows never move. A test holds the numbers to the rule: two of the tallest possible boxes plus
+  `SCENE.systemGap` fit in the distance between neighbouring rows.
+- The up-and-down nudge of a planet (`rowElJitterDeg`, 3.3 degrees) is cut down for that planet so that its box,
+  nudged, stays within its row's band. A row's band is the space between the midlines to the rows above and below,
+  less half of `SCENE.systemGap` on each side. A big system is nudged little or not at all; a small planet as much
+  as now.
+- So two boxes in neighbouring rows are always at least the gap apart, wherever they sit along their rows.
+- The upper row's tallest box tops out at about +19.5 degrees, just under the constellations' lowest point (19.7).
+
+### When it does not fit
+
+- If one row's claims add to more than 360 degrees, that row's claims are scaled down to fit and its systems may
+  overlap. Then, and during glides and holds, the cut of `site-v9` does what it does now. With four rows there is
+  room for over 60 systems of the largest size, so this is not expected on live data.
+
+### Moving
+
+- Today a new layout goes on screen only at the re-rank beat (`rerankEverySec`, 300 s) and glides over
+  `rerankGlideSec` (3 s). That stays for changes of order.
+- Only two things make room at once: a planet's number of moons changing, and its belt appearing or emptying. Then
+  the planets are laid out again in the order and at the globe sizes now on screen, with the new systems, and glide
+  there over the same 3 seconds. (My call: waiting for the beat would leave an overlap on screen for up to five
+  minutes.) A planet's globe size and the order still change only at the beat, so the sky does not shuffle every
+  minute; the layout is therefore fed the order and sizes on screen, not the newest.
+- The present holds stay: no layout goes on screen while the pointer is down or a planet is selected (my call: the
+  sky moving under the pointer or away from a selected planet is worse than a short overlap). A system that grows
+  during a hold overlaps until the hold ends, and the cut covers it. Goal 1 is about the sky at rest and not held.
+- With reduced motion, places change without a glide, as now.
+- During any glide planets may pass close to or through each other, as now (visual direction, "still open: the
+  re-rank glide"); the cut covers it. Goal 1 is about the sky at rest.
+- A selected planet is followed as it glides, as now.
+
+### Launchpads
+
+- `SCENE.factoryElevationDeg` goes from -15 to -29 (my call: 8.5 degrees below the lowest row, as now 8 below the
+  lower, and clear of its tallest box, which ends at about -26). The tilt limit of 30 degrees still reaches them. Their azimuths do not change. The tilt limit stays 30 degrees.
+- At 1600 x 900 the landing view reaches to about 25 degrees below eye level and the compass strip covers the
+  bottom of it, so at landing the launchpads are out of view and come in with a small drag upward, a launchpad's
+  name on a card, or Page Down past the last planet. The lowest row is in view. Left for the owner's eye: whether
+  the landing view should start tilted a few degrees down so launchpads show at once.
+- A launch's flight starts from its launchpad's new place; nothing else about flights changes.
+
+### The cut and the cap
+
+- The cap becomes hard, as above.
+- The cut's code and tests are unchanged. At rest and not held it has nothing to cut.
+
+### Words
+
+- "How it works": "three loose rows" becomes "four" by itself (the sentence counts `rowElevationsDeg`). One sentence
+  is added where it describes the rows: planets are spaced so that no planet's belt or moons reach into another's,
+  and when a planet gains or loses a moon its neighbours in the row move a little to keep it so.
+- The sentence about the cap now says a planet with more than 6 moons reaches no further than one with 6, however
+  many it has.
+- The two sentences about the cut are reworded to say when it can still be seen: while planets are moving to new
+  places.
+- `docs/visual-direction.md`: the table row for launchpads, the note on rows and the "as built" paragraph on the
+  layout. `docs/demo-script.md` and the runbook's "three loose rows" and where the launchpad is found at landing.
+
+## Constraints
+
+Every hard rule of plans 1 to 9 stands: public repository with nothing personal or secret; no CoinGecko call; no
+`aws` or `cdk`; no logo artwork; published text rendered as text only; exactly three scripts; Node 24; no raw
+control, bidi or zero-width characters; every number that shapes the scene in `SCENE`; nothing drawn or counted that
+is not in the data this minute. Feature freeze is 13 Dec 2026.
+
+## Checking
+
+- Tests of the layout as a pure function: for generated skies (many seeds, 1 to 80 planets, mixed sizes, 0 to 20
+  moons, with and without belts) no two boxes are closer than the gap whenever every row fits; the hottest is at
+  azimuth 0; slots go to rows in turn; a planet's nudge never takes its box out of its arc or band; a row that does
+  not fit is scaled and nothing is thrown.
+- The spacing rule at 6, 7, 12, 20 and 40 moons: the outermost orbit is at 5.35 radii from 6 moons on.
+- A test that a size-only change of layout is applied at once and glides, and that a change of order still waits for
+  the beat.
+- The development-only crowded scene of plan 9 (`?moons=N`) is the look: with 9 and 14 moons a planet, no two
+  systems touch at rest, at the three sizes.
+- The small-screen strip: all four rows can be reached (a selection turns the strip to it); the look checks whether
+  the lowest row is in the strip at rest.
+- Frame rate headless at the three sizes.
+- Runbook gains a short section 22 (build and upload `site-v10`, what to look for, going back to `site-v9`); the
+  PDF is rebuilt and sent.
+
+## Left to the builder
+
+- How the layout learns each planet's extent (the layout runs before moons and belts are built today).
+- How the controller tells a size-only change from a change of order.
+- The values of `SCENE.systemGap` and the lowest row's start shift, within the look and the rule described here.
+- A system-less planet's extent may use the widest ring a planet of its size could have, not the ring it has now.
+- Whether `arcPerRadius` and `arcBase` are renamed now that they only share out spare room.
+
+## Left for the owner's eye
+
+- Whether rows read too regular now that big systems are nudged less.
+- How a planet with a dozen or more moons reads with its orbits packed close.
+- The upper row's largest systems coming close under the constellations.
+- Launchpads out of view at landing on a wide screen.
+- Whether the lowest row sits too close to the compass strip, and what the strip shows on a small screen.
+- How often planets move on live data, now that a moon arriving or leaving moves its row.
