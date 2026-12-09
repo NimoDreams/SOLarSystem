@@ -242,10 +242,11 @@ Rulings made while building, each with its cost:
 2. **The issuer ring's outer edge in a system's box is the ring's radius plus its full width**, as the renderer draws
    it, not the plan's "radius plus half its width". Cost: none known; a planet with no moons and no belt claims the
    true ring.
-3. **During a replay no room is made and a replayed moment's systems move nothing.** Places stay today's, and when
-   the replay ends room is made for the live systems. If the five-minute beat falls while a replay is playing, the
-   sky is laid out for the replayed moment's systems until the replay ends, when room is made for the live ones. Why: plan 5's promise that places stay today's during a replay,
-   and the anti-goal of a sky that shuffles (a replay runs 30 days in 12 seconds). Cost: during a replay two systems
+3. **During a replay no room is made: a replayed moment's systems move nothing between beats.** Places stay
+   today's, and when the replay ends room is made for the live systems. If the five-minute beat falls while a replay
+   is playing, the sky is laid out for the replayed moment's systems until the replay ends, when room is made for the
+   live ones. Why: plan 5's promise that places stay today's during a replay, and the anti-goal of a sky that
+   shuffles (a replay runs 30 days in 12 seconds). Cost: during a replay two systems
    can overlap; the cut of `site-v9` covers it. Goal 1 holds for the live sky.
 4. **The controller remembers which systems its layout on screen was made for** and works out a room layout only
    when the newest systems differ from those. Cost: none known.
@@ -253,12 +254,25 @@ Rulings made while building, each with its cost:
    glide's model or the last plain model). Cost: it no longer pins which call carried the data.
 6. **No separate git worktree;** a branch per task in the main checkout. Plan 9's workspace was read for its tooling
    only. Cost: none.
+7. **Clear in angle, and so on screen at a level or gently tilted view; not a guarantee at the tilt limit.** The
+   layout keeps systems' boxes apart in angle. That keeps systems clear on screen at a level view and up to 10
+   degrees of tilt in every sky tried, and at every tilt in the sample sky. A tilted view turns each row 12 to 15
+   degrees on screen towards the sides while systems stay square to the screen. So in the development-only crowded
+   scene (9 or 14 moons a planet) the boxes of a few pairs of big systems in neighbouring rows overlap by up to about
+   20 px at the sides of the screen at tilts of 20 to 30 degrees (10 of 144 camera positions tried at those two
+   tilts), while their true edges never meet. In a constructed sky of 64 of the largest systems (six moons and a belt
+   each, every row full) the true edges of 3 pairs meet at the tilt limit. Meeting Review Focus 3 at every tilt would
+   need rows about 19 degrees apart, which the band cannot hold, or systems drawn turned with the sky. A test pins
+   what holds (`layout.test.ts`: the largest systems packed, same-row neighbours clear at tilts -30, 0 and 30,
+   different rows clear at -10, 0 and 10). Cost: Goal 1 holds on screen at a level or gently tilted view, and in
+   practice in the sample at any tilt; not as a guarantee for every sky at the tilt limit, where the cut covers it.
 
 Checked:
 
 - **Tests:** 1,922 pass (120 files) after task 3. Generated skies (200 seeds, 1 to 80 planets, 0 to 20 moons): no two
   boxes closer than the gap whenever every row fits; clear on screen at 1600 x 900 for camera azimuths every 15
-  degrees and tilts -30, 0 and 30; a row over 360 degrees is scaled, nothing thrown, and the other rows stay clear;
+  degrees and tilts -30, 0 and 30 (these skies' systems are smaller than the largest; for the largest systems,
+  packed, the screen holds only at a level or gently tilted view: ruling 7); a row over 360 degrees is scaled, nothing thrown, and the other rows stay clear;
   one, two and three planets; `relayout`; the controller's holds, the beat, a growth in the middle of a glide, an
   arrival together with a growth, reduced motion and replay.
 - **Looked at, headless (Brave),** on the built preview and, for the crowded scene only, on the development server
@@ -286,3 +300,5 @@ Left for the owner's eye, in addition to the list above:
 - A system growing while a glide is under way restarts the glide's easing from rest (the position is continuous).
 - The lowest row's start shift (1/6) was not tuned by eye beyond confirming nothing stacks in columns in the sample.
 - "How it works" does not say that places hold still during a replay.
+- Whether the limit of ruling 7 is acceptable: at tilts of 20 to 30 degrees, two large systems in neighbouring rows
+  can come very close, or just touch, near the sides of the window (the cut covers it); level, they stand clear.

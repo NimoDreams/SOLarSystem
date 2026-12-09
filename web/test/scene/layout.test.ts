@@ -186,6 +186,64 @@ describe('layoutPlanets', () => {
     expect(bad).toEqual([]);
   });
 
+  // The known limit, as measured (plan 10, final review): at tilts of 20 to 30 degrees a tilted view turns each row 12
+  // to 15 degrees on screen towards the sides while systems stay square to the screen, so the boxes of two big systems
+  // in neighbouring rows can meet there. Their true edges met only in the fullest all-largest sky (64 planets of
+  // SCENE.radiusMax with six moons and belts) at the tilt limit. The cut covers it. So this test asserts only what holds:
+  // neighbours in the same row are clear at every tilt, and planets of different rows at a level or gently tilted view,
+  // among the boxes that reach into the window (off it, at a gentle tilt, boxes of the fullest sky can meet unseen).
+  it('the largest systems, packed: same-row neighbours clear at any tilt, different rows clear up to 10 degrees of tilt', () => {
+    /** `n` planets of SCENE.radiusMax with six moons and a belt, and one small one so the rest are at the largest radius. */
+    const largest = (n: number): P[] => [
+      ...Array.from({ length: n }, (_, i) => ({ id: `w${i}`, weight: 10, heatRank: i + 1, moons: 6, belt: true })),
+      { id: 'small', weight: 0, heatRank: null, moons: 0, belt: false },
+    ];
+    // The fullest such sky in which every row still fits.
+    let fullest = 4;
+    while (claimsByRow(largest(fullest + 4), layoutPlanets(largest(fullest + 4))).every((t) => t <= 360)) fullest += 4;
+    expect(fullest).toBeGreaterThanOrEqual(60);
+    const vp = viewportOf(1600, 900)!;
+    const bad: string[] = [];
+    let same = 0;
+    let across = 0;
+    for (const n of [16, fullest]) {
+      const ps = largest(n);
+      const places = layoutPlanets(ps);
+      expect(places.get('w0')!.radius).toBe(SCENE.radiusMax);
+      expect(claimsByRow(ps, places).every((t) => t <= 360)).toBe(true);
+      for (let az = -180; az < 180; az += 15) {
+        for (const tilt of [-30, -10, 0, 10, 30]) {
+          const cam = { az, tilt, zoom: 1 };
+          const seen = ps.flatMap((p) => {
+            const place = places.get(p.id)!;
+            const at = planetOnScreen(place.dir, cam, vp);
+            if (at === null) return [];
+            const b = box(p.id, place, p);
+            const hw = b.halfWidth * at.px;
+            const hh = b.halfHeight * at.px;
+            // Only boxes that reach into the window: two boxes off it cannot be seen to meet.
+            if (at.x + hw < 0 || at.x - hw > vp.w || at.y + hh < 0 || at.y - hh > vp.h) return [];
+            return [{ id: p.id, row: place.slot % ROWS, x: at.x, y: at.y, hw, hh }];
+          });
+          for (let i = 0; i < seen.length; i++) {
+            for (let j = i + 1; j < seen.length; j++) {
+              const a = seen[i]!;
+              const b = seen[j]!;
+              const sameRow = a.row === b.row;
+              if (!sameRow && Math.abs(tilt) > 10) continue;
+              if (sameRow) same++;
+              else across++;
+              if (Math.abs(a.x - b.x) < a.hw + b.hw && Math.abs(a.y - b.y) < a.hh + b.hh) bad.push(`n ${n}: ${a.id} / ${b.id} at az ${az}, tilt ${tilt}`);
+            }
+          }
+        }
+      }
+    }
+    expect(same).toBeGreaterThan(1000);
+    expect(across).toBeGreaterThan(1000);
+    expect(bad).toEqual([]);
+  });
+
   it('deals slots to four rows in turn and keeps the hottest at azimuth 0', () => {
     const ps = sky(7, 60, 9);
     const all = bySlot(layoutPlanets(ps));
