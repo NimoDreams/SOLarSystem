@@ -40,9 +40,13 @@ const TALLEST = ang(SCENE.radiusMax * 5.35 * K_MAX + SCENE.radiusMax * SCENE.moo
 /** Each row's start, as the rule gives it, for a row holding `count` planets. */
 const rowStart = (row: number, count: number): number =>
   ([0, SCENE.rowStartShift, -SCENE.rowStartShift, SCENE.rowStartShiftLowest][row]! * 360) / count;
-/** Half the distance from a row to its nearest neighbour, in degrees. */
-const halfToNearest = (row: number): number =>
-  Math.min(...SCENE.rowElevationsDeg.flatMap((e, i) => (i === row ? [] : [Math.abs(e - SCENE.rowElevationsDeg[row]!) / 2])));
+/** How far a planet wishes to drift from its row's height, from its id. */
+const wishOf = (id: string): number => (2 * hash01(id, 'row-el') - 1) * SCENE.rowDriftDeg;
+/** `n` planets of SCENE.radiusMax with six moons and a belt, and one small one so the rest are at the largest radius. */
+const allLargest = (n: number): P[] => [
+  ...Array.from({ length: n }, (_, i) => ({ id: `w${i}`, weight: 10, heatRank: i + 1, moons: 6, belt: true })),
+  { id: 'small', weight: 0, heatRank: null, moons: 0, belt: false },
+];
 
 /** A small seeded generator (mulberry32): the same skies every run. */
 function rng(seed: number): () => number {
@@ -75,7 +79,7 @@ function claimsByRow(ps: ReadonlyArray<SystemIn>, places: ReadonlyMap<string, Pl
     const place = places.get(p.id)!;
     const row = place.slot % ROWS;
     const b = box(p.id, place, p);
-    totals[row]! += (2 * ang(b.halfWidth) + ang(SCENE.systemGap)) / Math.cos((Math.abs(SCENE.rowElevationsDeg[row]!) + SCENE.rowElJitterDeg) * RAD);
+    totals[row]! += (2 * ang(b.halfWidth) + ang(SCENE.systemGap)) / Math.cos((Math.abs(SCENE.rowElevationsDeg[row]!) + SCENE.rowDriftDeg) * RAD);
   }
   return totals;
 }
@@ -151,7 +155,7 @@ describe('layoutPlanets', () => {
     const inRow = places.filter((p) => p.slot % ROWS === 0);
     const byIdIn = new Map(ps.map((p) => [p.id, p]));
     const gap = ang(SCENE.systemGap);
-    const cos = Math.cos((Math.abs(SCENE.rowElevationsDeg[0]!) + SCENE.rowElJitterDeg) * RAD);
+    const cos = Math.cos((Math.abs(SCENE.rowElevationsDeg[0]!) + SCENE.rowDriftDeg) * RAD);
     const claims = inRow.map((p) => (2 * ang(box(p.id, p, byIdIn.get(p.id)!).halfWidth) + gap) / cos);
     const spare = 360 - claims.reduce((a, b) => a + b, 0);
     expect(spare).toBeGreaterThan(0);
@@ -178,6 +182,7 @@ describe('layoutPlanets', () => {
 
   // Measured after plan 11's uneven gaps (8 Dec 2026): a tilted view was never guaranteed clear (plan 10), and at full tilt
 // this sky now has a few camera positions where one pair meets. To be re-measured, and only tightened, by the tasks that follow.
+  // Re-measured with the drift into empty sky (plan 11, task 2): 2 camera positions, 1 pair.
   it('is clear on screen with the view level wherever the camera looks, and meets no more than measured at full tilt', () => {
     const ps = sky(4242, 40, 12);
     const places = layoutPlanets(ps);
@@ -210,7 +215,7 @@ describe('layoutPlanets', () => {
     }
     expect(pairs).toBeGreaterThan(1000);
     expect(bad).toEqual([]);
-    expect(tilted.length).toBeLessThanOrEqual(3);
+    expect(tilted.length).toBeLessThanOrEqual(2);
     expect(new Set(tilted.map((t) => t.split(' at ')[0])).size).toBeLessThanOrEqual(1);
   });
 
@@ -224,7 +229,8 @@ describe('layoutPlanets', () => {
   // neighbours in the same row are clear at every tilt, and planets of different rows at a level or gently tilted view,
   // among the boxes that reach into the window (off it, at a gentle tilt, boxes of the fullest sky can meet unseen).
   // Plan 11 (8 Dec 2026): with uneven gaps, planets of different rows are clear at a level view; at a tilt of 10 degrees
-  // they may meet in no more places than measured (re-measure, only tighten, in the tasks that follow).
+  // they may meet in no more places than measured (re-measure, only tighten, in the tasks that follow). Re-measured with
+  // the drift into empty sky (plan 11, task 2): none meet at 10 degrees.
   it('the largest systems, packed: same-row neighbours clear at every tilt tried, different rows clear when level and meeting no more than measured at 10 degrees', () => {
     /** `n` planets of SCENE.radiusMax with six moons and a belt, and one small one so the rest are at the largest radius. */
     const largest = (n: number): P[] => [
@@ -278,7 +284,7 @@ describe('layoutPlanets', () => {
     expect(same).toBeGreaterThan(1000);
     expect(across).toBeGreaterThan(1000);
     expect(bad).toEqual([]);
-    expect(tiltedAcross.length).toBeLessThanOrEqual(1);
+    expect(tiltedAcross).toEqual([]);
   });
 
   it('deals slots to four rows in turn and keeps the hottest at azimuth 0', () => {
@@ -287,7 +293,7 @@ describe('layoutPlanets', () => {
     expect(all.map((p) => p.slot)).toEqual(Array.from({ length: 60 }, (_, i) => i));
     for (const p of all) {
       const row = p.slot % ROWS;
-      expect(Math.abs(p.dir.el - SCENE.rowElevationsDeg[row]!), p.id).toBeLessThanOrEqual(SCENE.rowElJitterDeg);
+      expect(Math.abs(p.dir.el - SCENE.rowElevationsDeg[row]!), p.id).toBeLessThanOrEqual(SCENE.rowDriftDeg);
     }
     const [mid, up, low, lowest] = SCENE.rowElevationsDeg;
     expect(up).toBeGreaterThan(mid!);
@@ -308,7 +314,7 @@ describe('layoutPlanets', () => {
     const gap = ang(SCENE.systemGap);
     for (let row = 0; row < ROWS; row++) {
       const inRow = all.filter((p) => p.slot % ROWS === row);
-      const cos = Math.cos((Math.abs(SCENE.rowElevationsDeg[row]!) + SCENE.rowElJitterDeg) * RAD);
+      const cos = Math.cos((Math.abs(SCENE.rowElevationsDeg[row]!) + SCENE.rowDriftDeg) * RAD);
       const claims = inRow.map((p) => (2 * ang(box(p.id, p, byIdIn.get(p.id)!).halfWidth) + gap) / cos);
       const spare = 360 - claims.reduce((a, b) => a + b, 0);
       expect(spare).toBeGreaterThan(0);
@@ -338,28 +344,99 @@ describe('layoutPlanets', () => {
     expect(all[2 * ROWS]!.dir.az).toBeLessThan(0);
   });
 
-  it('nudges up and down by fixed amounts from the id, less for a planet that could grow tall, never out of its band', () => {
+  it("each planet sits on its wish's side of its row, no further than its wish, inside the bounds", () => {
+    expect(SCENE.rowDriftDeg).toBe(5.5);
+    expect(SCENE.rowDriftTurnDeg).toBe(15);
+    expect('rowElJitterDeg' in SCENE).toBe(false);
     const ps: P[] = Array.from({ length: 400 }, (_, i) => ({ id: `planet-${i}`, weight: i % 40, heatRank: i + 1, moons: i % 7, belt: i % 3 > 0 }));
+    const byIdIn = new Map(ps.map((p) => [p.id, p]));
     const all = bySlot(layoutPlanets(ps));
-    const gap = ang(SCENE.systemGap);
     const offs = new Set<string>();
-    let small = 0;
     for (const p of all) {
-      const row = p.slot % ROWS;
-      const tallest = systemBox(p.id, p.radius, SCENE.moonOrbitFull, true).halfHeight;
-      const slack = Math.max(0, halfToNearest(row) - gap / 2 - ang(tallest));
-      const want = (2 * hash01(p.id, 'row-el') - 1) * Math.min(SCENE.rowElJitterDeg, slack);
-      const off = p.dir.el - SCENE.rowElevationsDeg[row]!;
-      expect(off, p.id).toBeCloseTo(want, 9);
-      // Its tallest possible box stays inside the row's band.
-      expect(Math.abs(off) + ang(tallest), p.id).toBeLessThanOrEqual(halfToNearest(row) - gap / 2 + 1e-9);
+      const wish = wishOf(p.id);
+      const off = p.dir.el - SCENE.rowElevationsDeg[p.slot % ROWS]!;
+      expect(off * wish, p.id).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(off), p.id).toBeLessThanOrEqual(Math.abs(wish) + 1e-9);
+      if (wish !== 0) expect(off / wish, p.id).toBeCloseTo(Math.round((off / wish) * 10) / 10, 9);
+      if (off !== 0) {
+        const hh = ang(box(p.id, p, byIdIn.get(p.id)!).halfHeight);
+        expect(p.dir.el + hh, p.id).toBeLessThanOrEqual(SCENE.rowDriftTopDeg);
+        expect(p.dir.el - hh, p.id).toBeGreaterThanOrEqual(SCENE.factoryElevationDeg + 2);
+      }
       offs.add(off.toFixed(6));
-      if (slack >= SCENE.rowElJitterDeg && Math.abs(off) > SCENE.rowElJitterDeg * 0.75) small++;
     }
     expect(offs.size).toBeGreaterThan(300);
-    // A small planet is still nudged as much as before (the rows are loose); the largest hardly at all.
-    expect(small).toBeGreaterThan(0);
-    expect(halfToNearest(0) - gap / 2 - TALLEST).toBeLessThan(0.5);
+  });
+
+  it('the planets in front are off their row lines', () => {
+    const front: number[] = [];
+    const every: number[] = [];
+    for (const seed of [11, 22, 33, 44, 55, 66]) {
+      for (const p of bySlot(layoutPlanets(sky(seed, 107, 6)))) {
+        const off = Math.abs(p.dir.el - SCENE.rowElevationsDeg[p.slot % ROWS]!);
+        every.push(off);
+        if (p.slot < 16) front.push(off);
+      }
+    }
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    expect(front).toHaveLength(96);
+    expect(mean(front)).toBeGreaterThan(2);
+    expect(mean(every)).toBeGreaterThan(2);
+  });
+
+  it('clear on screen at tilts up to 20 degrees for six skies of 107, and no worse than measured at 30', () => {
+    const vp = viewportOf(1600, 900)!;
+    const gentle: string[] = [];
+    const full: string[] = [];
+    let pairs = 0;
+    for (const seed of [11, 22, 33, 44, 55, 66]) {
+      const ps = sky(seed, 107, 6);
+      const places = layoutPlanets(ps);
+      for (let az = -180; az < 180; az += 15) {
+        for (const tilt of [-30, -20, -10, 0, 10, 20, 30]) {
+          const cam = { az, tilt, zoom: 1 };
+          const seen = ps.flatMap((p) => {
+            const place = places.get(p.id)!;
+            const at = planetOnScreen(place.dir, cam, vp);
+            if (at === null) return [];
+            const b = box(p.id, place, p);
+            return [{ id: p.id, x: at.x, y: at.y, hw: b.halfWidth * at.px, hh: b.halfHeight * at.px }];
+          });
+          for (let i = 0; i < seen.length; i++) {
+            for (let j = i + 1; j < seen.length; j++) {
+              const a = seen[i]!;
+              const b = seen[j]!;
+              pairs++;
+              if (Math.abs(a.x - b.x) < a.hw + b.hw && Math.abs(a.y - b.y) < a.hh + b.hh) {
+                (Math.abs(tilt) <= 20 ? gentle : full).push(`${a.id} / ${b.id} at az ${az}, tilt ${tilt}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(pairs).toBeGreaterThan(10000);
+    expect(gentle).toEqual([]);
+    expect(full.length).toBeLessThanOrEqual(21);
+  });
+
+  it("a planet hemmed in above and below stays at its row's height", () => {
+    let fullest = 4;
+    while (claimsByRow(allLargest(fullest + 4), layoutPlanets(allLargest(fullest + 4))).every((t) => t <= 360)) fullest += 4;
+    expect(fullest).toBeGreaterThanOrEqual(60);
+    let hemmed = 0;
+    for (const p of bySlot(layoutPlanets(allLargest(fullest)))) {
+      const row = p.slot % ROWS;
+      const off = p.dir.el - SCENE.rowElevationsDeg[row]!;
+      expect(Number.isFinite(off), p.id).toBe(true);
+      expect(Math.abs(off), p.id).toBeLessThanOrEqual(SCENE.rowDriftDeg + 1e-9);
+      // The upper and lowest rows have free sky outside them (up to the constellations, down to the launchpads) and may drift.
+      if (p.id.startsWith('w') && (row === 0 || row === 2)) {
+        hemmed++;
+        expect(Math.abs(off), p.id).toBeLessThan(0.2);
+      }
+    }
+    expect(hemmed).toBe(fullest / 2);
   });
 
   it('scales a row that cannot fit and throws nothing', () => {
@@ -399,7 +476,8 @@ describe('layoutPlanets', () => {
     expect(layoutPlanets([{ id: 'a', weight: null, heatRank: null, moons: 0, belt: false }]).get('a')).toEqual({ dir: { az: 0, el: expect.any(Number) }, radius: mid, slot: 0 });
   });
 
-  it('a system growing moves only its own row, sideways', () => {
+  it('a system growing keeps slots, sizes and sides, and nothing overlaps', () => {
+    let rowMoved = false;
     for (let seed = 300; seed < 340; seed++) {
       const ps = sky(seed, 37, 0);
       const before = layoutPlanets(ps);
@@ -407,18 +485,22 @@ describe('layoutPlanets', () => {
       const grown = ps.map((p, i) => (i === k ? { ...p, moons: 6 } : p));
       const after = layoutPlanets(grown);
       const row = before.get(ps[k]!.id)!.slot % ROWS;
-      let moved = 0;
       for (const p of ps) {
         const a = before.get(p.id)!;
         const b = after.get(p.id)!;
         expect(b.slot).toBe(a.slot);
         expect(b.radius).toBe(a.radius);
-        expect(b.dir.el, p.id).toBe(a.dir.el);
-        if (a.slot % ROWS !== row) expect(b.dir.az, p.id).toBe(a.dir.az);
-        else if (b.dir.az !== a.dir.az) moved++;
+        const home = SCENE.rowElevationsDeg[a.slot % ROWS]!;
+        const offA = a.dir.el - home;
+        const offB = b.dir.el - home;
+        expect(offA * offB, p.id).toBeGreaterThanOrEqual(0);
+        expect(Math.abs(offA), p.id).toBeLessThanOrEqual(SCENE.rowDriftDeg);
+        expect(Math.abs(offB), p.id).toBeLessThanOrEqual(SCENE.rowDriftDeg);
+        if (a.slot % ROWS === row && b.dir.az !== a.dir.az) rowMoved = true;
       }
-      if (ps.filter((p) => before.get(p.id)!.slot % ROWS === row).length > 1) expect(moved).toBeGreaterThan(0);
+      if (claimsByRow(grown, after).every((t) => t <= 360)) expect(tooClose(grown, after), `seed ${seed}`).toEqual([]);
     }
+    expect(rowMoved).toBe(true);
   });
 
   it('puts unranked planets after ranked ones, by id', () => {
