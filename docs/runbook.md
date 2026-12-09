@@ -2346,7 +2346,7 @@ Things that look wrong and are not:
 
 - **Two systems overlap while planets are moving.** During the three-second glide of a change, or while a planet is selected or you hold the pointer down, a system that has grown can overlap its neighbour until the room is made. The cut of section 21 tidies it. It ends within a few seconds of the glide ending, or when you let go or step back out.
 - **Two systems overlap during a replay.** Places hold still then, whatever the past moments' moons; the cut tidies it. When the replay ends, the live sky is spaced again.
-- **Two large systems almost touch with the sky dragged far up or down.** With the view tilted well up or down (for example after dragging up to bring the launchpads into view), two large systems in neighbouring rows can come very close, or just touch, near the left or right side of the window. Drag back until the view is level (or reload) and they stand clear.
+- **Two large systems almost touch with the sky dragged far down or far up.** With the sky dragged far down, so you look up above the planets, or far up, two large systems in neighbouring rows can come very close, or just touch, near the left or right side of the window. Drag back until the view is level (or reload) and they stand clear.
 - **A planet with many moons has packed orbits.** Its orbits sit close together, as a dense band, until you select it and zoom in. That is the price of a planet never reaching further than one with six.
 - **The lowest row is dim or half hidden at landing.** It sits behind the ruled strip at the bottom of a 1600 x 900 window. A drag upward of about a quarter of the window's height brings the whole row clear of the strip.
 - **The launchpads are not in view at landing.** See check 4.

@@ -258,11 +258,14 @@ Rulings made while building, each with its cost:
    layout keeps systems' boxes apart in angle. That keeps systems clear on screen at a level view and up to 10
    degrees of tilt in every sky tried, and at every tilt in the sample sky. A tilted view turns each row 12 to 15
    degrees on screen towards the sides while systems stay square to the screen. So in the development-only crowded
-   scene (9 or 14 moons a planet) the boxes of a few pairs of big systems in neighbouring rows overlap by up to about
-   20 px at the sides of the screen at tilts of 20 to 30 degrees (10 of 144 camera positions tried at those two
-   tilts), while their true edges never meet. In a constructed sky of 64 of the largest systems (six moons and a belt
-   each, every row full) the true edges of 3 pairs meet at the tilt limit. Meeting Review Focus 3 at every tilt would
-   need rows about 19 degrees apart, which the band cannot hold, or systems drawn turned with the sky. A test pins
+   scene (9 or 14 moons a planet), with the view tilted up 20 to 30 degrees (looking above the rows, which then sit
+   low in the window), the boxes of a few pairs of big systems in neighbouring rows overlap by up to about 20 px
+   towards the sides of the screen (10 of 144 camera positions tried at those two tilts), while their true edges never
+   meet; tilted down, no pair in it met. In a constructed sky of 64 of the largest systems (six moons and a belt each,
+   every row full), looking down: the orbit-and-belt edges of 3 pairs meet at the tilt limit (30 degrees down), and
+   counting the moons on them (the system as drawn) pairs meet at 20 and 30 degrees down (4 and 24 pairs). Meeting
+   Review Focus 3 at every tilt would need, by a rough estimate, rows far further apart than the band between
+   launchpads and constellations allows (nearer 19 degrees than 11.5), or systems drawn turned with the sky. A test pins
    what holds (`layout.test.ts`: the largest systems packed, same-row neighbours clear at tilts -30, 0 and 30,
    different rows clear at -10, 0 and 10). Cost: Goal 1 holds on screen at a level or gently tilted view, and in
    practice in the sample at any tilt; not as a guarantee for every sky at the tilt limit, where the cut covers it.
@@ -270,9 +273,10 @@ Rulings made while building, each with its cost:
 Checked:
 
 - **Tests:** 1,922 pass (120 files) after task 3. Generated skies (200 seeds, 1 to 80 planets, 0 to 20 moons): no two
-  boxes closer than the gap whenever every row fits; clear on screen at 1600 x 900 for camera azimuths every 15
-  degrees and tilts -30, 0 and 30 (these skies' systems are smaller than the largest; for the largest systems,
-  packed, the screen holds only at a level or gently tilted view: ruling 7); a row over 360 degrees is scaled, nothing thrown, and the other rows stay clear;
+  boxes closer than the gap, in angle, whenever every row fits. On screen, one generated sky of 40 planets (0 to 12
+  moons) is clear at 1600 x 900 for camera azimuths every 15 degrees and tilts -30, 0 and 30 (its systems are
+  smaller than the largest; for the largest systems, packed, the screen holds only at a level or gently tilted view:
+  ruling 7). A row over 360 degrees is scaled, nothing thrown, and the other rows stay clear;
   one, two and three planets; `relayout`; the controller's holds, the beat, a growth in the middle of a glide, an
   arrival together with a growth, reduced motion and replay.
 - **Looked at, headless (Brave),** on the built preview and, for the crowded scene only, on the development server

@@ -188,11 +188,14 @@ describe('layoutPlanets', () => {
 
   // The known limit, as measured (plan 10, final review): at tilts of 20 to 30 degrees a tilted view turns each row 12
   // to 15 degrees on screen towards the sides while systems stay square to the screen, so the boxes of two big systems
-  // in neighbouring rows can meet there. Their true edges met only in the fullest all-largest sky (64 planets of
-  // SCENE.radiusMax with six moons and belts) at the tilt limit. The cut covers it. So this test asserts only what holds:
+  // in neighbouring rows can meet there. In the crowded development scene (9 or 14 moons a planet) only the boxes met,
+  // and only tilted up; their true edges never did. In the fullest all-largest sky (64 planets of SCENE.radiusMax with
+  // six moons and belts), looking down, the orbit-and-belt edges of 3 pairs meet at the tilt limit (30 degrees down),
+  // and counting the moons on them (the system as drawn) pairs meet at 20 and 30 degrees down (4 and 24 pairs). The cut
+  // covers it. So this test asserts only what holds:
   // neighbours in the same row are clear at every tilt, and planets of different rows at a level or gently tilted view,
   // among the boxes that reach into the window (off it, at a gentle tilt, boxes of the fullest sky can meet unseen).
-  it('the largest systems, packed: same-row neighbours clear at any tilt, different rows clear up to 10 degrees of tilt', () => {
+  it('the largest systems, packed: same-row neighbours clear at every tilt tried, different rows clear up to 10 degrees of tilt', () => {
     /** `n` planets of SCENE.radiusMax with six moons and a belt, and one small one so the rest are at the largest radius. */
     const largest = (n: number): P[] => [
       ...Array.from({ length: n }, (_, i) => ({ id: `w${i}`, weight: 10, heatRank: i + 1, moons: 6, belt: true })),
