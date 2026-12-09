@@ -65,6 +65,7 @@ Making room in the layout stays rejected, as in round one.
 - With more moons the outermost orbit stays at that reach and the orbits are spaced evenly between the first and it.
 - The spacing never goes below `SCENE.moonOrbitStepMin` (start at 0.24). Past that (more than 11 moons with these
   numbers) the reach grows again, one small step a moon. Orbits never merge and no moon is ever left out.
+  *(Note, 8 Dec 2026: plan 10 removed the 0.24 floor and `SCENE.moonOrbitStepMin`. The outermost orbit now stays at 5.35 radii however many moons there are; see `2026-12-08-no-overlap-rows-design.md`.)*
 - Seniority order is unchanged: the longest-standing moon is innermost. What changes is that on a planet over the
   cap, a moon arriving or leaving shifts the other orbits a little.
 - Everything that reads an orbit follows without its own rule: the turn area and its hint, picking, the zoom's

@@ -205,3 +205,76 @@ is not in the data this minute. Feature freeze is 13 Dec 2026.
 - Launchpads out of view at landing on a wide screen.
 - Whether the lowest row sits too close to the compass strip, and what the strip shows on a small screen.
 - How often planets move on live data, now that a moon arriving or leaving moves its row.
+
+## As built (8 Dec 2026)
+
+Plan 10 built this in pull requests #124 to #127 on `main`: the design and plan (#124, documents only), the hard cap
+(#125, task 1), four rows spaced by reach (#126, task 2) and room made at once (#127, task 3), then the documents
+pull request that carries this note. One site-only tag, `site-v10`, carries it; runbook section 22 is its upload.
+There is no recorder change, no server update, no `cdk deploy` and no change to the published files; the plan made
+no CoinGecko API call. The parent design records it under "Changes since approval: systems that never overlap, in
+four rows (plan 10)". What differs from the text above, or was left to the builder:
+
+- **Values** (all in `SCENE`, `web/src/scene/legend.ts`): `rowElevationsDeg` `[2.5, 14, -9, -20.5]` (middle, upper,
+  lower, lowest), `factoryElevationDeg` -29, `systemGap` 6 reference px, `rowStartShiftLowest` 1/6 (the lowest row's
+  start shifted to the right by a sixth of its average arc; not tuned further than confirming that nothing stacks in
+  columns in the sample). `rowStartShift`, `rowAzJitter`, `rowElJitterDeg`, `arcPerRadius` and `arcBase` are
+  unchanged and not renamed (the last two now only share out a row's spare angle, as the design said they would).
+  `moonOrbitStepMin` is removed. The tallest possible box is about 5.5 degrees half height (the largest planet, six
+  or more moons, the greatest tilt and squash), so 11.3 degrees for two plus the gap, against rows 11.5 apart.
+- **The cap:** `moonOrbitStep` has no floor, and `outermostMoonOrbit` gives the outermost orbit (5.35 radii from six
+  moons on), both in `web/src/scene/sky/moons.ts`.
+- **The layout:** `web/src/scene/sky/layout.ts` has `systemBox`, one placing core that `layoutPlanets` and
+  `relayout` share. `buildSky` (`web/src/scene/sky/model.ts`) feeds the layout each planet's moon count and whether
+  its belt has pieces, and `systemsOf` gives those for a model.
+- **Making room:** in `web/src/scene/controller.ts`, a room layout (same order and globe sizes, new systems) goes on
+  screen at once with the usual 3 s glide when a moon count changes or a belt appears or empties. Holds are as before
+  (nothing while the pointer is down or a planet is selected), and `appliedMs` is untouched, so the beat still counts
+  from the last change of order.
+
+Rulings made while building, each with its cost:
+
+1. **The up-and-down nudge of a planet is bounded using the tallest box it could ever have** (its own radius, tilt
+   and squash, six moons, a belt), not its box now. Why: the anti-goal that a system changing size moves planets only
+   sideways, which the plan's own test demands; a nudge bounded by today's box would move a planet when a moon
+   arrived. Cost: mid-size and large planets with few moons sit a little nearer their row's line, so the rows read
+   slightly more regular (the design's own listed cost, a little larger).
+2. **The issuer ring's outer edge in a system's box is the ring's radius plus its full width**, as the renderer draws
+   it, not the plan's "radius plus half its width". Cost: none known; a planet with no moons and no belt claims the
+   true ring.
+3. **During a replay no room is made and a replayed moment's systems move nothing.** Places stay today's, and when
+   the replay ends room is made for the live systems. Why: plan 5's promise that places stay today's during a replay,
+   and the anti-goal of a sky that shuffles (a replay runs 30 days in 12 seconds). Cost: during a replay two systems
+   can overlap; the cut of `site-v9` covers it. Goal 1 holds for the live sky.
+4. **The controller remembers which systems its layout on screen was made for** and works out a room layout only
+   when the newest systems differ from those. Cost: none known.
+5. **One existing replay test's last assertion was widened** to read the newest thing the renderer was given (a
+   glide's model or the last plain model). Cost: it no longer pins which call carried the data.
+6. **No separate git worktree;** a branch per task in the main checkout. Plan 9's workspace was read for its tooling
+   only. Cost: none.
+
+Checked:
+
+- **Tests:** 1,922 pass (120 files) after task 3. Generated skies (200 seeds, 1 to 80 planets, 0 to 20 moons): no two
+  boxes closer than the gap whenever every row fits; clear on screen at 1600 x 900 for camera azimuths every 15
+  degrees and tilts -30, 0 and 30; a row over 360 degrees is scaled, nothing thrown, and the other rows stay clear;
+  one, two and three planets; `relayout`; the controller's holds, the beat, a growth in the middle of a glide, an
+  arrival together with a growth, reduced motion and replay.
+- **Looked at, headless (Brave),** on the built preview and, for the crowded scene only, on the development server
+  with `?moons=9` and `?moons=14`, at 1600 x 900, 1280 x 720 and 375 x 812, turned left and right, at normal size
+  and enlarged, with brightened crops: four rows, no two systems touching, no ghost lines.
+- **Frame rate, headless:** 60 fps, worst frame 17 ms, at the three sizes, through a replay, dragging, and with
+  reduced motion.
+- **Not seen in a browser:** a system growing live and its row gliding aside. The sample data never changes a moon
+  count while live and the crowded scene is fixed at load, so this is covered by tests only.
+
+Left for the owner's eye, in addition to the list above:
+
+- At 1600 x 900 the lowest row lands behind the compass strip at landing: its planets show only dimly through it
+  until a drag upward of about a quarter of the window's height. The design expected the lowest row to be in view.
+- The launchpads are below the strip and need a larger drag upward (or a card's launchpad name, or Page Down past the
+  last planet).
+- On the small screen the strip shows three rows and none of the lowest at rest, and it cannot be tilted; choosing a lowest-row planet in the Planets table or by search turns and tilts the strip to it.
+- A system growing while a glide is under way restarts the glide's easing from rest (the position is continuous).
+- The lowest row's start shift (1/6) was not tuned by eye beyond confirming nothing stacks in columns in the sample.
+- "How it works" does not say that places hold still during a replay.
