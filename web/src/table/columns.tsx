@@ -6,6 +6,7 @@ import { age, changeMark, coinLabel, count, money, NA, percent, when } from '../
 import type { Tab, View } from '../state/url.js';
 import { IssuerChips, issuerName } from '../cards/IssuerChip.js';
 import type { SOURCE } from '../cards/Figure.js';
+import { capFigure } from '../cards/cap.js';
 import { LaunchpadName } from '../cards/LaunchpadName.js';
 import { TierBadge } from '../cards/TierBadge.js';
 import { useData } from '../data/store.js';
@@ -146,6 +147,24 @@ const M = {
   planet: { id: 'planet', heading: 'Planet', numeric: false, value: (r) => r.planetLabel, title: (r) => r.planetLabel },
   liquidity: { id: 'liquidity', heading: 'Liquidity', numeric: true, value: (r) => r.liquidityUsd, cell: (r) => money(r.liquidityUsd), defaultDesc: true, source: 'pools', liveField: 'liquidityUsd' },
   volume: { id: 'volume', heading: '24h volume', numeric: true, value: (r) => r.volume24hUsd, cell: (r) => money(r.volume24hUsd), defaultDesc: true, source: 'pools', liveField: 'volume24hUsd' },
+  cap: {
+    id: 'cap',
+    heading: 'Market cap',
+    numeric: true,
+    value: (r) => capFigure(r).value,
+    cell: (r) => {
+      const f = capFigure(r);
+      return f.label === 'FDV' ? (
+        <>
+          <span className="fdv-mark">FDV</span> {money(f.value)}
+        </>
+      ) : (
+        money(f.value)
+      );
+    },
+    defaultDesc: true,
+    source: 'pools',
+  },
   age: { id: 'age', heading: 'Age', numeric: true, value: (r, now) => since(r.firstPoolCreatedAt, now), cell: (r, now) => age(r.firstPoolCreatedAt, now), source: 'pools' },
   origin: {
     id: 'origin',
@@ -163,6 +182,7 @@ export const MOON_COLUMNS: Column<CoinRow>[] = [
   M.planet,
   M.liquidity,
   M.volume,
+  M.cap,
   { id: 'change', heading: '24h change', numeric: true, value: (r) => r.change24hPct, cell: (r) => signed(r.change24hPct), defaultDesc: true, source: 'pools' },
   M.age,
   M.origin,
@@ -175,6 +195,7 @@ export const ASTEROID_COLUMNS: Column<CoinRow>[] = [
   { id: 'tier', heading: 'Tier', numeric: false, value: (r) => r.tier, cell: (r, now) => <RowTierBadge row={r} now={now} />, source: 'recorded', liveField: 'tier' },
   M.liquidity,
   M.volume,
+  M.cap,
   M.age,
   M.origin,
   { id: 'active', heading: 'Last active', numeric: true, value: (r, now) => since(r.lastActiveAt, now), cell: (r, now) => age(r.lastActiveAt, now), source: 'recorded' },

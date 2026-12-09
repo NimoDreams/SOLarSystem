@@ -510,3 +510,18 @@ describe('the How it works page', () => {
     expect(badge.getAttribute('aria-expanded')).toBe('false');
   });
 });
+
+describe('the market cap entry', () => {
+  it('names both labels and says what they are, where they come from, and that neither shapes the sky', () => {
+    open();
+    const entry = section('sources').querySelector<HTMLElement>('#sources-cap');
+    expect(entry).not.toBeNull();
+    const t = text(entry!);
+    expect(t).toContain('Market cap');
+    expect(t).toContain('FDV');
+    expect(t).toMatch(/deepest pool/);
+    expect(t).toMatch(/verified circulating supply/);
+    expect(t).toMatch(/thin pool/);
+    expect(t).toMatch(/neither .*sky/i);
+  });
+});

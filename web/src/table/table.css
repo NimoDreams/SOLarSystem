@@ -302,3 +302,11 @@
 .table-source {
   margin: 0 0 8px;
 }
+
+.fdv-mark {
+  margin-right: 0.3em;
+  font-family: var(--font-text);
+  font-size: var(--size-small-caps);
+  letter-spacing: var(--tracking-small-caps);
+  text-transform: uppercase;
+}
