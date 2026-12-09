@@ -175,14 +175,14 @@ If openings cannot be made to look right in the controller's browser look, the d
 ### Task 6: The memecoin card beside the planet card; the view makes room
 
 **Files:**
-- Modify: `web/src/cards/SidePanel.tsx`, `web/src/cards/cards.css`, `web/src/shell/shell.css`, `web/src/scene/sky/camera.ts`, `web/src/scene/controller.ts`, `web/src/scene/SkyView.tsx`, `web/src/scene/render/overlay.ts`, `web/src/scene/legend.ts`
-- Test: `web/test/css.test.ts`, `shell.test.tsx` or `web/test/shell/`, `TokenCard.test.tsx`, `web/test/scene/camera.test.ts`, `controller.test.ts`, `SkyView.test.tsx`, `legend.test.ts`
+- Modify: `web/src/cards/SidePanel.tsx`, `web/src/cards/cards.css`, `web/src/shell/shell.css`, `web/src/scene/sky/camera.ts`, `web/src/scene/controller.ts`, `web/src/scene/SkyView.tsx`, `web/src/scene/render/overlay.ts`, `web/src/scene/render/renderer.ts`, `web/src/scene/types.ts`, `web/src/scene/legend.ts`
+- Test: `web/test/scene/overlay.test.ts`, `web/test/css.test.ts`, `shell.test.tsx` or `web/test/shell/`, `TokenCard.test.tsx`, `web/test/scene/camera.test.ts`, `controller.test.ts`, `SkyView.test.tsx`, `legend.test.ts`
 
 **Interfaces:**
 - Produces, in `camera.ts`:
   - `focusOffsetPx(o: { w: number; right: number; left: number; cardLeft: number | null }): number`: how far left of the window's centre the planet sits, css px. `right` and `left` are how far the outermost orbit reaches to each side of the planet's centre on screen at the zoom in force; `cardLeft` is the memecoin card's left edge, or null with none beside the planet card.
   - `focusTarget(planet, radius, vp, extra = 1, offsetPx = SCENE.focusOffsetX * vp.w)`.
-- Produces, in the controller: `setSideCard(leftPx: number | null): void`; a focus the viewer has not moved away from is re-aimed. `ControllerState.sideCard: number | null` reports it, and `OverlayScene.cardLeft?: number | null` carries it to the overlay.
+- Produces, in the controller: `setSideCard(leftPx: number | null): void`; a focus the viewer has not moved away from is re-aimed. `ControllerState.sideCard: number | null` reports it, and `OverlayScene.cardLeft?: number | null` carries it to the overlay, set through `Renderer.setCardLeft(px: number | null)` as `setTurnHint` sets the hint.
 - Consumes: the `SCENE` values in "Exact values".
 
 - [ ] **Step 1: Failing tests, `focusOffsetPx` (design 8).** With `cardLeft` null: `0.13 * w`. With a card and a narrow system: still `0.13 * w`. With a system whose right end would pass `cardLeft - 16`: exactly what puts it at `cardLeft - 16`. Bounded so the left end is no less than 16 from the window's left edge. When both cannot hold: the system centred between 16 and `cardLeft - 16`. Never `NaN` for a zero reach.
