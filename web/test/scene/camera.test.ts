@@ -102,6 +102,16 @@ describe('focusOffsetPx (close-up round, 8)', () => {
     expect(1600 / 2 - d - 900).toBeGreaterThanOrEqual(clear - 1e-9);
   });
 
+  it('left-bounded: when 13% already puts the left end under 16 px from the window\'s edge, opening the card puts it at 16 px', () => {
+    // At 13% the planet is at 550 - 143 = 407: a left reach of 400 ends at 7, under 16; the right end (417) is clear.
+    expect(w / 2 - least - 400).toBeLessThan(clear);
+    const d = focusOffsetPx({ w, right: 10, left: 400, cardLeft });
+    expect(w / 2 - d - 400).toBeCloseTo(clear, 9);
+    expect(w / 2 - d + 10).toBeLessThan(cardLeft - clear);
+    // With no card the 13% stands, as ever.
+    expect(focusOffsetPx({ w, right: 10, left: 400, cardLeft: null })).toBe(least);
+  });
+
   it('centres the system between 16 px and the card less 16 px when both cannot hold', () => {
     for (const [right, left] of [
       [300, 300],

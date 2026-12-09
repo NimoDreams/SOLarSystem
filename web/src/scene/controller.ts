@@ -53,6 +53,8 @@ const REFERENCE: Viewport = { w: 1600, h: 900, scale: 1 };
 
 /** Where `azNow` works out a gliding planet's place, so a frame of the compass allocates nothing. */
 const scratch = { az: 0, el: 0, radius: 0 };
+/** `focusOffsetPx`'s argument, filled in place by `offsetFor` (which runs every frame of a glide) and never kept by it. */
+const offsetArg: { w: number; right: number; left: number; cardLeft: number | null } = { w: 0, right: 0, left: 0, cardLeft: null };
 
 const sameHit = (a: Hit | null, b: Hit | null): boolean => JSON.stringify(a) === JSON.stringify(b);
 const finite = (...v: number[]): boolean => v.every(Number.isFinite);
@@ -229,7 +231,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
    * width, or with the memecoin card beside the planet card, as far as keeps its system clear of it (close-up round, 8).
    * The reach of its outermost orbit (at least the globe's own radius) depends a little on where the planet is drawn,
    * through the projection's stretch: worked out from the last offset a few times over, which settles it to well under
-   * a pixel. Allocates nothing beyond `focusOffsetPx`'s argument.
+   * a pixel. Allocates nothing: `focusOffsetPx`'s argument is the module's `offsetArg`, filled in place.
    */
   function offsetFor(p: SkyPlanet, size: Viewport, x: number): number {
     const least = SCENE.focusOffsetX * size.w;
@@ -245,7 +247,11 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
       const z = (1 - s * s) / (1 + s * s);
       const a = rho * p.place.radius * size.scale * planetScale(zoom, z);
       const reach = Math.hypot(a * Math.cos(t), a * p.belt.squash * Math.sin(t));
-      d = focusOffsetPx({ w: size.w, right: reach, left: reach, cardLeft: sideCard });
+      offsetArg.w = size.w;
+      offsetArg.right = reach;
+      offsetArg.left = reach;
+      offsetArg.cardLeft = sideCard;
+      d = focusOffsetPx(offsetArg);
     }
     return d;
   }
