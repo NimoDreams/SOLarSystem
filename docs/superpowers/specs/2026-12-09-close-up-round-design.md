@@ -256,8 +256,8 @@ they put it.
 **The recorder.** Wherever a pool reading is parsed and the memecoin is the pool's base token (the megafilter sweeps and
 the wider collection), `market_cap_usd` and `fdv_usd` are read with it: a finite number above zero, else nothing. They
 are stored on the pool and carried to the memecoin from its deepest pool, the same road the 24 hour change took when it
-was added (`price_change_24h_pct`): new nullable columns added on start-up when missing, a reading that gives no value
-leaving the stored one as it is. No new call, no change to how often anything is read, nothing in the tiers.
+was added (`price_change_24h_pct`): new nullable columns added on start-up when missing, each written as read, an empty
+reading included, since like the 24 hour change they have no age of their own. No new call, no change to how often anything is read, nothing in the tiers.
 
 **The published files.** Every memecoin row (`MemecoinRow` in `shared/src/published.ts`: the planet files, the moons
 file and the tables) gains two fields, `marketCapUsd` and `fdvUsd`, each a number or null. Nothing else in any file
