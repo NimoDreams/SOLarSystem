@@ -7,6 +7,7 @@ import { count } from '../../format.js';
 import { SCENE, SURGING_WORD } from '../legend.js';
 import { ink, PALETTE, TYPE } from '../palette.js';
 import { piecePoint, piecePosition } from '../sky/belt.js';
+import { LABEL_GAP, LABEL_LINE, labelTypePx } from '../sky/labelMetrics.js';
 import { coinName, placeMoonNames, placeTickers, planetLabel, sceneLabel, visibleLabels, type Box } from '../sky/labels.js';
 import { launchpadSize, strokeLaunchpad } from '../sky/launchpadIcon.js';
 import { moonPosition } from '../sky/moons.js';
@@ -27,7 +28,6 @@ export const MOON_DARK_TURN = (-35 * Math.PI) / 180;
 export const MOON_HALO = 2;
 /** Letter-spacing of a planet label as a share of its size: 4 px at 16 px, 3 px at 12 px. */
 const TRACKING = 0.25;
-const LABEL_GAP = 7;
 const SUB_STYLE = ink(0.62);
 const LAUNCHPAD_NAME_STYLE = ink(0.78);
 /** A launchpad's square box, its line width at the reference size, and the gap from the box to its name, in reference px. */
@@ -626,8 +626,9 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       // Mid-glide the planet is drawn bigger or smaller than its model; its words keep their size.
       const drawnPx = px * s.placed.k[i]!;
       const text = textOf(ctx, p);
-      const size = tx((p.place.radius > SCENE.bigPlanetRadius ? TYPE['--size-planet-label'] : TYPE['--size-planet-label-small']) * px * shrink);
-      const subSize = tx(TYPE['--size-sub-label'] * px * shrink);
+      const type = labelTypePx(p.place.radius);
+      const size = tx(type.ticker * px * shrink);
+      const subSize = tx(type.sub * px * shrink);
       const sub = hasSub(text);
       // An open launchpad's planet carries its count as one more line of the label, so the label rules place it.
       const n = s.highlight?.counts.get(p.id);
@@ -638,7 +639,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         countWidth = ctx.measureText(countLine).width;
       }
       const w = Math.max((text.tickerWidth * size) / MEASURE_PX, sub ? (text.subWidth * subSize) / MEASURE_PX : 0, countWidth);
-      const h = (text.ticker === '' ? 0 : size * 1.3) + (sub ? subSize * 1.3 : 0) + (countLine === '' ? 0 : subSize * 1.3);
+      const h = (text.ticker === '' ? 0 : size * LABEL_LINE) + (sub ? subSize * LABEL_LINE : 0) + (countLine === '' ? 0 : subSize * LABEL_LINE);
       // Below the belt's lowest point, and never on the globe's own rings.
       const top = s.placed.y[i]! + Math.max(beltDrop(p) * p.place.radius, globeExtent(p)) * drawnPx + LABEL_GAP * px * shrink;
       boxes.push({ id: p.id, x: s.placed.x[i]! - w / 2, y: top, w, h, radius: p.place.radius, index: i, size, subSize, count: countLine });
@@ -669,7 +670,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         // The spacing after the last letter is not part of the word: the word is centred without it.
         labelText(ctx, text.ticker, cx + ('letterSpacing' in ctx ? tracking / 2 : 0), y, PALETTE['--ink'], halo);
         setTracking(ctx, 0);
-        y += b.size * 1.3;
+        y += b.size * LABEL_LINE;
       }
       if (hasSub(text)) {
         ctx.font = italic(b.subSize);
@@ -682,7 +683,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
           labelText(ctx, text.sub, left + (text.surgeWidth * b.subSize) / MEASURE_PX, y, SUB_STYLE, halo);
           ctx.textAlign = 'center';
         }
-        y += b.subSize * 1.3;
+        y += b.subSize * LABEL_LINE;
       }
       if (b.count === '') continue;
       // The open launchpad's count, at full ink: a bright planet's label is never dimmed.

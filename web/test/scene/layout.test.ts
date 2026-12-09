@@ -13,6 +13,7 @@ import {
 import { SCENE } from '../../src/scene/legend.js';
 import { beltShape } from '../../src/scene/sky/belt.js';
 import { hash01 } from '../../src/scene/sky/hash.js';
+import { labelDrop } from '../../src/scene/sky/labelMetrics.js';
 import { outermostMoonOrbit } from '../../src/scene/sky/moons.js';
 import { planetOnScreen, viewportOf, wrapAz } from '../../src/scene/sky/project.js';
 import { issuerRing } from '../../src/scene/sky/rings.js';
@@ -182,7 +183,8 @@ describe('layoutPlanets', () => {
 
   // Measured after plan 11's uneven gaps (8 Dec 2026): a tilted view was never guaranteed clear (plan 10), and at full tilt
 // this sky now has a few camera positions where one pair meets. To be re-measured, and only tightened, by the tasks that follow.
-  // Re-measured with the drift into empty sky (plan 11, task 2): 2 camera positions, 1 pair.
+  // Re-measured with the drift into empty sky (plan 11, task 2): 2 camera positions, 1 pair. Re-measured with the label
+  // counted under a drifted planet (plan 11, task 3): none.
   it('is clear on screen with the view level wherever the camera looks, and meets no more than measured at full tilt', () => {
     const ps = sky(4242, 40, 12);
     const places = layoutPlanets(ps);
@@ -215,8 +217,7 @@ describe('layoutPlanets', () => {
     }
     expect(pairs).toBeGreaterThan(1000);
     expect(bad).toEqual([]);
-    expect(tilted.length).toBeLessThanOrEqual(2);
-    expect(new Set(tilted.map((t) => t.split(' at ')[0])).size).toBeLessThanOrEqual(1);
+    expect(tilted).toEqual([]);
   });
 
   // The known limit, as measured (plan 10, final review): at tilts of 20 to 30 degrees a tilted view turns each row 12
@@ -230,7 +231,7 @@ describe('layoutPlanets', () => {
   // among the boxes that reach into the window (off it, at a gentle tilt, boxes of the fullest sky can meet unseen).
   // Plan 11 (8 Dec 2026): with uneven gaps, planets of different rows are clear at a level view; at a tilt of 10 degrees
   // they may meet in no more places than measured (re-measure, only tighten, in the tasks that follow). Re-measured with
-  // the drift into empty sky (plan 11, task 2): none meet at 10 degrees.
+  // the drift into empty sky (plan 11, task 2): none meet at 10 degrees; with the label counted (plan 11, task 3): none.
   it('the largest systems, packed: same-row neighbours clear at every tilt tried, different rows clear when level and meeting no more than measured at 10 degrees', () => {
     /** `n` planets of SCENE.radiusMax with six moons and a belt, and one small one so the rest are at the largest radius. */
     const largest = (n: number): P[] => [
@@ -384,6 +385,46 @@ describe('layoutPlanets', () => {
     expect(mean(every)).toBeGreaterThan(2);
   });
 
+  it("a drifted planet's label stays out of the system below, and nothing drifts up into a label", () => {
+    const gap = ang(SCENE.systemGap);
+    const bad: string[] = [];
+    let tested = 0;
+    for (const seed of [11, 22, 33, 44, 55, 66]) {
+      const ps = sky(seed, 107, 6);
+      const places = layoutPlanets(ps);
+      const all = ps.map((p) => {
+        const place = places.get(p.id)!;
+        const b = box(p.id, place, p);
+        const row = place.slot % ROWS;
+        return {
+          id: p.id,
+          row,
+          az: place.dir.az,
+          el: place.dir.el,
+          hw: ang(b.halfWidth),
+          hh: ang(b.halfHeight),
+          label: ang(labelDrop(p.id, place.radius)),
+          home: place.dir.el === SCENE.rowElevationsDeg[row]!,
+        };
+      });
+      for (let i = 0; i < all.length; i++) {
+        for (let j = i + 1; j < all.length; j++) {
+          const a = all[i]!;
+          const b = all[j]!;
+          if (a.row === b.row || (a.home && b.home)) continue;
+          const dx = Math.abs(wrapAz(a.az - b.az)) * Math.cos(Math.max(Math.abs(a.el), Math.abs(b.el)) * RAD);
+          if (dx >= a.hw + b.hw + gap) continue;
+          tested++;
+          const [upper, lower] = a.el >= b.el ? [a, b] : [b, a];
+          // The label's bottom, or the box's own bottom where that is lower.
+          if (upper.el - lower.el < Math.max(upper.label, upper.hh) + lower.hh + gap - 1e-9) bad.push(`${upper.id} over ${lower.id} (seed ${seed})`);
+        }
+      }
+    }
+    expect(tested).toBeGreaterThan(100);
+    expect(bad).toEqual([]);
+  });
+
   it('clear on screen at tilts up to 20 degrees for six skies of 107, and no worse than measured at 30', () => {
     const vp = viewportOf(1600, 900)!;
     const gentle: string[] = [];
@@ -417,7 +458,8 @@ describe('layoutPlanets', () => {
     }
     expect(pairs).toBeGreaterThan(10000);
     expect(gentle).toEqual([]);
-    expect(full.length).toBeLessThanOrEqual(21);
+    // Measured with the label counted under a drifted planet (plan 11, task 3): 1 (19 before it, plan 11, task 2).
+    expect(full.length).toBeLessThanOrEqual(1);
   });
 
   it("a planet hemmed in above and below stays at its row's height", () => {
