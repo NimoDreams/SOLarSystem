@@ -450,7 +450,7 @@ Checked:
   tickers, the two cards beside each other from 1100 px and the focus offset's four rules.
 - **Looked at, headless, by the plan's controller** on the recorded sample, at 1600 x 900 and 1280 x 720, at normal size
   and enlarged, after each of tasks 3 to 6: the changed behaviour of the task, and the strip at 375 x 812 unchanged. The
-  opening over a moon enlarged and brightened, a turn bringing a hidden moon out, a tall memecoin card, and the view
+  opening over a moon enlarged and brightened, a turn bringing a partly covered moon out, a tall memecoin card, and the view
   before and after the card opens. The crowded-moons scene (`?moons=N`, development server only) was used to put a
   moon over the belt and behind the planet, which the sample does not have placed so.
 - **Frame rate, headless, on the built site:** 60 fps at 1600 x 900, 1280 x 720 and 375 x 812, at rest, turning the
