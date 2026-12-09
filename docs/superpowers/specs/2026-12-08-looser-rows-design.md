@@ -220,24 +220,29 @@ made no CoinGecko API call. What differs from the text above, or was left to the
 
 - **Values** (all in `SCENE`, `web/src/scene/legend.ts`): `rowShareMin` 0.2, `rowShareRange` 1.6, `rowDriftDeg` 5.5,
   `rowDriftTurnDeg` 15, `rowDriftTopDeg` 21.7. `rowElJitterDeg` is removed. The bottom bound is
-  `factoryElevationDeg + 2`. The constellations' centres (elevation) are Solana 27, CoinGecko 31 and Superteam 30,
-  and their lowest point is 21.7 (Solana's lower bar). `rowAzJitter`, the rows' start shifts, `systemGap`,
+  `factoryElevationDeg + 2`, and a drifted planet's label as well as its box stays above it (ruling 8). The
+  constellations' centres (elevation) are Solana 27, CoinGecko 31 and Superteam 30, and their lowest point is 21.7
+  (Solana's lower bar). `rowAzJitter`, the rows' start shifts, `systemGap`,
   `arcPerRadius`, `arcBase` and `rowElevationsDeg` are unchanged.
 - **The layout** (`web/src/scene/sky/layout.ts`): `place()` finds each planet's home along its row as in `site-v10`,
   except that the row's spare is shared by weight times `rowShareMin + rowShareRange * hash01(id, 'row-share')`, and
   claims use the cosine at the row's height plus `rowDriftDeg`. The drift then runs in slot order: the wish is
   `(2 * hash01(id, 'row-el') - 1) * rowDriftDeg`; the planet tries the wish times k/10 for k = 10 down to 1, takes the
-  first clear place, else its home. A place is clear when the box's top is at or below `rowDriftTopDeg`, its bottom
-  at or above `factoryElevationDeg + 2`, and it is clear of every planet of every other row, at that planet's home
+  first clear place, else its home. A place is clear when the box's top is at or below `rowDriftTopDeg`, the lower of
+  its box's bottom and its label's bottom (the place's `drop`) at or above `factoryElevationDeg + 2` (ruling 8; the
+  design above says the box), and it is clear of every planet of every other row, at that planet's home
   and, if placed, where it was placed; `clearOf` turns the offset by -15, -7.5, 0, 7.5 and 15 degrees. An exact
   pruning of far planets keeps the layout fast; it cannot change a result, and it was checked bit-identical against
   the unpruned rule over 9,042 planets in a scratch run.
 - **The label** (`web/src/scene/sky/labelMetrics.ts`): `LABEL_GAP` 7, `LABEL_LINE` 1.3, `labelTypePx` and
   `labelDrop(id, radius)` (only id and radius, so places do not change with names). The upper planet of a pair
   reaches down to the larger of its box's bottom and its label's worst-case bottom. The overlay takes the same
-  numbers from that module and draws as before.
+  numbers from that module and draws as before. So "worst case" is nearly but not strictly true: `labelDrop` leaves
+  out the overlay's 2 px margin round the globe, so where the issuer ring rules, a label box as drawn can end 1 to 2 px
+  below `labelDrop` and sit 4 to 5 px from the system below instead of 6 (ruling 10).
 - **"How it works"** (`planet-direction`) gained: "A planet sits a little above or below its row, as far as the
-  planets around it leave room."
+  planets around it leave room." The sentence before it now ends "its neighbours move a little to keep it so" ("its
+  neighbours in the row" before; ruling 9).
 - **Not changed:** `controller.ts`, `model.ts`, `glide.ts` and `reach.ts`.
 
 Rulings made while building, each with its cost:
@@ -263,17 +268,41 @@ Rulings made while building, each with its cost:
 7. **The 4 ms bound on the layout is taken as met** (warm median: about 0.33 ms for the 107 planets of the recorded
    sky, 3.4 ms for 400); a first cold call for 400 took 6 to 9 ms once. Cost: at most one dropped frame at a
    re-layout in a sky four times the recorded one.
+8. **The bottom bound counts the label** (whole-plan review): a tried place keeps the lower of its box's bottom and its
+   label's bottom above `factoryElevationDeg + 2`, not only its box. Why: the design's own label rule exists so a
+   drifted planet's label does not land on what is below it, and the demo opens by dragging the launchpads into view;
+   before this, a small lowest-row planet's label could reach a launchpad's drawing (the review found it in 3 of the
+   six generated skies; 40 drifted planets' labels in them ended below the bound). Cost: lowest-row planets drift
+   down a little less (mean distance from the row line in the six generated skies 2.06 and 2.11 degrees, were 2.12
+   and 2.17; on the recorded sample all planets 2.26, were 2.32, the sixteen hottest unchanged); a departure from the
+   design's letter ("the planet's box").
+9. **"How it works" widened** (whole-plan review): "its neighbours in the row move a little to keep it so" became "its
+   neighbours move a little to keep it so". Why: published text should be true, and when a system grows about five
+   planets of other rows move too (up to 3.6 degrees, in the review's 60 cases); the plan's "one sentence only" was
+   written before that was measured. Cost: one changed sentence the owner did not see beforehand.
+10. **What stays** (whole-plan review): `labelDrop` without the overlay's 2 px globe margin, and the belt-tilt and
+    ring-edge formulas kept in four places (`layout.ts`, `labelMetrics.ts`, the overlay and a test helper), as
+    reviewed. Cost: where the ring rules, a label box may sit 4 to 5 px from the system below instead of 6; four
+    copies of two one-line formulas.
 
 Checked:
 
-- **Tests:** 1,937 pass (121 files). Six generated skies of 107 planets, up to six moons, at 1600 x 900 and every 15
+- **Tests:** 1,939 pass (121 files). Six generated skies of 107 planets, up to six moons, at 1600 x 900 and every 15
   degrees of azimuth: no pair of boxes meets at tilts -20, -10, 0, 10 and 20; at tilts of 30 up and down together, 1
   pair (the design's trial measured 21, `site-v10` 27; after task 2 alone it was 19, and the label rule brought it to
-  1). Mean distance from the row line: 2.12 degrees over the 16 hottest slots and 2.17 over all planets (after task 2
-  alone 2.46 and 2.48, so the label rule costs about 0.3 degrees of scatter; `site-v10` 1.6 and 1.5). All 200
-  generated skies of the "no two boxes closer than the gap" test fit and are clear. The older on-screen tests: the
-  seed 4242 sky is clear at tilts -30, 0 and 30, and the all-largest sky's different rows are clear to 10 degrees of
-  tilt, both as in `site-v10`.
+  1; still 1 after ruling 8). That one pair (at azimuth 165, tilt -30) lies wholly off the window. Counting only boxes
+  that reach into the window, at every degree of azimuth and tilts of -30 to 30 in steps of 5, no pair meets in the six
+  skies or in the recorded sample, at 1600 x 900, 1280 x 720 and 3440 x 1440 (`site-v10` had 1 to 7 at tilts of 20 and
+  30, by the whole-plan review's count). Mean distance from the row line, for the six generated test skies: 2.06
+  degrees over the 16 hottest slots and 2.11 over all planets (2.12 and 2.17 after task 3, 2.46 and 2.48 after task 2
+  alone, so the label rules cost about 0.4 degrees of scatter there; `site-v10` 1.6 and 1.5). On the recorded sample
+  (107 planets) the scatter is smaller in front: the sixteen hottest average 1.49 degrees off their row line (0.69 in
+  `site-v10`, by the review's measurement), the eight hottest 0.97 (0.41), all planets 2.26 (1.34); two of the
+  sixteen hottest sit exactly on their line. The recorded sample's four rows each fit the circle, by test: claims of
+  185.1, 177.8, 174.8 and 185.5 degrees of 360. No drifted planet's label in the six generated skies ends below
+  `factoryElevationDeg + 2`, by test. All 200 generated skies of the "no two boxes closer than the gap" test fit and
+  are clear. The older on-screen tests: the seed 4242 sky is clear at tilts -30, 0 and 30, and the all-largest sky's
+  different rows are clear to 10 degrees of tilt, both as in `site-v10`.
 - **Looked at, headless, by the plan's controller** on the recorded sample (pictures git-ignored): landing at 1600 x
   900, 1280 x 720 and 375 x 812; a turn each way; tilted up and down to the limit at three azimuths each; a planet
   chosen; a constellation chosen (it turns and zooms to itself, tickers clear); a replay playing (places held); and
@@ -292,8 +321,19 @@ above or below its row line, Solana's lower bar alone at landing, the sentence i
 - In the recorded sample the hottest planet, SPCX, sits a little below centre.
 - Whether `rowDriftDeg` wants to be larger: 7 was measured in the trial (2.9 degrees mean, a few more meetings at full
   tilt).
-- The label rule takes back about 0.3 degrees of the scatter (ruling above, and the figures under "Checked").
+- The label rules take back about 0.4 degrees of the scatter in the generated skies (ruling 8, and the figures
+  under "Checked").
+- Whether that is loose enough on the live sky: on the recorded sample the sixteen hottest sit on average 1.49
+  degrees off their row line (0.69 in `site-v10`), the eight hottest 0.97 (0.41) and all planets 2.26 (1.34); two of
+  the sixteen hottest sit exactly on their line.
 - On the small-screen strip a chosen star on Solana's top bar sits 0.6 degrees above centre (ruling 5).
-- "How it works" still says "its neighbours in the row move a little" although planets of the rows above and below
-  may now glide a little too.
+- "How it works": the sentence about neighbours moving was widened by the whole-plan review to "its neighbours move a
+  little to keep it so", since planets of the rows above and below may glide a little too (ruling 9).
 - Plan 10's open items stand, among them the lowest row behind the compass strip at landing on a wide screen.
+
+Whole-plan review (9 Dec 2026): done after pull request #134, independently and over the whole diff of the plan. It
+found no Critical issue and judged rulings 1 to 7 right; level views were clear at every window size and sky it
+tried, also after a re-layout, and the seam at 180 degrees was proved by a mutation run. Its fixes are rulings 8 and
+9, the parent design's entry, the recorded sample's figures above, the test that the recorded sample's rows fit, and
+truer titles for the two guard tests that now assert none (ruling 3 above describes them as they were); they are in
+the pull request that follows #134.
