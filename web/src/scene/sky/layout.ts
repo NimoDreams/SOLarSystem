@@ -98,7 +98,9 @@ function place(seats: ReadonlyArray<Seat>): Map<string, PlanetPlace> {
       claims = claims.map((c) => (c * 360) / total);
       shares = claims.map(() => 0);
     } else {
-      const weights = inRow.map((s) => s.radius * SCENE.arcPerRadius + SCENE.arcBase);
+      const weights = inRow.map(
+        (s) => (s.radius * SCENE.arcPerRadius + SCENE.arcBase) * (SCENE.rowShareMin + SCENE.rowShareRange * hash01(s.id, 'row-share')),
+      );
       const sum = weights.reduce((a, b) => a + b, 0);
       shares = weights.map((w) => ((360 - total) * w) / sum);
     }
@@ -140,7 +142,8 @@ function place(seats: ReadonlyArray<Seat>): Map<string, PlanetPlace> {
  * front of the viewer and every row runs round the whole circle. Within a row the first planet sits at the row's
  * start, the next to its right, the next to its left, and so on outward. Each claims the azimuth its system's box
  * (`systemBox`) and SCENE.systemGap take up at the furthest its row's planets can be nudged from eye level; what is
- * left of the circle is shared out in proportion to radius * arcPerRadius + arcBase, and each sits in the middle of
+ * left of the circle is shared out in proportion to (radius * arcPerRadius + arcBase) times a multiple from its id (rowShareMin to rowShareMin +
+ * rowShareRange, so the gaps along a row are uneven), and each sits in the middle of
  * its claim and share (a row whose claims exceed the circle is scaled to fit, sharing nothing). The upper and lowest
  * rows start a share of their average arc to the right of the middle row's, the lower to the left, so nothing stacks
  * in columns. Each planet is then nudged sideways by a fixed amount from its id, never more than half its share, and

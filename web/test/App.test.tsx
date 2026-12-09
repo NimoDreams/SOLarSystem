@@ -532,7 +532,7 @@ describe('the strip takes input while a panel is open: the panel covers only the
     expect(window.location.search).toBe(`?company=${encodeURIComponent(MEMBER.id)}&constellation=solana`);
     expect(panelTitle()).toBe('IVV');
     settle();
-    expect(sky.camera().tilt).toBeCloseTo(vertex.dir.el, 3);
+    expect(sky.camera().tilt).toBeCloseTo(Math.min(vertex.dir.el, SCENE.tiltLimitDeg), 3);
   });
 
   it('with a member star selected, a sideways drag keeps its elevation and a tap on the constellation line selects the constellation', async () => {
@@ -540,14 +540,14 @@ describe('the strip takes input while a panel is open: the panel covers only the
     expect(panelTitle()).toBe('IVV');
     const solana = sky.model().constellations.find((c) => c.id === 'solana')!;
     const el = solana.vertices.find((v) => v.star === MEMBER.id)!.dir.el;
-    expect(sky.camera().tilt).toBeCloseTo(el, 3);
+    expect(sky.camera().tilt).toBeCloseTo(Math.min(el, SCENE.tiltLimitDeg), 3);
     const host = skyHost()!;
     fireEvent.pointerDown(host, { button: 0, pointerId: 2, pointerType: 'mouse', clientX: 200, clientY: 150 });
     for (const x of [190, 180, 170, 160]) fireEvent.pointerMove(host, { pointerId: 2, pointerType: 'mouse', clientX: x, clientY: 150 });
     fireEvent.pointerUp(host, { button: 0, pointerId: 2, pointerType: 'mouse', clientX: 160, clientY: 150 });
     settle();
     expect(window.location.search).toBe(`?company=${encodeURIComponent(MEMBER.id)}`);
-    expect(sky.camera().tilt).toBeCloseTo(el, 3);
+    expect(sky.camera().tilt).toBeCloseTo(Math.min(el, SCENE.tiltLimitDeg), 3);
     const cam = sky.camera();
     let spot: { x: number; y: number } | null = null;
     for (const [i, j] of solana.lines) {

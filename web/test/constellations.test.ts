@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SCENE } from '../src/scene/legend.js';
 import { CONSTELLATIONS, isConstellationId, readConstellations } from '../src/constellations/defs.js';
 
 const raw = (id: string): Record<string, unknown> => ({
@@ -20,7 +21,7 @@ describe('readConstellations', () => {
     const s = CONSTELLATIONS.find((d) => d.id === 'solana');
     expect([s!.id, s!.vertices.length, s!.lines.length, s!.stars.length, s!.reserves.length]).toEqual(['solana', 12, 12, 12, 6]);
     expect(s!.vertices[0]).toEqual({ az: -4.6, el: 3.6 });
-    expect(s!.centre).toEqual({ az: 10, el: 25 });
+    expect(s!.centre).toEqual({ az: 10, el: 27 });
   });
 
   it('reads the shipped file: CoinGecko, approved, 11 vertices, 9 lines, 11 stocks, 6 reserves', () => {
@@ -28,7 +29,7 @@ describe('readConstellations', () => {
     expect([c!.id, c!.name, c!.tribute, c!.vertices.length, c!.lines.length, c!.stars.length, c!.reserves.length]).toEqual([
       'coingecko', 'CoinGecko', 'CoinGecko', 11, 9, 11, 6,
     ]);
-    expect(c!.centre).toEqual({ az: -72, el: 29 });
+    expect(c!.centre).toEqual({ az: -72, el: 31 });
     expect(c!.vertices[10]).toEqual({ az: 0.4, el: 2.2 });
     // The eye, vertex 10, has no line.
     expect(c!.lines.flat()).not.toContain(10);
@@ -39,7 +40,7 @@ describe('readConstellations', () => {
     expect([t!.id, t!.name, t!.tribute, t!.approved, t!.vertices.length, t!.lines.length, t!.stars.length, t!.reserves.length]).toEqual([
       'superteam', 'Superteam', 'Superteam', true, 21, 21, 21, 6,
     ]);
-    expect(t!.centre).toEqual({ az: 104, el: 28 });
+    expect(t!.centre).toEqual({ az: 104, el: 30 });
     expect(t!.vertices.map((v) => [v.az, v.el])).toEqual([
       [-4.2, 4], [-1.6, 4], [-1.6, 0.25], [-4.2, 0.25], [-5.5, 1.55], [-5.5, 2.7],
       [-5.5, -0.25], [-2.9, -0.25], [-1.6, -1.55], [-1.6, -2.7], [-2.9, -4], [-5.5, -4],
@@ -71,6 +72,13 @@ describe('readConstellations', () => {
     for (let i = 0; i < d.vertices.length; i++)
       for (let j = i + 1; j < d.vertices.length; j++)
         expect(Math.hypot(d.vertices[i]!.az - d.vertices[j]!.az, d.vertices[i]!.el - d.vertices[j]!.el), `${i}-${j}`).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it('puts the lowest vertex of the three at the top of the planet band, and none below it', () => {
+    const lowest = CONSTELLATIONS.flatMap((d) => d.vertices.map((v) => d.centre.el + v.el));
+    expect(CONSTELLATIONS.map((d) => d.centre.el)).toEqual([27, 31, 30]);
+    expect(Math.min(...lowest)).toBeCloseTo(SCENE.rowDriftTopDeg, 9);
+    expect(Math.min(...lowest)).toBeGreaterThanOrEqual(SCENE.rowDriftTopDeg);
   });
 
   it('keeps unapproved entries out of CONSTELLATIONS and isConstellationId', () => {
