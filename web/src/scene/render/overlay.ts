@@ -399,7 +399,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   /**
    * Asteroids on top of a moon (close-up round, 4): for each asteroid of the selected planet (kinds 1 and 2; dust gets
    * none) whose centre is inside the disc of one of its first `n` moons (as `drawSelectedMoons` kept them), a round
-   * opening of SCENE.pieceOpening css px, scaled by `sizePx` as the belt scales its pieces, is cleared in the overlay
+   * opening the size of the square the belt draws the piece as (its size times `sizePx`, the belt shader's
+   * `aSize * uPx`), out to its corners, plus SCENE.pieceOpeningEdge css px scaled the same way, is cleared in the overlay
    * at the place the belt draws the piece (`piecePosition`, on the planet's own time and turn), so the belt's own piece
    * shows through from the scene below. A piece of the far half that the globe covers is not drawn by the belt and
    * gets none. Each piece's place is written into one kept point: nothing is made.
@@ -408,8 +409,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     if (n === 0) return;
     const st = stanceIn(s, p.id);
     const own = s.timeSec - st.lag;
-    const r = SCENE.pieceOpening * sizePx;
-    const { kind } = p.pieces;
+    const edge = SCENE.pieceOpeningEdge * sizePx;
+    const { kind, size } = p.pieces;
     // The clearing is at full strength, whatever the moon was drawn at.
     ctx.globalAlpha = 1;
     for (let i = 0; i < kind.length; i++) {
@@ -423,7 +424,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
         const dy = py - moonY[k]!;
         const mr = moonR[k]!;
         if (dx * dx + dy * dy < mr * mr) {
-          clearDisc(ctx, px, py, r);
+          // The half-diagonal of the piece's square: the opening follows the square, not a glow round it.
+          clearDisc(ctx, px, py, size[i]! * sizePx * Math.SQRT1_2 + edge);
           break;
         }
       }

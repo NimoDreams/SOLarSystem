@@ -1333,6 +1333,9 @@ describe('the selected planet covers the moons behind it; asteroids show on top 
   }
   /** The index of the first arc at `q` of radius `r` (a moon's ink disc, or a ring), or -1. */
   const arcAt = (ops: Op[], q: { x: number; y: number }, r: number): number => ops.findIndex((o) => o.op === 'arc' && near(o, q) && Math.abs(o.r - r) < 1e-6);
+  /** The opening the ruling gives piece `mint` of `p` at `px`: its drawn square's half-diagonal plus the edge. */
+  const opening = (p: SkyPlanet, mint: string, px: number): number =>
+    p.pieces.size[p.pieces.mints.indexOf(mint)]! * px * Math.SQRT1_2 + SCENE.pieceOpeningEdge * px;
   function run(sc: OverlayScene) {
     const r = recorder();
     // A translucent fill and alpha left over from an earlier frame, as a kept context has.
@@ -1440,7 +1443,7 @@ describe('the selected planet covers the moons behind it; asteroids show on top 
   });
 
   it('clears one opening at each asteroid inside a moon, where piecePosition puts it on the planet’s own time and turn; none for dust, a piece the globe covers, or one clear of the moons', () => {
-    expect(SCENE.pieceOpening).toBeGreaterThan(0);
+    expect(SCENE.pieceOpeningEdge).toBe(0.5);
     // Held at own time 0 at scene time 100, turned by 0.7: every phase of the fixture is 0.7 less.
     const shifted = system(0.7);
     const stance = { lag: 100, turn: 0.7 };
@@ -1448,7 +1451,7 @@ describe('the selected planet covers the moons behind it; asteroids show on top 
     for (const piece of ['a1', 'a2', 'a3']) {
       const c = clearsAt(ops, pieceOn(shifted, piece, 0, 0.7));
       expect(c, piece).toHaveLength(1);
-      expect(c[0]!.r, piece).toBeCloseTo(SCENE.pieceOpening, 9);
+      expect(c[0]!.r, piece).toBeCloseTo(opening(shifted, piece, 1), 9);
     }
     for (const piece of ['d1', 'c1', 'o1']) expect(clearsAt(ops, pieceOn(shifted, piece, 0, 0.7)), piece).toEqual([]);
     // Nowhere else: at scene time 100 unheld, the pieces would be elsewhere.
@@ -1473,7 +1476,24 @@ describe('the selected planet covers the moons behind it; asteroids show on top 
     const { ops } = run(sky(plain, { px: 2, k: 1.5 }));
     const c = clearsAt(ops, pieceOn(plain, 'a1', 0, 0, R * 2 * 1.5));
     expect(c).toHaveLength(1);
-    expect(c[0]!.r).toBeCloseTo(SCENE.pieceOpening * 2, 9);
+    expect(c[0]!.r).toBeCloseTo(opening(plain, 'a1', 2), 9);
+  });
+
+  it('each opening follows its own asteroid\u2019s size: the half-diagonal of the square the belt draws, plus a thin edge', () => {
+    // a1 and a2 under the same moon, a1 the smallest asteroid and a2 the largest.
+    const sized = system();
+    const size = Float32Array.from(sized.pieces.size);
+    size[sized.pieces.mints.indexOf('a1')] = SCENE.sizeMin;
+    size[sized.pieces.mints.indexOf('a2')] = SCENE.sizeMax;
+    const p = { ...sized, pieces: { ...sized.pieces, size } };
+    for (const px of [1, 2]) {
+      const { ops } = run(sky(p, { px }));
+      const r1 = clearsAt(ops, pieceOn(p, 'a1', 0, 0, R * px))[0]!.r;
+      const r2 = clearsAt(ops, pieceOn(p, 'a2', 0, 0, R * px))[0]!.r;
+      expect(r1).toBeCloseTo(SCENE.sizeMin * px * Math.SQRT1_2 + SCENE.pieceOpeningEdge * px, 5);
+      expect(r2).toBeCloseTo(SCENE.sizeMax * px * Math.SQRT1_2 + SCENE.pieceOpeningEdge * px, 5);
+      expect(r2).toBeGreaterThan(r1);
+    }
   });
 
   it('the moon’s rings and names are drawn after the openings', () => {

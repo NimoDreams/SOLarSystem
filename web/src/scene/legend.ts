@@ -94,10 +94,9 @@ export const SCENE = {
   sizeMin: 1.2,
   sizeMax: 2.5,
   // The opening a selected planet's moon leaves round each of its asteroids under it (close-up round, 4), so the belt's
-  // own piece shows on top: its radius in css px at landing zoom, scaled with the view as the pieces are. A little over
-  // half the largest piece's width (sizeMax), past the corners of its square, so the piece shows through with a thin
-  // dark edge round it.
-  pieceOpening: 2.2,
+  // own piece shows on top: the half-diagonal of the square the belt draws that piece as, plus this thin dark edge, in
+  // css px at landing zoom, scaled with the view as the pieces are.
+  pieceOpeningEdge: 0.5,
   glowShare: 0.2,
   // Belt drift: rad/s at the inner edge, falling off with radius to this power.
   driftInner: 0.045,
