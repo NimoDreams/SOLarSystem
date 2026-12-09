@@ -7,9 +7,9 @@ import { SCENE } from '../../src/scene/legend.js';
 import { PALETTE } from '../../src/scene/palette.js';
 import { shines } from '../../src/scene/render/stars.js';
 import { planetColours } from '../../src/scene/sky/colour.js';
-import { factoryDirs, starDir } from '../../src/scene/sky/layout.js';
+import { factoryDirs, layoutPlanets, starDir, type SystemIn } from '../../src/scene/sky/layout.js';
 import { beltShape } from '../../src/scene/sky/belt.js';
-import { buildSky, seatModel, seatPlanet } from '../../src/scene/sky/model.js';
+import { buildSky, seatModel, seatPlanet, systemsOf } from '../../src/scene/sky/model.js';
 import { moonRadius } from '../../src/scene/sky/moons.js';
 import { issuerRing } from '../../src/scene/sky/rings.js';
 import { company, planetEntry, system } from '../data-fixtures.js';
@@ -61,6 +61,31 @@ describe('buildSky', () => {
     expect(bare.planets.map((p) => p.moons.map((m) => m.mint).sort())).toEqual(sky.planets.map((p) => p.moons.map((m) => m.mint).sort()));
     expect(bare.planets.every((p) => p.moons.every((m) => m.name === null))).toBe(true);
     expect(sky.factories).toEqual(factoryDirs());
+  });
+
+  it('places each planet as layoutPlanets does given its count of moons and whether its belt has pieces, and systemsOf reports them', () => {
+    const files = sampleFiles();
+    const json = (k: string): unknown => JSON.parse(files.get(k)!.toString('utf8'));
+    const meta = readMeta(json(keys.meta))!;
+    const sys = readSystem(json(keys.system))!;
+    const companies = companyViews(sys, buildRules(meta.rules));
+    const sky = buildSky({ companies, moons: [], nowSec: meta.generatedAt });
+    const planets = companies.filter((c) => c.kind === 'planet');
+    const systems = planets.map((c) => {
+      const bodies = c.planet?.bodies ?? [];
+      return { id: c.id, moons: bodies.filter((b) => b[1] === 0).length, belt: bodies.some((b) => b[1] !== 0) };
+    });
+    // The sample has planets with moons and without, with belts and without.
+    expect(systems.some((s) => s.moons > 0) && systems.some((s) => s.moons === 0)).toBe(true);
+    expect(systems.some((s) => s.belt) && systems.some((s) => !s.belt)).toBe(true);
+    const want = layoutPlanets(planets.map((c, k) => ({ weight: c.weight, heatRank: c.heatRank, ...systems[k]! })));
+    for (const p of sky.planets) expect(p.place, p.id).toEqual(want.get(p.id));
+    const byIdOf = (a: SystemIn, b: SystemIn): number => (a.id < b.id ? -1 : 1);
+    expect(systemsOf(sky).sort(byIdOf)).toEqual([...systems].sort(byIdOf));
+    // Without moons or belts the same planets sit elsewhere: the layout is fed their systems.
+    const bare = layoutPlanets(planets.map((c) => ({ id: c.id, weight: c.weight, heatRank: c.heatRank, moons: 0, belt: false })));
+    expect(sky.planets.some((p) => p.place.dir.az !== bare.get(p.id)!.dir.az)).toBe(true);
+    expect(systemsOf(buildSky({ companies: [], moons: [], nowSec: NOW }))).toEqual([]);
   });
 
   it('sorts planets smallest radius first, then id, stand-ins included', () => {

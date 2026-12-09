@@ -1,70 +1,227 @@
 import { FACTORIES } from '@solarsystem/shared';
 import { describe, expect, it } from 'vitest';
-import { factoryDirs, layoutPlanets, starDir } from '../../src/scene/sky/layout.js';
+import {
+  factoryDirs,
+  layoutPlanets,
+  relayout,
+  starDir,
+  systemBox,
+  type PlanetIn,
+  type PlanetPlace,
+  type SystemIn,
+} from '../../src/scene/sky/layout.js';
 import { SCENE } from '../../src/scene/legend.js';
+import { beltShape } from '../../src/scene/sky/belt.js';
+import { hash01 } from '../../src/scene/sky/hash.js';
+import { outermostMoonOrbit } from '../../src/scene/sky/moons.js';
+import { planetOnScreen, viewportOf, wrapAz } from '../../src/scene/sky/project.js';
+import { issuerRing } from '../../src/scene/sky/rings.js';
 
-type P = { id: string; weight: number | null; heatRank: number | null };
+type P = PlanetIn;
 
 const ROWS = SCENE.rowElevationsDeg.length;
-/** `n` planets of one weight, ranked in order: every arc in a row is the same, so the rule can be worked out by hand. */
-const equal = (n: number, prefix = 'p'): P[] => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, weight: 5, heatRank: i + 1 }));
-const bySlot = (m: ReturnType<typeof layoutPlanets>) => [...m.entries()].map(([id, p]) => ({ id, ...p })).sort((a, b) => a.slot - b.slot);
+const RAD = Math.PI / 180;
+/** `n` planets of one weight, ranked in order, without moons or belts. */
+const equal = (n: number, prefix = 'p', moons = 0, belt = false): P[] =>
+  Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, weight: 5, heatRank: i + 1, moons, belt }));
+const bySlot = (m: ReadonlyMap<string, PlanetPlace>) => [...m.entries()].map(([id, p]) => ({ id, ...p })).sort((a, b) => a.slot - b.slot);
 /** The shortest signed way from one azimuth to another. */
 const delta = (from: number, to: number): number => {
   const d = (((to - from) % 360) + 540) % 360 - 180;
   return d === -180 ? 180 : d;
 };
+const box = (id: string, place: PlanetPlace, s: SystemIn) => systemBox(id, place.radius, s.moons, s.belt);
+/** An angle on the sky for scene units at the landing zoom. */
+const ang = (u: number) => (Math.atan(u / SCENE.focalRef) * 180) / Math.PI;
+/** The id-independent worst case of a belt's tilt and squash. */
+const K_MAX = Math.hypot(Math.sin(SCENE.beltTiltMax), (SCENE.beltSquashMin + SCENE.beltSquashRange) * Math.cos(SCENE.beltTiltMax));
+/** Half the tallest box any planet can have: the largest, with six moons or more, at the worst tilt and squash. */
+const TALLEST = ang(SCENE.radiusMax * 5.35 * K_MAX + SCENE.radiusMax * SCENE.moonRadiusShare);
+/** Each row's start, as the rule gives it, for a row holding `count` planets. */
+const rowStart = (row: number, count: number): number =>
+  ([0, SCENE.rowStartShift, -SCENE.rowStartShift, SCENE.rowStartShiftLowest][row]! * 360) / count;
+/** Half the distance from a row to its nearest neighbour, in degrees. */
+const halfToNearest = (row: number): number =>
+  Math.min(...SCENE.rowElevationsDeg.flatMap((e, i) => (i === row ? [] : [Math.abs(e - SCENE.rowElevationsDeg[row]!) / 2])));
+
+/** A small seeded generator (mulberry32): the same skies every run. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A generated sky: `n` planets, weights and ranks mixed and some null, 0..maxMoons moons, belts or not. */
+function sky(seed: number, n: number, maxMoons: number): P[] {
+  const r = rng(seed);
+  return Array.from({ length: n }, (_, i) => ({
+    id: `s${seed}-${i}`,
+    weight: r() < 0.1 ? null : Math.round(r() * 1000),
+    heatRank: r() < 0.2 ? null : 1 + Math.floor(r() * 3 * n),
+    moons: Math.floor(r() * (maxMoons + 1)),
+    belt: r() < 0.7,
+  }));
+}
+
+/** Each row's total claim, worked out by the rule from the places and systems given. */
+function claimsByRow(ps: ReadonlyArray<SystemIn>, places: ReadonlyMap<string, PlanetPlace>): number[] {
+  const totals = new Array<number>(ROWS).fill(0);
+  for (const p of ps) {
+    const place = places.get(p.id)!;
+    const row = place.slot % ROWS;
+    const b = box(p.id, place, p);
+    totals[row]! += (2 * ang(b.halfWidth) + ang(SCENE.systemGap)) / Math.cos((Math.abs(SCENE.rowElevationsDeg[row]!) + SCENE.rowElJitterDeg) * RAD);
+  }
+  return totals;
+}
+
+/** Every pair of planets whose boxes are closer than the gap both in azimuth and in elevation. */
+function tooClose(ps: ReadonlyArray<SystemIn>, places: ReadonlyMap<string, PlanetPlace>, skip?: (a: PlanetPlace, b: PlanetPlace) => boolean): string[] {
+  const bad: string[] = [];
+  const gap = ang(SCENE.systemGap);
+  for (let i = 0; i < ps.length; i++) {
+    for (let j = i + 1; j < ps.length; j++) {
+      const a = places.get(ps[i]!.id)!;
+      const b = places.get(ps[j]!.id)!;
+      if (skip?.(a, b)) continue;
+      const ba = box(ps[i]!.id, a, ps[i]!);
+      const bb = box(ps[j]!.id, b, ps[j]!);
+      const cosEl = Math.cos(Math.max(Math.abs(a.dir.el), Math.abs(b.dir.el)) * RAD);
+      const clearAz = Math.abs(wrapAz(a.dir.az - b.dir.az)) * cosEl >= ang(ba.halfWidth) + ang(bb.halfWidth) + gap - 1e-9;
+      const clearEl = Math.abs(a.dir.el - b.dir.el) >= ang(ba.halfHeight) + ang(bb.halfHeight) + gap - 1e-9;
+      if (!clearAz && !clearEl) bad.push(`${ps[i]!.id} / ${ps[j]!.id}`);
+    }
+  }
+  return bad;
+}
+
+describe('systemBox', () => {
+  it('is the reach plus the largest moon, the ellipse’s height for the planet’s tilt and squash, and never less than the ring', () => {
+    const id = 'box-1';
+    const r = 20;
+    const shape = beltShape(id, r);
+    const k = Math.hypot(Math.sin(shape.tilt), shape.squash * Math.cos(shape.tilt));
+    const moon = Math.max(SCENE.moonRadiusMin, r * SCENE.moonRadiusShare);
+    const reach = r * outermostMoonOrbit(3);
+    expect(systemBox(id, r, 3, true)).toEqual({ halfWidth: reach + moon, halfHeight: reach * k + moon });
+    // Twenty moons reach no further than six.
+    expect(systemBox(id, r, 20, false)).toEqual(systemBox(id, r, 6, false));
+    // A belt alone: its outer edge, no moon.
+    const belt = r * shape.outer;
+    const ring = issuerRing(r, SCENE.issuerRingWidest)!;
+    const edge = ring.radius + ring.width;
+    expect(systemBox(id, r, 0, true)).toEqual({ halfWidth: Math.max(belt, edge), halfHeight: Math.max(belt * k, edge) });
+    // Neither: the widest issuer ring a planet of its size can wear.
+    expect(systemBox(id, r, 0, false)).toEqual({ halfWidth: edge, halfHeight: edge });
+    expect(systemBox(id, r, 0, false).halfWidth).toBeGreaterThan(r);
+  });
+});
 
 describe('layoutPlanets', () => {
-  it('deals the heat order into three rows: middle, upper, lower', () => {
-    expect(ROWS).toBe(3);
-    const [mid, up, low] = SCENE.rowElevationsDeg;
-    expect(up).toBeGreaterThan(mid);
-    expect(low).toBeLessThan(mid);
-    for (const p of bySlot(layoutPlanets(equal(30)))) {
-      expect(Math.abs(p.dir.el - SCENE.rowElevationsDeg[p.slot % ROWS]!), p.id).toBeLessThanOrEqual(SCENE.rowElJitterDeg);
+  it('the rows fit two of the tallest possible boxes plus the gap', () => {
+    expect(ROWS).toBe(4);
+    const rows = [...SCENE.rowElevationsDeg].sort((a, b) => a - b);
+    for (let i = 1; i < rows.length; i++) expect(rows[i]! - rows[i - 1]!).toBeGreaterThanOrEqual(2 * TALLEST + ang(SCENE.systemGap));
+    // No planet's box is taller than that.
+    for (let i = 0; i < 200; i++) {
+      const b = systemBox(`t${i}`, SCENE.radiusMax, 40, true);
+      expect(ang(b.halfHeight)).toBeLessThanOrEqual(TALLEST + 1e-12);
     }
   });
 
-  it('faces the hottest planet exactly, never -0, whatever its id', () => {
-    for (let i = 0; i < 50; i++) {
-      const ps = equal(7, `h${i}-`);
-      const az = layoutPlanets(ps).get(ps[0]!.id)!.dir.az;
-      expect(Object.is(az, 0)).toBe(true);
-    }
+  it('keeps the band between the launchpads and the constellations', () => {
+    expect(Math.max(...SCENE.rowElevationsDeg) + TALLEST).toBeLessThan(19.7);
+    expect(Math.min(...SCENE.rowElevationsDeg) - TALLEST).toBeGreaterThan(SCENE.factoryElevationDeg + 2);
+    expect(SCENE.factoryElevationDeg).toBe(-29);
+    expect(SCENE.factoryElevationDeg).toBeGreaterThanOrEqual(-SCENE.tiltLimitDeg);
   });
 
-  it('alternates right and left outward within a row, from a start shifted a third of an arc in the outer rows', () => {
-    const perRow = 10;
-    const arc = 360 / perRow;
-    const all = bySlot(layoutPlanets(equal(perRow * ROWS)));
-    const starts = [0, arc * SCENE.rowStartShift, -arc * SCENE.rowStartShift];
+  it('no two boxes are closer than the gap, for generated skies', () => {
+    let checked = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const n = 1 + (seed * 37) % 80;
+      const ps = sky(seed, n, 20);
+      const places = layoutPlanets(ps);
+      // Where a row's claims exceed the circle they are scaled and may overlap (tested below); every other sky is clear.
+      if (claimsByRow(ps, places).some((t) => t > 360)) continue;
+      checked++;
+      expect(tooClose(ps, places), `seed ${seed}`).toEqual([]);
+    }
+    expect(checked).toBeGreaterThan(150);
+  });
+
+  it('is clear on screen wherever the camera looks at the landing zoom', () => {
+    const ps = sky(4242, 40, 12);
+    const places = layoutPlanets(ps);
+    expect(claimsByRow(ps, places).every((t) => t <= 360)).toBe(true);
+    const vp = viewportOf(1600, 900)!;
+    const bad: string[] = [];
+    let pairs = 0;
+    for (let az = -180; az < 180; az += 15) {
+      for (const tilt of [-30, 0, 30]) {
+        const cam = { az, tilt, zoom: 1 };
+        const seen = ps.flatMap((p) => {
+          const place = places.get(p.id)!;
+          const at = planetOnScreen(place.dir, cam, vp);
+          if (at === null) return [];
+          const b = box(p.id, place, p);
+          return [{ id: p.id, x: at.x, y: at.y, hw: b.halfWidth * at.px, hh: b.halfHeight * at.px }];
+        });
+        for (let i = 0; i < seen.length; i++) {
+          for (let j = i + 1; j < seen.length; j++) {
+            const a = seen[i]!;
+            const b = seen[j]!;
+            pairs++;
+            if (Math.abs(a.x - b.x) < a.hw + b.hw && Math.abs(a.y - b.y) < a.hh + b.hh) bad.push(`${a.id} / ${b.id} at az ${az}, tilt ${tilt}`);
+          }
+        }
+      }
+    }
+    expect(pairs).toBeGreaterThan(1000);
+    expect(bad).toEqual([]);
+  });
+
+  it('deals slots to four rows in turn and keeps the hottest at azimuth 0', () => {
+    const ps = sky(7, 60, 9);
+    const all = bySlot(layoutPlanets(ps));
+    expect(all.map((p) => p.slot)).toEqual(Array.from({ length: 60 }, (_, i) => i));
     for (const p of all) {
       const row = p.slot % ROWS;
-      const j = Math.floor(p.slot / ROWS);
-      // First at the start, second one arc to its right, third one arc to its left, and so on outward.
-      const steps = j === 0 ? 0 : j % 2 === 1 ? (j + 1) / 2 : -j / 2;
-      const base = starts[row]! + steps * arc;
-      const off = delta(base, p.dir.az);
-      expect(Math.abs(off), p.id).toBeLessThanOrEqual(SCENE.rowAzJitter * arc + 1e-9);
-      if (p.slot === 0) expect(off).toBe(0);
+      expect(Math.abs(p.dir.el - SCENE.rowElevationsDeg[row]!), p.id).toBeLessThanOrEqual(SCENE.rowElJitterDeg);
     }
-    // The second of the middle row is to the right of the first, the third to the left.
-    expect(all[ROWS]!.dir.az).toBeGreaterThan(0);
-    expect(all[2 * ROWS]!.dir.az).toBeLessThan(0);
+    const [mid, up, low, lowest] = SCENE.rowElevationsDeg;
+    expect(up).toBeGreaterThan(mid!);
+    expect(low).toBeLessThan(mid!);
+    expect(lowest).toBeLessThan(low!);
+    expect(Object.is(all[0]!.dir.az, 0)).toBe(true);
+    for (let i = 0; i < 50; i++) {
+      const q = equal(7, `h${i}-`, i % 9, i % 2 === 0);
+      expect(Object.is(layoutPlanets(q).get(q[0]!.id)!.dir.az, 0)).toBe(true);
+    }
   });
 
-  it('fills each row\'s own circle exactly and gives big planets more room', () => {
-    const ps: P[] = Array.from({ length: 42 }, (_, i) => ({ id: `p${i}`, weight: (i * 17) % 42, heatRank: i + 1 }));
-    const all = bySlot(layoutPlanets(ps));
+  it('gives each planet its claim and a share of the spare, walking right then left from the row’s start, nudged within its share', () => {
+    const ps = sky(99, 48, 12);
+    const places = layoutPlanets(ps);
+    const byIdIn = new Map(ps.map((p) => [p.id, p]));
+    const all = bySlot(places);
+    const gap = ang(SCENE.systemGap);
     for (let row = 0; row < ROWS; row++) {
       const inRow = all.filter((p) => p.slot % ROWS === row);
-      const claims = inRow.map((p) => p.radius * SCENE.arcPerRadius + SCENE.arcBase);
-      const total = claims.reduce((a, b) => a + b, 0);
-      const arcs = claims.map((c) => (c * 360) / total);
-      expect(arcs.reduce((a, b) => a + b, 0)).toBeCloseTo(360, 9);
-      // Walk outward on both sides: every planet is inside its own arc, within its nudge of the middle.
-      const start = row === 0 ? 0 : ((row === 1 ? 1 : -1) * SCENE.rowStartShift * 360) / inRow.length;
+      const cos = Math.cos((Math.abs(SCENE.rowElevationsDeg[row]!) + SCENE.rowElJitterDeg) * RAD);
+      const claims = inRow.map((p) => (2 * ang(box(p.id, p, byIdIn.get(p.id)!).halfWidth) + gap) / cos);
+      const spare = 360 - claims.reduce((a, b) => a + b, 0);
+      expect(spare).toBeGreaterThan(0);
+      const weights = inRow.map((p) => p.radius * SCENE.arcPerRadius + SCENE.arcBase);
+      const wsum = weights.reduce((a, b) => a + b, 0);
+      const shares = weights.map((w) => (spare * w) / wsum);
+      const arcs = claims.map((c, j) => c + shares[j]!);
+      const start = rowStart(row, inRow.length);
       let right = arcs[0]! / 2;
       let left = -arcs[0]! / 2;
       inRow.forEach((p, j) => {
@@ -76,68 +233,105 @@ describe('layoutPlanets', () => {
           base = left - arcs[j]! / 2;
           left -= arcs[j]!;
         }
-        expect(Math.abs(delta(start + base, p.dir.az)), p.id).toBeLessThanOrEqual(SCENE.rowAzJitter * arcs[j]! + 1e-9);
+        const want = p.slot === 0 ? 0 : (2 * hash01(p.id, 'row-az') - 1) * Math.min(SCENE.rowAzJitter * arcs[j]!, shares[j]! / 2);
+        expect(delta(start + base, p.dir.az), p.id).toBeCloseTo(want, 9);
       });
       expect(right - left).toBeCloseTo(360, 9);
-      const big = inRow.reduce((a, b) => (b.radius > a.radius ? b : a));
-      const small = inRow.reduce((a, b) => (b.radius < a.radius ? b : a));
-      expect(arcs[inRow.indexOf(big)]!).toBeGreaterThan(arcs[inRow.indexOf(small)]!);
     }
+    // The second of the middle row is to the right of the first, the third to the left.
+    expect(all[ROWS]!.dir.az).toBeGreaterThan(0);
+    expect(all[2 * ROWS]!.dir.az).toBeLessThan(0);
   });
 
-  it('nudges each planet by fixed amounts from its id, within the stated bounds and not all the same', () => {
-    expect(SCENE.rowAzJitter).toBeLessThan(0.5); // a planet never leaves its own arc
-    const n = 501;
-    const perRow = n / ROWS;
-    const arc = 360 / perRow;
-    const all = bySlot(layoutPlanets(equal(n, 'planet-')));
-    const azOff = new Set<string>();
-    const elOff = new Set<string>();
-    let azMax = 0;
-    let elMax = 0;
+  it('nudges up and down by fixed amounts from the id, less for a planet that could grow tall, never out of its band', () => {
+    const ps: P[] = Array.from({ length: 400 }, (_, i) => ({ id: `planet-${i}`, weight: i % 40, heatRank: i + 1, moons: i % 7, belt: i % 3 > 0 }));
+    const all = bySlot(layoutPlanets(ps));
+    const gap = ang(SCENE.systemGap);
+    const offs = new Set<string>();
+    let small = 0;
     for (const p of all) {
       const row = p.slot % ROWS;
-      const j = Math.floor(p.slot / ROWS);
-      const steps = j === 0 ? 0 : j % 2 === 1 ? (j + 1) / 2 : -j / 2;
-      const start = row === 0 ? 0 : (row === 1 ? 1 : -1) * SCENE.rowStartShift * arc;
-      const da = delta(start + steps * arc, p.dir.az) / arc;
-      const de = p.dir.el - SCENE.rowElevationsDeg[row]!;
-      expect(Math.abs(da)).toBeLessThanOrEqual(SCENE.rowAzJitter + 1e-9);
-      expect(Math.abs(de)).toBeLessThanOrEqual(SCENE.rowElJitterDeg);
-      azOff.add(da.toFixed(6));
-      elOff.add(de.toFixed(6));
-      azMax = Math.max(azMax, Math.abs(da));
-      elMax = Math.max(elMax, Math.abs(de));
+      const tallest = systemBox(p.id, p.radius, SCENE.moonOrbitFull, true).halfHeight;
+      const slack = Math.max(0, halfToNearest(row) - gap / 2 - ang(tallest));
+      const want = (2 * hash01(p.id, 'row-el') - 1) * Math.min(SCENE.rowElJitterDeg, slack);
+      const off = p.dir.el - SCENE.rowElevationsDeg[row]!;
+      expect(off, p.id).toBeCloseTo(want, 9);
+      // Its tallest possible box stays inside the row's band.
+      expect(Math.abs(off) + ang(tallest), p.id).toBeLessThanOrEqual(halfToNearest(row) - gap / 2 + 1e-9);
+      offs.add(off.toFixed(6));
+      if (slack >= SCENE.rowElJitterDeg && Math.abs(off) > SCENE.rowElJitterDeg * 0.75) small++;
     }
-    expect(azOff.size).toBeGreaterThan(400);
-    expect(elOff.size).toBeGreaterThan(400);
-    // The nudges use their whole range: the rows are loose, not ruled.
-    expect(azMax).toBeGreaterThan(SCENE.rowAzJitter * 0.9);
-    expect(elMax).toBeGreaterThan(SCENE.rowElJitterDeg * 0.9);
+    expect(offs.size).toBeGreaterThan(300);
+    // A small planet is still nudged as much as before (the rows are loose); the largest hardly at all.
+    expect(small).toBeGreaterThan(0);
+    expect(halfToNearest(0) - gap / 2 - TALLEST).toBeLessThan(0.5);
   });
 
-  it('keeps the band a band: well inside the tilt limit, never the whole sphere', () => {
-    const lo = Math.min(...SCENE.rowElevationsDeg) - SCENE.rowElJitterDeg;
-    const hi = Math.max(...SCENE.rowElevationsDeg) + SCENE.rowElJitterDeg;
-    expect(hi).toBeLessThanOrEqual(SCENE.tiltLimitDeg - 10);
-    expect(lo).toBeGreaterThanOrEqual(-(SCENE.tiltLimitDeg - 10));
-    // The lowest planet stays above the factories.
-    expect(lo).toBeGreaterThan(SCENE.factoryElevationDeg);
-    const ps: P[] = Array.from({ length: 300 }, (_, i) => ({ id: `b${i}`, weight: i % 13 === 0 ? null : (i * 31) % 97, heatRank: i % 5 === 0 ? null : i }));
-    for (const p of layoutPlanets(ps).values()) {
-      expect(p.dir.el).toBeGreaterThanOrEqual(lo);
-      expect(p.dir.el).toBeLessThanOrEqual(hi);
-      expect(p.dir.az).toBeGreaterThan(-180);
-      expect(p.dir.az).toBeLessThanOrEqual(180);
+  it('scales a row that cannot fit and throws nothing', () => {
+    const many: P[] = Array.from({ length: 2000 }, (_, i) => ({ id: `m${i}`, weight: i % 7 === 0 ? null : (i * 13) % 101, heatRank: i % 11 === 0 ? null : i, moons: 20, belt: true }));
+    const places = layoutPlanets(many);
+    expect(places.size).toBe(2000);
+    for (const p of places.values()) for (const v of [p.dir.az, p.dir.el, p.radius, p.slot]) expect(Number.isFinite(v)).toBe(true);
+    expect(new Set([...places.values()].map((p) => p.slot)).size).toBe(2000);
+    // One row too full: it is scaled, and the other rows are still clear.
+    const ps: P[] = Array.from({ length: 120 }, (_, i) =>
+      i % ROWS === 0 ? { id: `big${i}`, weight: 100, heatRank: i + 1, moons: 20, belt: true } : { id: `small${i}`, weight: 0, heatRank: i + 1, moons: 0, belt: false },
+    );
+    const full = layoutPlanets(ps);
+    const totals = claimsByRow(ps, full);
+    expect(totals[0]).toBeGreaterThan(360);
+    expect(totals.slice(1).every((t) => t <= 360)).toBe(true);
+    for (const p of full.values()) for (const v of [p.dir.az, p.dir.el]) expect(Number.isFinite(v)).toBe(true);
+    expect(tooClose(ps, full, (a, b) => a.slot % ROWS === 0 && b.slot % ROWS === 0)).toEqual([]);
+    // The full row's planets are spread evenly round its circle, in arcs that sum to 360.
+    const row0 = bySlot(full).filter((p) => p.slot % ROWS === 0);
+    expect(new Set(row0.map((p) => p.dir.az.toFixed(6))).size).toBe(row0.length);
+  });
+
+  it('survives none, 1, 2 and 3 planets: empty rows divide nothing by zero, the hottest at 0', () => {
+    expect(layoutPlanets([]).size).toBe(0);
+    for (const n of [1, 2, 3]) {
+      for (const [moons, belt] of [[0, false], [6, true], [20, true]] as const) {
+        const ps = equal(n, `few${n}-`, moons, belt);
+        const m = layoutPlanets(ps);
+        expect(m.size).toBe(n);
+        for (const p of m.values()) for (const v of [p.dir.az, p.dir.el, p.radius, p.slot]) expect(Number.isFinite(v)).toBe(true);
+        expect(Object.is(m.get(ps[0]!.id)!.dir.az, 0)).toBe(true);
+        expect(tooClose(ps, m)).toEqual([]);
+      }
+    }
+    const mid = (SCENE.radiusMin + SCENE.radiusMax) / 2;
+    expect(layoutPlanets([{ id: 'a', weight: null, heatRank: null, moons: 0, belt: false }]).get('a')).toEqual({ dir: { az: 0, el: expect.any(Number) }, radius: mid, slot: 0 });
+  });
+
+  it('a system growing moves only its own row, sideways', () => {
+    for (let seed = 300; seed < 340; seed++) {
+      const ps = sky(seed, 37, 0);
+      const before = layoutPlanets(ps);
+      const k = seed % ps.length;
+      const grown = ps.map((p, i) => (i === k ? { ...p, moons: 6 } : p));
+      const after = layoutPlanets(grown);
+      const row = before.get(ps[k]!.id)!.slot % ROWS;
+      let moved = 0;
+      for (const p of ps) {
+        const a = before.get(p.id)!;
+        const b = after.get(p.id)!;
+        expect(b.slot).toBe(a.slot);
+        expect(b.radius).toBe(a.radius);
+        expect(b.dir.el, p.id).toBe(a.dir.el);
+        if (a.slot % ROWS !== row) expect(b.dir.az, p.id).toBe(a.dir.az);
+        else if (b.dir.az !== a.dir.az) moved++;
+      }
+      if (ps.filter((p) => before.get(p.id)!.slot % ROWS === row).length > 1) expect(moved).toBeGreaterThan(0);
     }
   });
 
   it('puts unranked planets after ranked ones, by id', () => {
     const m = layoutPlanets([
-      { id: 'zz', weight: 1, heatRank: null },
-      { id: 'a', weight: 1, heatRank: 2 },
-      { id: 'yy', weight: 1, heatRank: null },
-      { id: 'b', weight: 1, heatRank: 1 },
+      { id: 'zz', weight: 1, heatRank: null, moons: 0, belt: false },
+      { id: 'a', weight: 1, heatRank: 2, moons: 0, belt: false },
+      { id: 'yy', weight: 1, heatRank: null, moons: 0, belt: false },
+      { id: 'b', weight: 1, heatRank: 1, moons: 0, belt: false },
     ]);
     expect(m.get('b')!.slot).toBe(0);
     expect(m.get('a')!.slot).toBe(1);
@@ -146,7 +340,7 @@ describe('layoutPlanets', () => {
   });
 
   it('draws radii from the smallest to the largest, linear in weight', () => {
-    const m = layoutPlanets(Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, weight: i + 1, heatRank: i + 1 })));
+    const m = layoutPlanets(Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, weight: i + 1, heatRank: i + 1, moons: i % 5, belt: true })));
     const radii = [...m.values()].map((p) => p.radius);
     expect(SCENE.radiusMin).toBe(6);
     expect(SCENE.radiusMax).toBe(30);
@@ -155,42 +349,62 @@ describe('layoutPlanets', () => {
     expect(m.get('p19')!.radius).toBeCloseTo(SCENE.radiusMin + (19 / 39) * (SCENE.radiusMax - SCENE.radiusMin), 9);
   });
 
-  it('counts a null weight as the smallest', () => {
-    const m = layoutPlanets([{ id: 'a', weight: 5, heatRank: 1 }, { id: 'b', weight: 9, heatRank: 2 }, { id: 'c', weight: null, heatRank: 3 }]);
+  it('counts a null weight as the smallest, and all equal or all null as the middle size', () => {
+    const m = layoutPlanets([
+      { id: 'a', weight: 5, heatRank: 1, moons: 0, belt: false },
+      { id: 'b', weight: 9, heatRank: 2, moons: 0, belt: false },
+      { id: 'c', weight: null, heatRank: 3, moons: 0, belt: false },
+    ]);
     expect(m.get('c')!.radius).toBe(SCENE.radiusMin);
     expect(m.get('b')!.radius).toBe(SCENE.radiusMax);
-  });
-
-  it('survives none, one, two, all equal, all null and 2,000', () => {
     const mid = (SCENE.radiusMin + SCENE.radiusMax) / 2;
-    const finite = (m: ReturnType<typeof layoutPlanets>): void => {
-      for (const p of m.values()) for (const v of [p.dir.az, p.dir.el, p.radius, p.slot]) expect(Number.isFinite(v)).toBe(true);
-    };
-    expect(layoutPlanets([]).size).toBe(0);
-    expect(layoutPlanets([{ id: 'a', weight: null, heatRank: null }]).get('a')).toEqual({ dir: { az: 0, el: expect.any(Number) }, radius: mid, slot: 0 });
-    const two = layoutPlanets([{ id: 'a', weight: 1, heatRank: 1 }, { id: 'b', weight: 2, heatRank: 2 }]);
-    expect(two.size).toBe(2);
-    expect(two.get('a')!.dir.az).toBe(0);
-    finite(two);
-    const same = layoutPlanets(equal(5, 'e'));
-    expect(same.size).toBe(5);
-    for (const p of same.values()) expect(p.radius).toBe(mid);
-    finite(same);
-    const nulls = layoutPlanets(Array.from({ length: 4 }, (_, i) => ({ id: `n${i}`, weight: null, heatRank: null })));
+    for (const p of layoutPlanets(equal(5, 'e')).values()) expect(p.radius).toBe(mid);
+    const nulls = layoutPlanets(Array.from({ length: 4 }, (_, i) => ({ id: `n${i}`, weight: null, heatRank: null, moons: 1, belt: false })));
     for (const p of nulls.values()) expect(p.radius).toBe(mid);
-    finite(nulls);
-    const many = layoutPlanets(Array.from({ length: 2000 }, (_, i) => ({ id: `m${i}`, weight: i % 7 === 0 ? null : (i * 13) % 101, heatRank: i % 11 === 0 ? null : i })));
-    expect(many.size).toBe(2000);
-    finite(many);
-    expect(new Set([...many.values()].map((p) => p.slot)).size).toBe(2000);
   });
 
   it('is the same picture for the same data, whatever the order it comes in', () => {
-    const ps: P[] = Array.from({ length: 31 }, (_, i) => ({ id: `p${i}`, weight: (i * 7) % 11, heatRank: i % 3 === 0 ? null : i }));
+    const ps = sky(31, 31, 8);
     const want = layoutPlanets(ps);
     expect(layoutPlanets([...ps].reverse())).toEqual(want);
     expect(layoutPlanets([...ps].sort((a, b) => ((a.id + 'x').length - (b.id + 'x').length) || (a.id < b.id ? 1 : -1)))).toEqual(want);
     expect(layoutPlanets(ps)).toEqual(want);
+  });
+});
+
+describe('relayout', () => {
+  it("relayout keeps slots and radii and gives layoutPlanets' places when nothing else changed", () => {
+    const ps = sky(55, 30, 10);
+    const onScreen = layoutPlanets(ps);
+    expect(relayout(ps, onScreen)).toEqual(onScreen);
+    // The systems now, in another order and with one planet's moons changed: slots and radii stay as on screen.
+    const systems: SystemIn[] = ps.map((p, i) => ({ id: p.id, moons: i === 4 ? p.moons + 5 : p.moons, belt: p.belt })).reverse();
+    const next = relayout(systems, onScreen)!;
+    expect(next.size).toBe(onScreen.size);
+    for (const [id, place] of onScreen) {
+      expect(next.get(id)!.slot).toBe(place.slot);
+      expect(next.get(id)!.radius).toBe(place.radius);
+    }
+    // And it is what layoutPlanets gives for those systems in that order and at those sizes.
+    expect(next).toEqual(layoutPlanets(ps.map((p, i) => ({ ...p, moons: i === 4 ? p.moons + 5 : p.moons }))));
+    // Laid out at sizes and an order that are not the newest, it keeps the ones on screen.
+    const reranked = ps.map((p, i) => ({ ...p, weight: i, heatRank: ps.length - i }));
+    const kept = relayout(reranked, onScreen)!;
+    for (const [id, place] of onScreen) {
+      expect(kept.get(id)!.slot).toBe(place.slot);
+      expect(kept.get(id)!.radius).toBe(place.radius);
+    }
+    expect(tooClose(systems, next)).toEqual([]);
+  });
+
+  it('relayout is null when the planets are not the ones on screen', () => {
+    const ps = sky(56, 12, 4);
+    const onScreen = layoutPlanets(ps);
+    expect(relayout([...ps, { id: 'new', moons: 0, belt: false }], onScreen)).toBeNull();
+    expect(relayout(ps.slice(1), onScreen)).toBeNull();
+    expect(relayout(ps.map((p, i) => (i === 3 ? { ...p, id: 'renamed' } : p)), onScreen)).toBeNull();
+    expect(relayout([...ps.slice(1), ps[1]!], onScreen)).toBeNull();
+    expect(relayout([], new Map())).toEqual(new Map());
   });
 });
 

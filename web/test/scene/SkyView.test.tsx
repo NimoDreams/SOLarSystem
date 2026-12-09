@@ -431,8 +431,16 @@ describe('SkyView: turning, picking and the URL', () => {
     throw new Error('no clickable launchpad');
   }
 
+  /** The launchpads sit below the band, out of the landing view on a wide screen: tilt down to them. */
+  const lookDown = (sky: Element): void => {
+    fireEvent.keyDown(sky, { key: 'ArrowDown' });
+    fireEvent.keyDown(sky, { key: 'ArrowDown' });
+    settle();
+  };
+
   it('a launchpad is hovered with a tip and clicked open: the URL names it in one entry, the planet closes, the camera stays', () => {
     const { calls, sky, model } = setup();
+    lookDown(sky);
     const pad = clickablePad(model, camera(calls));
     fireEvent.pointerMove(sky, { pointerId: 1, pointerType: 'mouse', clientX: pad.x, clientY: pad.y });
     runFrame();
@@ -447,6 +455,7 @@ describe('SkyView: turning, picking and the URL', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     settle();
+    lookDown(sky);
     const before = camera(calls);
     const again = clickablePad(model, before);
     const pushes = vi.spyOn(window.history, 'pushState');
@@ -1545,6 +1554,10 @@ describe('SkyView: replaying', () => {
     const sky = screen.getByRole('application');
     go({ type: 'seek', t: L - H });
     runFrame();
+    // The launchpads sit below the band, out of the landing view on a wide screen: tilt down to them.
+    fireEvent.keyDown(sky, { key: 'ArrowDown' });
+    fireEvent.keyDown(sky, { key: 'ArrowDown' });
+    for (let i = 0; i < 80; i++) runFrame(100);
     const m = calls.models.at(-1)!;
     const cam = calls.cameras.at(-1)!;
     const VP: Viewport = { w: 1600, h: 900, scale: 1 };
