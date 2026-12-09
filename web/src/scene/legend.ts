@@ -26,6 +26,7 @@ export const SCENE = {
   // row (from its id) and drifts as far towards that as the planets of the other rows leave room, tested with the
   // offset between two systems turned by up to rowDriftTurnDeg either way (what a tilted view does). rowDriftTopDeg is
   // the lowest point of the constellations (Solana's lower bar, 27 - 5.3): no drifted planet's box reaches above it.
+  // Below, no drifted planet's label (or box, where that reaches lower) reaches under factoryElevationDeg + 2.
   rowShareMin: 0.2,
   rowShareRange: 1.6,
   rowDriftDeg: 5.5,
@@ -260,7 +261,7 @@ export const LEGEND: ReadonlyArray<{
     text: (s = SCENE) =>
       'Where a planet sits shows its heat: how unusual its activity is right now. The hottest planet is straight ahead when the page opens. Hotter planets sit nearer the front and the quietest meet behind you. ' +
       `They are spread over ${countWord(s.rowElevationsDeg.length)} loose rows around eye level, each planet a little off its row, so the hottest few sit together in front of you. ` +
-      "They are spaced so that no planet's belt or moons reach into another's; when a planet gains or loses a moon, its neighbours in the row move a little to keep it so. " +
+      "They are spaced so that no planet's belt or moons reach into another's; when a planet gains or loses a moon, its neighbours move a little to keep it so. " +
       'A planet sits a little above or below its row, as far as the planets around it leave room. ' +
       `New ranks and sizes are put in place at most once every ${span(s.rerankEverySec)}, and never while you hold the pointer down or have a planet selected: then they wait until you let go or step back. ` +
       `When they change, planets glide to their new places and sizes over ${s.rerankGlideSec} seconds, the shorter way round; with reduced motion turned on they move at once. ` +

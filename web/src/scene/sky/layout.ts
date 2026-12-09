@@ -175,13 +175,14 @@ function place(seats: ReadonlyArray<Seat>): Map<string, PlanetPlace> {
   // on down to a tenth, and takes the first place clear of every planet of the other rows, both at its home and where
   // it was placed; failing that, its home. Planets of its own row need no test: their claims keep them apart sideways.
   // The tried place is never a home, so the upper planet of every pair tested reaches down to its label's bottom; two
-  // homes are never tested.
+  // homes are never tested. A tried place keeps its box below the constellations' lowest point and its label (or its
+  // box, where that reaches lower) above the launchpads.
   const top = SCENE.rowDriftTopDeg;
   const bottom = SCENE.factoryElevationDeg + 2;
   // No place within the bounds is further from eye level than this, so an azimuth is never narrower on the sky.
   const cosLeast = Math.cos(Math.max(Math.abs(top), Math.abs(bottom)) * RAD);
   const clear = (tried: Placed, near: ReadonlyArray<Placed>): boolean => {
-    if (tried.el + tried.hh > top || tried.el - tried.hh < bottom) return false;
+    if (tried.el + tried.hh > top || tried.el - tried.drop < bottom) return false;
     return near.every((o) => clearOf(tried, o));
   };
   const rowOf = bySlot.map((s) => s.slot % rows);
@@ -229,8 +230,8 @@ function place(seats: ReadonlyArray<Seat>): Map<string, PlanetPlace> {
  * rows start a share of their average arc to the right of the middle row's, the lower to the left, so nothing stacks
  * in columns. Each planet is then nudged sideways by a fixed amount from its id, never more than half its share: that,
  * at its row's height, is its home. Up and down, in slot order, each drifts from its home towards a wish from its id
- * (up to SCENE.rowDriftDeg above or below), as far as it can in tenths of the wish while its box stays between the
- * launchpads and the constellations and clear, by the gap and with the offset turned up to SCENE.rowDriftTurnDeg
+ * (up to SCENE.rowDriftDeg above or below), as far as it can in tenths of the wish while its box stays below the
+ * constellations, its label and box stay above the launchpads, and its box stays clear, by the gap and with the offset turned up to SCENE.rowDriftTurnDeg
  * either way, of every planet of the other rows at its home and where it was placed (the upper of the two reaching
  * down to the bottom of its label, `labelDrop`, where that is below its box); else it stays home. So no two
  * systems come closer than the gap unless a row is scaled: the rows are far enough apart for two homes
