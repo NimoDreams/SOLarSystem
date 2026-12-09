@@ -212,6 +212,8 @@ describe('LEGEND', () => {
     expect(text).toContain(
       "They are spread over four loose rows around eye level, each planet a little off its row, so the hottest few sit together in front of you. They are spaced so that no planet's belt or moons reach into another's; when a planet gains or loses a moon, its neighbours in the row move a little to keep it so. ",
     );
+    expect(text).toContain('A planet sits a little above or below its row, as far as the planets around it leave room.');
+    expect('rowElJitterDeg' in SCENE).toBe(false);
     const three = entry.text({ ...SCENE, rowElevationsDeg: [0, 1, 2] });
     expect(three).toContain('three loose rows');
     expect(three).not.toContain('four');
