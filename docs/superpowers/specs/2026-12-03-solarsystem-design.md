@@ -408,6 +408,20 @@ Checked, before the fix wave: 60.0 fps headless, worst frame 17 ms, at 1600 × 9
 
 Merged without an independent line-by-line review: nothing. Each of the seven task and fix changes (#116 to #122) had an independent review before it merged; a whole-plan review followed, and the fix wave it called for (#123) had a scoped re-review. The design's "As built" lists all ten rulings with their costs.
 
+## Changes since approval: systems that never overlap, in four rows (plan 10), 8 Dec 2026
+
+These record how plan 10 built `2026-12-08-no-overlap-rows-design.md`, which the owner approved with the plan on 8 Dec 2026, after seeing `site-v9` ("a large improvement and a step in the right direction, but to be frank I think I just want the planets to not have any overlap at all") and after feedback that a fourth row would fill the view better. The web app only: nothing in `recorder/`, `infra/` or `shared/` changed, nothing is published differently, and the plan made no CoinGecko API call. It is on `main` (pull requests #124 to #127, and the documents pull request that carries this note); one tag, `site-v10`, carries it, and runbook section 22 is its upload. It reads `recorder-v5`, `recorder-v6` and `recorder-v7` as `site-v9` does. This reverses the decision of round one and of plan 9 not to make room in the layout. The new numbers are in `SCENE` in `web/src/scene/legend.ts`: `rowElevationsDeg` is `[2.5, 14, -9, -20.5]`, `factoryElevationDeg` is -29, `systemGap` is 6, `rowStartShiftLowest` is 1/6; `moonOrbitStepMin` is removed.
+
+- **Hard cap** (amends plan 9's cap). A planet's reach never passes that of six moons, 5.35 planet radii, however many moons it has: past six the orbits are spaced evenly between the first and the outermost, with no floor (`moonOrbitStep`, `outermostMoonOrbit` in `web/src/scene/sky/moons.ts`). Cost, accepted by the owner: a planet with very many moons shows its orbits as a dense band until it is selected and zoomed.
+- **Four rows, spaced by reach** (amends visual direction 2.3). Slot k goes to row k mod 4. Each planet claims the angle its system's box plus the gap takes up at its row's elevation; the row's spare angle is shared out; the rows never move. When every row fits, no two systems touch at rest. The layout is `systemBox`, one placing core, `layoutPlanets` and `relayout` in `web/src/scene/sky/layout.ts`, fed each planet's moon count and whether its belt has pieces by `buildSky` (`systemsOf`, `web/src/scene/sky/model.ts`).
+- **Room is made at once.** When a moon count changes or a belt appears or empties, the controller puts a room layout (same order and globe sizes, new systems) on screen with the usual 3 s glide; holds, the beat and reduced motion are as before; a replay makes no room (a ruling). The cut of plan 9 stays as the safety net.
+- **Launchpads** go to -29 degrees, out of view at landing; a small drag upward, a card's launchpad name or Page Down brings them in.
+- **"How it works"** says four rows and that planets are spaced so that none's belt or moons reach into another's, and rewords the cap and cut sentences.
+
+Checked: 1,922 tests pass; generated skies (200 seeds, 1 to 80 planets, 0 to 20 moons) give no two boxes closer than the gap whenever every row fits, clear on screen at 1600 x 900 for the camera at several azimuths and tilts; 60 fps headless, worst frame 17 ms, at 1600 x 900, 1280 x 720 and 375 x 812, through a replay, a drag and reduced motion. A system growing live, with its row gliding aside, was seen in tests only. The design's "As built" lists the rulings with their costs and what is left for the owner's eye.
+
+Merged without an independent line-by-line review: nothing. Each of the code changes (#125 to #127) had an independent review before it merged.
+
 ## 1. Intent
 
 On Solana, people launch memecoins quoted in tokenized stocks (a coin called WARREN paired against BRK.Bx, for example). SOLarSystem shows that whole corner in one place, as a space scene backed by sortable tables.

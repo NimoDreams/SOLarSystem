@@ -18,8 +18,8 @@ All times are UTC, as the site shows them.
 
 **Point:** everything in one place.
 
-1. Open the site and touch nothing for a few seconds. On screen: the planets in three loose rows with their belts and moons, the stars, the launchpads below (each a small rocket on its pad), the lower part of the Solana constellation near the top (the CoinGecko one is out of view to the left, the Superteam one to the right), the compass strip with the scrubber, "New arrivals", and "Data by CoinGecko API" at the bottom right.
-2. Press on empty sky and drag sideways a little to show that the sky goes all the way round.
+1. Open the site and touch nothing for a few seconds. On screen: the planets in four loose rows with their belts and moons (no two systems touching; the lowest row sits dimly behind the compass strip), the stars, the lower part of the Solana constellation near the top (the CoinGecko one is out of view to the left, the Superteam one to the right), the compass strip with the scrubber, "New arrivals", and "Data by CoinGecko API" at the bottom right.
+2. Press on empty sky and drag sideways a little to show that the sky goes all the way round. Then drag upward a little further to bring the launchpads into view below the lowest row (each a small rocket on its pad); drag back down.
 
 **Data:** the live published files.
 
@@ -27,7 +27,7 @@ All times are UTC, as the site shows them.
 
 **Point:** live, and discovery is one click.
 
-1. Wait for a new row at the top of "New arrivals". When a launch comes from one of the five launchpads, a gold point flies from the launchpad to its planet's belt and a gold ring lands; a ring also spreads from that planet's dot on the compass strip.
+1. Wait for a new row at the top of "New arrivals". When a launch comes from one of the five launchpads, a gold point flies from the launchpad to its planet's belt and a gold ring lands; a ring also spreads from that planet's dot on the compass strip. The launchpads are below the view at landing, so to show the flight from its start, drag the sky upward a little first (step 2 of the opening).
 2. In that row, click the planet's ticker. The sky turns to the planet, zooms in and its panel opens.
 
 **Data:** live launches. Launches come often but not on a timetable: if none flies during the take, click the planet ticker of the newest row in "New arrivals" anyway; its time is shown in the row.
