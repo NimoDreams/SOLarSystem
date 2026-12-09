@@ -2028,7 +2028,7 @@ describe('SkyView compact: the strip over the tables under 900 px (call 10)', ()
     const member = solana.vertices.find((v) => v.star !== null)!;
     goTo(`?company=${encodeURIComponent(member.star!)}&constellation=solana`);
     settle();
-    expect(camera(calls).tilt).toBeCloseTo(member.dir.el, 3);
+    expect(camera(calls).tilt).toBeCloseTo(Math.min(member.dir.el, SCENE.tiltLimitDeg), 3);
     expect(calls.selections.at(-1)).toMatchObject({ star: member.star, constellation: 'solana' });
     // From a star alone, a tap on the constellation's line in view selects the constellation.
     goTo(`?company=${encodeURIComponent(member.star!)}`);

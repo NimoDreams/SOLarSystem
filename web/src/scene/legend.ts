@@ -21,6 +21,13 @@ export const SCENE = {
   rowStartShiftLowest: 1 / 6,
   rowAzJitter: 0.22,
   rowElJitterDeg: 3.3,
+  // A row's spare angle is not shared by size alone: each planet's size weight is multiplied by
+  // rowShareMin + rowShareRange * hash01(id, 'row-share'), so the gaps along a row are uneven (0.2 to 1.8 times the
+  // usual share), the same for the same id. rowDriftTopDeg is the lowest point of the constellations (Solana's lower
+  // bar, 27 - 5.3): no planet's box is to reach above it.
+  rowShareMin: 0.2,
+  rowShareRange: 1.6,
+  rowDriftTopDeg: 21.7,
   systemGap: 6,
   bigPlanetRadius: 22,
   focusZoomMax: 3.4,
