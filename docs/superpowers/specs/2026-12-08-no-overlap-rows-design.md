@@ -271,10 +271,10 @@ Checked:
 Left for the owner's eye, in addition to the list above:
 
 - At 1600 x 900 the lowest row lands behind the compass strip at landing: its planets show only dimly through it
-  until a small drag upward. The design expected the lowest row to be in view.
+  until a drag upward of about a quarter of the window's height. The design expected the lowest row to be in view.
 - The launchpads are below the strip and need a larger drag upward (or a card's launchpad name, or Page Down past the
   last planet).
-- On the small screen the strip shows three rows and only the top of the lowest at rest.
+- On the small screen the strip shows three rows and none of the lowest at rest, and it cannot be tilted; choosing a lowest-row planet in the Planets table or by search turns and tilts the strip to it.
 - A system growing while a glide is under way restarts the glide's easing from rest (the position is continuous).
 - The lowest row's start shift (1/6) was not tuned by eye beyond confirming nothing stacks in columns in the sample.
 - "How it works" does not say that places hold still during a replay.
