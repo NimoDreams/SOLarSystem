@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CoinView } from '../../src/data/merge.js';
 import { hash01 } from '../../src/scene/sky/hash.js';
 import { SCENE } from '../../src/scene/legend.js';
-import { buildMoons, moonOrbitStep, moonPosition } from '../../src/scene/sky/moons.js';
+import { buildMoons, moonOrbitStep, moonPosition, outermostMoonOrbit } from '../../src/scene/sky/moons.js';
 
 const row = (mint: string, tierSince: number | null, volume24hUsd: number | null, name: string | null = null): CoinView =>
   ({ mint, name, tierSince, volume24hUsd, companyId: 'p', tier: 'moon' }) as CoinView;
@@ -90,17 +90,29 @@ describe('moonOrbitStep', () => {
   it('is today’s step up to the full count', () => {
     for (const n of [0, 1, 2, 6]) expect(moonOrbitStep(n)).toBe(0.48);
   });
-  it('packs orbits so the outermost stays where the sixth was', () => {
-    for (const n of [7, 9, 11]) expect(2.95 + moonOrbitStep(n) * (n - 1)).toBeCloseTo(5.35, 10);
+  it('packs orbits so the outermost stays where the sixth was, however many moons', () => {
+    for (const n of [7, 11, 12, 20, 40, 200]) expect(outermostMoonOrbit(n)).toBeCloseTo(5.35, 10);
   });
-  it('never goes below the smallest step, so the reach grows again past it', () => {
-    for (const n of [12, 30, 200]) expect(moonOrbitStep(n)).toBe(0.24);
-    expect(2.95 + moonOrbitStep(12) * 11).toBeCloseTo(5.59, 10);
+  it('is today\'s spacing up to six moons', () => {
+    expect(outermostMoonOrbit(0)).toBe(0);
+    expect(outermostMoonOrbit(1)).toBe(2.95);
+    expect(outermostMoonOrbit(6)).toBeCloseTo(5.35, 10);
+  });
+  it('keeps every orbit distinct, finite and in seniority order at 40 and 200 moons', () => {
+    for (const n of [40, 200]) {
+      const list: Array<[string, number | null, number | null]> = Array.from({ length: n }, (_, i) => [`m${String(i).padStart(3, '0')}`, i + 1, 1]);
+      const [bodies, rows] = both(list);
+      const ms = buildMoons(bodies, rows, 40);
+      expect(ms.map((m) => m.mint)).toEqual(list.map(([m]) => m));
+      for (const m of ms) expect(Number.isFinite(m.orbit)).toBe(true);
+      for (let k = 1; k < n; k++) expect(ms[k]!.orbit).toBeGreaterThan(ms[k - 1]!.orbit);
+      expect(ms[n - 1]!.orbit).toBeCloseTo(5.35, 10);
+    }
   });
   it('reads its numbers from the scene it is given', () => {
-    expect(moonOrbitStep(5, { ...SCENE, moonOrbitFull: 3 })).toBeCloseTo(0.24, 10);
-    // Above the floor, so the formula shows: 0.48 times 3, over 4.
+    // 0.48 times 3, over 4.
     expect(moonOrbitStep(5, { ...SCENE, moonOrbitFull: 4 })).toBeCloseTo(0.36, 10);
+    expect(outermostMoonOrbit(9, { ...SCENE, moonOrbitFull: 4 })).toBeCloseTo(2.95 + 0.48 * 3, 10);
   });
 });
 
