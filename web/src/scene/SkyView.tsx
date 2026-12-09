@@ -17,7 +17,7 @@ import { issuerColour, orderIssuers, otherIssuerOrder } from '../table/issuers.j
 import { createController, type Controller, type ControllerKey } from './controller.js';
 import { createArrivalWatcher } from './events.js';
 import { SCENE } from './legend.js';
-import { insideSystem, pick } from './pick.js';
+import { insideSystem, pick, systemRadius } from './pick.js';
 import { BURST, BURST_EVERY_SEC, GLIDE_BEAT_SEC, hottestOf, REPLAY_EVERY_SEC, replayCompanies, replayLabel, replayMode, replayOrder, retime, TURN_EVERY_SEC } from './replay.js';
 import { memberIds } from './sky/constellations.js';
 import { coinName, planetLabel, sceneLabel } from './sky/labels.js';
@@ -229,7 +229,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // `stale` is the selection the URL held before a clear the sky wrote itself: a render that still shows it is not
   // a selection from elsewhere, and must not turn the camera.
   const applied = useRef<{ key: string; pending: boolean; model: SkyModel | null; stale: string | null }>({ key: '', pending: false, model: null, stale: null });
-  // How far in the selected planet is zoomed, for its rule (round-two design, 5): null with none, or off its focus.
+  // How far in the selected planet is zoomed, for its rule (round-two design, 5): null with none; kept off its focus (close-up round, 3).
   const [zoom, setZoom] = useState<number | null>(null);
   const zoomShown = useRef<number | null>(null);
   // The selected planet's memecoin names from its planet file, once loaded: belt pieces are picked and named only then.
@@ -804,17 +804,25 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   const selectConstellation = (id: string): void => choose({ kind: 'constellation', id });
 
   // The hand over a selected planet's system (round-two design, 5), on the wide sky only: a grab hand while the pointer
-  // is inside its outermost orbit, a grabbing hand while a press there turns it.
+  // is in its turn area, a grabbing hand while a press there turns it.
   const [hand, setHand] = useState<'grab' | 'grabbing' | null>(null);
   // The press being followed turns the selected planet's system, not the sky.
   const turning = useRef(false);
-  /** The long radius in css px of the selected planet's outermost orbit when (x, y) is inside it; null otherwise, and on the strip. */
+  /**
+   * The long radius in css px of the selected planet's outermost orbit when (x, y) is in its turn area (close-up
+   * round, 2): inside that orbit grown by a moon's or a piece's reach, or on one of its moons or belt pieces. Null
+   * otherwise, and on the strip.
+   */
   const turnRadiusAt = (x: number, y: number): number | null => {
     const state = live.current;
     const s = controller.state();
     if (compact || state.vp === null || s.selection.planet === null) return null;
     const planet = (controller.drawn() ?? state.model).planets.find((q) => q.id === s.selection.planet);
-    return planet === undefined ? null : (insideSystem(planet, s.camera, state.vp, x, y)?.r ?? null);
+    if (planet === undefined) return null;
+    const inside = insideSystem(planet, s.camera, state.vp, x, y);
+    if (inside !== null) return inside.r;
+    const hit = hitAt(x, y);
+    return (hit?.kind === 'moon' || hit?.kind === 'body') && hit.companyId === planet.id ? systemRadius(planet, s.camera, state.vp) : null;
   };
 
   // One press is followed at a time; a second finger is ignored.
@@ -838,7 +846,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     }
     const { x, y } = local(e);
     pressedAt.current = { x, y };
-    // A press inside the selected planet's outermost orbit turns its system once it moves past clickPx; under that it
+    // A press in the selected planet's turn area turns its system once it moves past clickPx; under that it
     // is a click, and picks what it always did.
     const turnR = turnRadiusAt(x, y);
     turning.current = turnR !== null;

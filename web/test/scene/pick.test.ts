@@ -237,18 +237,59 @@ describe('a selected planet held and turned (round-two design, 5)', () => {
       expect(insideSystem(both, cam, vp, at.x, at.y)!.r).toBeCloseTo(Math.max(2.95, both.belt.outer) * unit, 9);
     });
 
-    it('follows the tilted ellipse: just outside it along the short axis is null though within the long radius', () => {
+    // The long axis along (cos, sin) of the tilt; the short axis turned with it.
+    const along = (p: SkyPlanet, d: number) => {
+      const at = planetOnScreen(p.place.dir, cam, vp)!;
+      return [at.x + Math.cos(0.3) * d, at.y + Math.sin(0.3) * d] as const;
+    };
+    const across = (p: SkyPlanet, d: number) => {
+      const at = planetOnScreen(p.place.dir, cam, vp)!;
+      return [at.x - Math.sin(0.3) * d, at.y + Math.cos(0.3) * d] as const;
+    };
+
+    it('follows the tilted ellipse grown by the largest outer moon plus pickMoonPx (close-up round, 2)', () => {
       const at = planetOnScreen(moonsOnly.place.dir, cam, vp)!;
       const a = 3.43 * 40 * at.px;
       const b = a * 0.4;
-      // The short axis, turned with the tilt; the long axis along (cos, sin).
-      const sx = -Math.sin(0.3);
-      const sy = Math.cos(0.3);
-      expect(insideSystem(moonsOnly, cam, vp, at.x + sx * (b - 1), at.y + sy * (b - 1))).not.toBeNull();
-      expect(b + 1).toBeLessThan(a);
-      expect(insideSystem(moonsOnly, cam, vp, at.x + sx * (b + 1), at.y + sy * (b + 1))).toBeNull();
-      expect(insideSystem(moonsOnly, cam, vp, at.x + Math.cos(0.3) * (a - 1), at.y + Math.sin(0.3) * (a - 1))).not.toBeNull();
-      expect(insideSystem(moonsOnly, cam, vp, at.x + Math.cos(0.3) * (a + 1), at.y + Math.sin(0.3) * (a + 1))).toBeNull();
+      const margin = (4 + SCENE.pickMoonPx) * at.px;
+      expect(margin).toBeGreaterThan(2);
+      // Just outside the orbit's own ellipse, within the margin: inside, on both axes.
+      expect(insideSystem(moonsOnly, cam, vp, ...across(moonsOnly, b + 1))).not.toBeNull();
+      expect(insideSystem(moonsOnly, cam, vp, ...along(moonsOnly, a + 1))).not.toBeNull();
+      expect(insideSystem(moonsOnly, cam, vp, ...across(moonsOnly, b + margin - 0.5))).not.toBeNull();
+      expect(insideSystem(moonsOnly, cam, vp, ...along(moonsOnly, a + margin - 0.5))).not.toBeNull();
+      // Further out than that: not.
+      expect(b + margin + 1).toBeLessThan(a);
+      expect(insideSystem(moonsOnly, cam, vp, ...across(moonsOnly, b + margin + 0.5))).toBeNull();
+      expect(insideSystem(moonsOnly, cam, vp, ...along(moonsOnly, a + margin + 0.5))).toBeNull();
+      // r is the orbit's own long radius, not grown.
+      expect(insideSystem(moonsOnly, cam, vp, ...along(moonsOnly, a + 1))!.r).toBeCloseTo(a, 9);
+    });
+
+    it('grows by the largest moon on the outermost orbit, not by a bigger moon further in', () => {
+      const p = tilted({ moons: [moon('in', 2.95, 0, { radius: 20 }), moon('o1', 3.43, 1, { radius: 3 }), moon('o2', 3.43, 2, { radius: 6 })] });
+      const at = planetOnScreen(p.place.dir, cam, vp)!;
+      const a = 3.43 * 40 * at.px;
+      const margin = (6 + SCENE.pickMoonPx) * at.px;
+      expect(insideSystem(p, cam, vp, ...along(p, a + margin - 0.5))).not.toBeNull();
+      expect(insideSystem(p, cam, vp, ...along(p, a + margin + 0.5))).toBeNull();
+    });
+
+    it('with pieces and no moons, grows by pickPiecePx past the belt’s outer edge', () => {
+      const at = planetOnScreen(beltOnly.place.dir, cam, vp)!;
+      const a = beltOnly.belt.outer * 40 * at.px;
+      const b = a * 0.4;
+      const margin = SCENE.pickPiecePx * vp.scale;
+      expect(insideSystem(beltOnly, cam, vp, ...along(beltOnly, a + margin - 0.5))).not.toBeNull();
+      expect(insideSystem(beltOnly, cam, vp, ...across(beltOnly, b + margin - 0.5))).not.toBeNull();
+      expect(insideSystem(beltOnly, cam, vp, ...along(beltOnly, a + margin + 0.5))).toBeNull();
+      expect(insideSystem(beltOnly, cam, vp, ...across(beltOnly, b + margin + 0.5))).toBeNull();
+      expect(insideSystem(beltOnly, cam, vp, ...along(beltOnly, a + 1))!.r).toBeCloseTo(a, 9);
+    });
+
+    it('with neither moons nor pieces is null even at the margin', () => {
+      const bare = tilted({});
+      expect(insideSystem(bare, cam, vp, ...along(bare, 1))).toBeNull();
     });
 
     it('is null for a planet behind the viewer', () => {
