@@ -208,3 +208,92 @@ each at normal size and enlarged; frame rate still 60.
 - The hottest planet sitting above or below its row line.
 - Solana's shape at landing: only its lower bar in view.
 - The sentence in "How it works".
+
+## As built (9 Dec 2026)
+
+Plan 11 built this in pull requests #130 to #133 on `main`: the design and plan (#130, documents only), uneven gaps
+along a row and the constellations 2 degrees higher (#131, task 1), the drift into empty sky (#132, task 2) and the
+drifting planet's label (#133, task 3), then the documents pull request that carries this note. Each of tasks 1 to 3
+was merged after CI and an independent review. One site-only tag, `site-v11`, carries it; runbook section 23 is its
+upload. There is no recorder change, no server update, no `cdk deploy` and no change to the published files; the plan
+made no CoinGecko API call. What differs from the text above, or was left to the builder:
+
+- **Values** (all in `SCENE`, `web/src/scene/legend.ts`): `rowShareMin` 0.2, `rowShareRange` 1.6, `rowDriftDeg` 5.5,
+  `rowDriftTurnDeg` 15, `rowDriftTopDeg` 21.7. `rowElJitterDeg` is removed. The bottom bound is
+  `factoryElevationDeg + 2`. The constellations' centres (elevation) are Solana 27, CoinGecko 31 and Superteam 30,
+  and their lowest point is 21.7 (Solana's lower bar). `rowAzJitter`, the rows' start shifts, `systemGap`,
+  `arcPerRadius`, `arcBase` and `rowElevationsDeg` are unchanged.
+- **The layout** (`web/src/scene/sky/layout.ts`): `place()` finds each planet's home along its row as in `site-v10`,
+  except that the row's spare is shared by weight times `rowShareMin + rowShareRange * hash01(id, 'row-share')`, and
+  claims use the cosine at the row's height plus `rowDriftDeg`. The drift then runs in slot order: the wish is
+  `(2 * hash01(id, 'row-el') - 1) * rowDriftDeg`; the planet tries the wish times k/10 for k = 10 down to 1, takes the
+  first clear place, else its home. A place is clear when the box's top is at or below `rowDriftTopDeg`, its bottom
+  at or above `factoryElevationDeg + 2`, and it is clear of every planet of every other row, at that planet's home
+  and, if placed, where it was placed; `clearOf` turns the offset by -15, -7.5, 0, 7.5 and 15 degrees. An exact
+  pruning of far planets keeps the layout fast; it cannot change a result, and it was checked bit-identical against
+  the unpruned rule over 9,042 planets in a scratch run.
+- **The label** (`web/src/scene/sky/labelMetrics.ts`): `LABEL_GAP` 7, `LABEL_LINE` 1.3, `labelTypePx` and
+  `labelDrop(id, radius)` (only id and radius, so places do not change with names). The upper planet of a pair
+  reaches down to the larger of its box's bottom and its label's worst-case bottom. The overlay takes the same
+  numbers from that module and draws as before.
+- **"How it works"** (`planet-direction`) gained: "A planet sits a little above or below its row, as far as the
+  planets around it leave room."
+- **Not changed:** `controller.ts`, `model.ts`, `glide.ts` and `reach.ts`.
+
+Rulings made while building, each with its cost:
+
+1. **No separate git worktree;** a branch per task in the main checkout. Cost: none seen.
+2. **Plan 10's workspace was read for tooling only.** Cost: none.
+3. **Two of plan 10's on-screen guard tests were restated:** the sky of seed 4242 at tilts of 30, and the all-largest
+   sky's different rows at tilts of 10, failed with uneven gaps alone. The level view stays a hard assertion; the
+   tilted different-row part was pinned at the measured count, to be tightened only. Why: plan 10 had already found
+   that a tilted view is not guaranteed clear; these held by the luck of `site-v10`'s azimuths. Outcome: after tasks
+   2 and 3 both pins are back to none, so nothing was lost; the tests' wording says "at most measured" where it once
+   said "clear".
+4. **The uneven-share test uses ids whose number comes first,** not the plan's `equal(40)`: `hash01` (FNV-1a over
+   `salt:id`) barely separates ids that differ only in their last one or two characters. Cost: none to the page;
+   real ids differ throughout. `hash01` was not changed.
+5. **Three small-screen strip tests expect the camera's tilt clamped at `tiltLimitDeg` (30):** Solana's top bar is
+   now at 30.6 degrees. Cost: on the small-screen strip a chosen star on Solana's top bar sits 0.6 degrees above the
+   strip's centre line instead of on it (CoinGecko's and Superteam's top stars were already above the limit in
+   `site-v10`).
+6. **The test "a planet with nowhere to go stays at its row's height" was restated to the two inner rows:** in the
+   fullest all-largest sky the upper row has free sky up to the constellations and the lowest down to the
+   launchpads, and the rule rightly uses it. Cost: none to the page; the fallback is proved for two rows, not four.
+7. **The 4 ms bound on the layout is taken as met** (warm median: about 0.33 ms for the 107 planets of the recorded
+   sky, 3.4 ms for 400); a first cold call for 400 took 6 to 9 ms once. Cost: at most one dropped frame at a
+   re-layout in a sky four times the recorded one.
+
+Checked:
+
+- **Tests:** 1,937 pass (121 files). Six generated skies of 107 planets, up to six moons, at 1600 x 900 and every 15
+  degrees of azimuth: no pair of boxes meets at tilts -20, -10, 0, 10 and 20; at tilts of 30 up and down together, 1
+  pair (the design's trial measured 21, `site-v10` 27; after task 2 alone it was 19, and the label rule brought it to
+  1). Mean distance from the row line: 2.12 degrees over the 16 hottest slots and 2.17 over all planets (after task 2
+  alone 2.46 and 2.48, so the label rule costs about 0.3 degrees of scatter; `site-v10` 1.6 and 1.5). All 200
+  generated skies of the "no two boxes closer than the gap" test fit and are clear. The older on-screen tests: the
+  seed 4242 sky is clear at tilts -30, 0 and 30, and the all-largest sky's different rows are clear to 10 degrees of
+  tilt, both as in `site-v10`.
+- **Looked at, headless, by the plan's controller** on the recorded sample (pictures git-ignored): landing at 1600 x
+  900, 1280 x 720 and 375 x 812; a turn each way; tilted up and down to the limit at three azimuths each; a planet
+  chosen; a constellation chosen (it turns and zooms to itself, tickers clear); a replay playing (places held); and
+  the crowded-moons development scene (`?moons=9`, development server only, with its note on the page and absent from
+  the built site). No two systems touch; planets sit off their row lines and the gaps along the rows vary; Solana
+  shows only its lower bar under the top edge at landing on a wide screen. After task 3 no drifted planet's label
+  lies on a neighbour (before it, one did after a turn to the right).
+- **Frame rate, headless:** 60 fps at the three sizes, at rest and dragging (two single slow frames seen while other
+  work ran on the machine did not recur on re-measure).
+- **Not seen in a browser:** a system growing live and its neighbours gliding (the sample never changes a moon count
+  while live): covered by tests only.
+
+Left for the owner's eye, in addition to the design's four above (whether loose is loose enough, the hottest planet
+above or below its row line, Solana's lower bar alone at landing, the sentence in "How it works"):
+
+- In the recorded sample the hottest planet, SPCX, sits a little below centre.
+- Whether `rowDriftDeg` wants to be larger: 7 was measured in the trial (2.9 degrees mean, a few more meetings at full
+  tilt).
+- The label rule takes back about 0.3 degrees of the scatter (ruling above, and the figures under "Checked").
+- On the small-screen strip a chosen star on Solana's top bar sits 0.6 degrees above centre (ruling 5).
+- "How it works" still says "its neighbours in the row move a little" although planets of the rows above and below
+  may now glide a little too.
+- Plan 10's open items stand, among them the lowest row behind the compass strip at landing on a wide screen.

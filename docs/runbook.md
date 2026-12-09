@@ -40,7 +40,7 @@ What it costs, about $21 to $24 a month in `us-east-1`:
 What it deliberately does not include yet (a later plan adds them):
 
 - No custom domain. The site lives on the `cloudfront.net` address the stack prints.
-- On a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v7` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, `site-v7` is `site-v6` with the three constellations set higher, and `site-v5` and `site-v6` were tagged but never uploaded); from `site-v8` on, the sky turns without its edges racing, a planet has one ink ring for its issuers, a memecoin's card has three small link icons, the launchpads are rocket pads that open a card, and a selected planet holds still and can be turned and zoomed (section 20); from `site-v9` on, a planet with more than six moons packs its orbits closer, and a planet's orbit lines and moons stay out of a smaller neighbour's system (section 21); from `site-v10` on, the planets stand in four rows spaced so that no two systems touch when nothing is moving, a planet reaches no further with a dozen moons than with six, a planet's neighbours in its row make room when its system grows, and the launchpads sit lower, found with a drag upward of about half the window's height (section 22). Before `site-v1` it showed a one-page placeholder with a live status line.
+- On a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v7` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, `site-v7` is `site-v6` with the three constellations set higher, and `site-v5` and `site-v6` were tagged but never uploaded); from `site-v8` on, the sky turns without its edges racing, a planet has one ink ring for its issuers, a memecoin's card has three small link icons, the launchpads are rocket pads that open a card, and a selected planet holds still and can be turned and zoomed (section 20); from `site-v9` on, a planet with more than six moons packs its orbits closer, and a planet's orbit lines and moons stay out of a smaller neighbour's system (section 21); from `site-v10` on, the planets stand in four rows spaced so that no two systems touch when nothing is moving, a planet reaches no further with a dozen moons than with six, a planet's neighbours in its row make room when its system grows, and the launchpads sit lower, found with a drag upward of about half the window's height (section 22); from `site-v11` on, the planets sit a little above or below their row lines with uneven gaps between them, and the constellations stand 2 degrees higher, so at landing Solana shows only its lower bar (section 23). Before `site-v1` it showed a one-page placeholder with a live status line.
 - Before `recorder-v7` there was no replay file: from `recorder-v7` on the publisher also writes the recorded states for replay, every 30 minutes (section 18).
 
 ## 1. Before you start
@@ -1521,6 +1521,7 @@ The site and the server are released separately, and a site release can be rolle
 | `site-v8` | The same as `site-v7`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. Everything new in it works on all three (20.1). |
 | `site-v9` | The same as `site-v8`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. Everything new in it works on all three (21.1). |
 | `site-v10` | The same as `site-v9`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. Everything new in it works on all three (22.1). |
+| `site-v11` | The same as `site-v10`: `recorder-v5`, `recorder-v6` and `recorder-v7`. On `recorder-v5` and `recorder-v6` its replay shows launches only over the whole ruler, and says so. Everything new in it works on all three (23.1). |
 
 So before going back to a site release, check in the table that it reads the server release that is running (`readlink /opt/solarsystem/current` on the server shows it). If it does not, roll the server back first. From `recorder-v6` on, going back to `site-v1` therefore means rolling the server back to `recorder-v5` first (16.6).
 
@@ -2366,3 +2367,83 @@ If not:
 If `site-v10` misbehaves, upload `site-v9` again: check out `site-v9`, build as in 17.2 and upload as in 17.3, with `site-v9` in place of `site-v3` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then do "Check the page itself is the new one" from 17.3, with `web/dist` holding the `site-v9` build: if the two paths differ, do the two commands under "Two different paths" there. Then `git checkout main`.
 
 The server needs nothing: no server step came with `site-v10`, and any server release in the table in 15.7 serves both `site-v9` and `site-v10` alike. No link changes meaning between the two. To go forward again later, do 22.2 once more.
+
+
+## 23. Looser rows, constellations higher (release site-v11)
+
+After `site-v10` went live, the planets still read too much like four lines. `site-v11` loosens them: along a row the gaps between neighbours are uneven, and each planet sits a little above or below its row line, as far as the planets around it leave room. The three constellations stand 2 degrees higher. No two systems touch, as before. This release is the page only. 23.1 says what changes, 23.2 builds and uploads it, 23.3 is what to check in the browser, and 23.4 how to go back. About 15 minutes in all.
+
+### 23.1 What changes and what does not
+
+- **The page only.** No server update, no `solarsystem-update` command, no `cdk deploy`, nothing to run on the server. The server stays on the release it runs. `site-v11` reads `recorder-v5`, `recorder-v6` and `recorder-v7` (the table in 15.7), exactly as `site-v10` does, and reads nothing new from the published files.
+- **Uneven gaps along a row.** Each planet still takes the room its system needs, plus the small clear gap. What is left of the circle in a row is shared out unevenly: one planet gets about a fifth of its usual share of the spare, another nearly twice it, fixed by the planet's id. So the gaps along a row differ, and the planets read less like beads on a string.
+- **Planets drift off their row line.** The old small up-and-down nudge is gone. Instead each planet has a wish to sit up to 5.5 degrees above or below its row's height, fixed by its id, and takes as much of it as the sky around it allows: it tries the whole wish, then nine tenths of it and so on, and takes the first place where its system is clear of the planets of the other rows (also when the view is tilted), under the constellations and above the launchpads. If nothing is clear it stays on its row line. The hottest planets, which hardly moved before, now sit visibly off their lines, and the hottest planet is still straight ahead (it may be a little above or below its row line). A planet never crosses to the other side of its row line.
+- **A drifted planet's label stays clear.** A planet does not drift to where its label would lie on the system below it.
+- **Neighbours in other rows may glide too.** When a planet gains or loses a moon, or its belt appears or empties, planets of the rows above and below it, not only its own row, may glide a little (up or down), over three seconds as before. Nothing moves while you hold the pointer down or a planet is selected, and a replay holds its places, as in 22.1.
+- **Constellations 2 degrees higher.** The centres are Solana 27, CoinGecko 31 and Superteam 30 degrees above eye level (25, 29 and 28 before). At landing on a window at least 900 pixels wide, Solana shows only its lower bar, just under the top edge, until you drag the sky downward; it was its lower two bars before. On a small screen, a chosen star on Solana's top bar sits a little (0.6 degrees) above the middle of the strip.
+- **Not changed:** planet sizes, moon sizes, belts, the reach cap, the order of the planets, the hottest planet's place straight ahead, the rows' heights and the launchpads.
+- **"How it works"** gains one sentence under "Where a planet sits" (23.3, check 6).
+
+### 23.2 Build and upload the site
+
+Do 17.2, and then 17.3 up to but not including its last two steps ("Check the page itself is the new one" and the paragraph after it, which sends you back to the main branch): this section ends with those two, below. Use `site-v11` in place of `site-v3` everywhere (in `git ls-remote` and `git checkout`). Nothing on the server is needed for this step.
+
+What differs from `site-v3`, described there:
+
+- `ls web/dist web/dist/assets`: the same four names under `web/dist`, and **20** files under `web/dist/assets`, as in `site-v10`: three `.js`, two `.css`, twelve fonts and three icons. At the time of writing the three `.js` are `SkyView-DW14lifU.js`, `index-BoB6WF4j.js` and `renderer-CNAopQDY.js`; the letters after the dash can differ if a later fix changed the build, the count of 20 and the three prefixes should not. About 1.3 MB in all. If `web/dist/assets` holds a different number of files, do not upload: tell the agents what `ls` printed.
+- **Upload 1 (the assets):** among the `(dryrun) upload:` lines must be the three new `.js` files (`index-`, `SkyView-` and `renderer-`): all three changed in this release. The `.css` files, the fonts and the icons may be listed or not. No `delete` line.
+- **Upload 2 (the pages):** usually all three pages (`index.html`, `404.html`, `404.css`) and **no `delete` line**. If `index.html` is not among them, use the check under "If the dry run lists fewer uploads than you expect" in 15.5 before going on. If there is any `delete` line, do not run the upload: stop and ask the agents.
+- **"Check the sky's two script files are served"** is unchanged: expect `HTTP/2 200` for both names.
+
+**Finish with "Check the page itself is the new one" from 17.3.** It is the step that tells you the new page is really being served. Wait a minute after upload 2, then, with `web/dist` still holding the `site-v11` build:
+
+```
+grep -o 'assets/[^"]*\.js' web/dist/index.html
+curl -s "$SITE/" | grep -o 'assets/[^"]*\.js'
+```
+
+Each prints one line like `assets/index-AbC123xY.js`. **The same path twice:** the new page is live; go on. **Two different paths:** CloudFront is still handing out its stored copy of the old page. Do the two commands under "Two different paths" in 17.3 (send `index.html` again by name, then the invalidation), wait a minute and compare again; they must now print the same path. Doing the uploads again does not help.
+
+Then go back to the main branch (`git checkout main`) and run checks 1 to 4 of 15.6, which are unchanged.
+
+### 23.3 Checks in the browser
+
+Wait a minute after 23.2. Use a browser window at least 900 pixels wide and at least 800 pixels tall, with "Reduce motion" off (System Settings, Accessibility, Display):
+
+```
+open "$SITE"
+```
+
+The address is in the address bar; keep it out of screenshots you share. Expect the sky as in 22.3 (which builds on 21.3, 20.3 and 17.4), with the differences below. What you can see depends on the data this minute: nothing is drawn that is not in it.
+
+1. **Planets off their row lines, with uneven gaps.** At landing the planets still stand in four rows, but the rows no longer read as lines: planets sit visibly above or below the middle of their row, and the gaps between neighbours in a row differ, some close, some wide. The hottest four are still together in front, the hottest planet straight ahead, and it may sit a little above or below its row line. If the rows still look like straight lines of beads, take a screenshot (without the address bar) and tell the agents: the amount of drift is one number, and you are being asked whether it is enough.
+2. **Solana's lower bar at the top.** At 1600 x 900, Solana shows only its lower bar, just under the top edge of the window (about two bars before). Press on empty sky and drag downward: the rest of Solana comes into view, with CoinGecko and Superteam to the left and right of it as you turn the sky, all a little higher than in `site-v10`.
+3. **No two systems touch.** As in 22.3 check 2: with the view level or nearly level, leave the sky alone for a few seconds and look along each row and between rows. No planet's belt, orbit lines or moons reach into another's. Look in particular at planets that sit well above or below their line and at their neighbours in the rows above and below: there is a clear gap. Only a planet's own label, the glow round a surging planet, a launch's flight or the gold ring where a launch lands may cross it. If you can find two systems that touch while nothing is moving, no planet is selected and no replay is playing, take a screenshot (without the address bar), note which two planets and the time, and tell the agents.
+4. **A turn each way.** Press on empty sky and drag sideways, straight across, to turn the sky once all the way round to the right, and then once to the left. Look again as in check 3, and look at the labels: no planet's ticker lies across a planet below it. A label that would run into another still shows only when you point at its planet, as before.
+5. **Tilted.** Drag up a little and down a little (a quarter of the window's height at most). No two systems touch. Far down or far up, two large systems in neighbouring rows may come close near the sides of the window; see "Things that look wrong and are not".
+6. **"How it works".** Under "Reading the sky", "Where a planet sits" has a new sentence after the one about neighbours moving: "A planet sits a little above or below its row, as far as the planets around it leave room."
+7. **A system growing, if you see one.** Leave the page open and in front. If a planet gains or loses a moon while you watch (a moon appears or goes in the planet's panel or "New arrivals"), its neighbours in its row, and perhaps a planet or two in the rows above and below, glide a little over about three seconds and then stand clear again. This is not likely to happen in any one visit; if it does not, there is nothing to see for this check.
+
+Things that look wrong and are not:
+
+- **Two systems overlap while planets are moving, during a replay, or while a planet is selected.** As in 22.3: the cut of section 21 tidies it, and it ends when the glide ends, or when you let go or step back out.
+- **Two large systems almost touch with the sky dragged far down or far up.** As in 22.3. `site-v11` is no worse than `site-v10` here, and in the recorded sky it is better.
+- **A planet sits above or below the middle of its row, or the hottest planet is not level with the rest of its row.** That is the point of this release.
+- **Planets of other rows glide a little when a planet's moons change.** They are making room; that is expected from this release.
+- **Solana shows only its lower bar at landing.** The rest comes in when you drag the sky downward, or by its mark on the compass strip.
+- **The lowest row is dim or half hidden at landing, and the launchpads are out of sight.** As in 22.3.
+- **On a small screen, a chosen star on Solana's top bar sits a little above the middle of the strip.** About half a degree; it cannot sit exactly on it.
+- **"How it works" still says "its neighbours in the row move a little".** Planets of other rows may glide a little too; the sentence was not widened.
+
+If not:
+
+- **The rows still look like four straight lines, or Solana shows its two lower bars at landing:** the old page may still be served. Compare script names as at the end of 23.2; if they differ, do the two commands under "Two different paths" in 17.3. If they are the same, take a screenshot (without the address bar), note the time, and tell the agents.
+- **Two systems touch while nothing is moving, nothing is selected and no replay plays:** as in check 3.
+- **A planet or a launchpad is missing, or the sky stutters:** reload once; if it stays, take a screenshot and note your window size and browser, and tell the agents.
+- Anything else that is wrong: as under "If not" in 17.4.
+
+### 23.4 Going back
+
+If `site-v11` misbehaves, upload `site-v10` again: check out `site-v10`, build as in 17.2 and upload as in 17.3, with `site-v10` in place of `site-v3` in `git ls-remote` and `git checkout`. Its asset files are still in the bucket, and upload 1 puts back any that are missing. Upload 2's dry run lists the three pages and no `delete` line. Then do "Check the page itself is the new one" from 17.3, with `web/dist` holding the `site-v10` build: if the two paths differ, do the two commands under "Two different paths" there. Then `git checkout main`.
+
+The server needs nothing: no server step came with `site-v11`, and any server release in the table in 15.7 serves both `site-v10` and `site-v11` alike. No link changes meaning between the two. To go forward again later, do 23.2 once more.

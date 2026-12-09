@@ -18,7 +18,7 @@ All times are UTC, as the site shows them.
 
 **Point:** everything in one place.
 
-1. Open the site and touch nothing for a few seconds. On screen: the planets in four loose rows with their belts and moons (no two systems touching; the lowest row sits dimly behind the compass strip), the stars, the lower part of the Solana constellation near the top (the CoinGecko one is out of view to the left, the Superteam one to the right), the compass strip with the scrubber, "New arrivals", and "Data by CoinGecko API" at the bottom right.
+1. Open the site and touch nothing for a few seconds. On screen: the planets in four loose rows with their belts and moons (each planet a little above or below its row line, the gaps between them uneven, and no two systems touching; the lowest row sits dimly behind the compass strip), the stars, the lower bar of the Solana constellation just under the top edge (the CoinGecko one is out of view to the left, the Superteam one to the right), the compass strip with the scrubber, "New arrivals", and "Data by CoinGecko API" at the bottom right.
 2. Press on empty sky and drag sideways a little to show that the sky goes all the way round. Then press on empty sky again and drag upward by about half the window's height: the launchpads come into view below the lowest row (each a small rocket on its pad), and the upper rows go out of view at the top. Drag back down. (Instead of the drag: with nothing selected, click empty sky once and press Page Up once; the view turns down to the last launchpad and rings it; then drag back down.)
 
 **Data:** the live published files.

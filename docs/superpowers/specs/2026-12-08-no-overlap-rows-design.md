@@ -306,3 +306,10 @@ Left for the owner's eye, in addition to the list above:
 - "How it works" does not say that places hold still during a replay.
 - Whether the limit of ruling 7 is acceptable: at tilts of 20 to 30 degrees, two large systems in neighbouring rows
   can come very close, or just touch, near the sides of the window (the cut covers it); level, they stand clear.
+
+Note, 9 Dec 2026 (plan 11, `site-v11`): the up-and-down nudge (`rowElJitterDeg`, 3.3 degrees, cut down to what the
+tallest possible box leaves free: ruling 1) and the rule that a system changing size moves only planets of its own
+row, and only sideways, were replaced by `looser-rows-design.md`. In `site-v11` a planet drifts up or down into empty
+sky, judged against the planets of every other row, so a system that grows or shrinks may also move planets in the
+rows above and below, up or down by at most `rowDriftDeg`. The constellations' lowest point, which the text above
+gives as 19.7 degrees, is 21.7. This design's text and rulings stand as the record of `site-v10`.
