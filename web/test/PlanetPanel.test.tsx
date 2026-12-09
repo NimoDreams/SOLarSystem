@@ -172,9 +172,9 @@ describe('the planet panel', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Moon Alpha' }));
 
     // An open popover closes before anything else.
-    fireEvent.click(screen.getByRole('button', { name: /Market cap/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Market cap \(all chains\)/ }));
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.getByRole('button', { name: /Market cap/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: /Market cap \(all chains\)/ }).getAttribute('aria-expanded')).toBe('false');
     expect(search().get('coin')).toBe(MOON.mint);
 
     fireEvent.keyDown(document, { key: 'Escape' });

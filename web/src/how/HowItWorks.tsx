@@ -216,6 +216,18 @@ function Sources({ inForce }: { inForce: InForce }) {
           </tbody>
         </table>
       </div>
+      <div id="sources-cap" className="how-entry">
+        <h3 className="how-h3">Market cap and FDV</h3>
+        <p>
+          A memecoin's card and the moons and asteroids tables show one of two sizes. Market cap is CoinGecko's figure for the
+          token; FDV is the fully diluted value, the price in its deepest pool times its total supply. Both come from the
+          token's deepest pool as CoinGecko reports it, and are as old as that pool's last reading.
+        </p>
+        <p>
+          Most memecoins show FDV: CoinGecko gives a market cap only where it has a verified circulating supply. A thin pool can
+          make an FDV large. Neither figure shapes the sky.
+        </p>
+      </div>
     </Section>
   );
 }

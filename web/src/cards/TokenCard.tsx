@@ -5,8 +5,9 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import type { CoinView, CompanyView } from '../data/merge.js';
 import { useData, useStore, type Data, type LoadedPlanet } from '../data/store.js';
 import { age, coinLabel, count, money, NA, shortAddress } from '../format.js';
+import { capFigure } from './cap.js';
 import { HowLink } from '../how/HowLink.js';
-import { useReplayDispatch, useReplayLife } from '../replay/store.js';
+import { useReplayDispatch, useReplayLife, useReplaying } from '../replay/store.js';
 import { useNow } from '../state/now.js';
 import { useView } from '../state/useView.js';
 import { planetLabel, signed } from '../table/columns.js';
@@ -161,6 +162,9 @@ function CoinCard({ shown, company, headingId, lifeReplay }: { shown: Shown; com
   const [priceAt, priceNote] = times.price;
   const [poolAt, poolNote] = times.pool;
   const launchedAt = launchTime(row.firstPoolCreatedAt);
+  // The history holds no market cap, and today's is not shown as a past moment's.
+  const replaying = useReplaying();
+  const cap = replaying ? { label: 'Market cap', value: null, note: null } : capFigure(row);
   return (
     <>
       <header className="card-header">
@@ -188,6 +192,7 @@ function CoinCard({ shown, company, headingId, lifeReplay }: { shown: Shown; com
         <Figure label="Price" value={money(row.priceUsd)} source={SOURCE.pools} at={priceAt} note={priceNote} />
         <Figure label="Liquidity" value={money(row.liquidityUsd)} source={SOURCE.pools} at={poolAt} note={withZero(row.liquidityUsd, poolNote)} />
         <Figure label="24h volume" value={money(row.volume24hUsd)} source={SOURCE.pools} at={poolAt} note={withZero(row.volume24hUsd, poolNote)} />
+        <Figure label={cap.label} value={money(cap.value)} source={SOURCE.pools} at={null} note={cap.note ?? undefined} />
         <Figure label="24h change" value={signed(row.change24hPct)} source={SOURCE.pools} at={null} note="The deepest pool's last reading." />
         <Figure
           label="Age"

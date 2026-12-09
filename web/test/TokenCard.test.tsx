@@ -8,7 +8,7 @@ import { CoinLinks, ExplorerIcon, LinkIcons } from '../src/cards/Links.js';
 import { SidePanel } from '../src/cards/SidePanel.js';
 import { TokenCard } from '../src/cards/TokenCard.js';
 import { TablesPage } from '../src/table/TablesPage.js';
-import { when } from '../src/format.js';
+import { NA, when } from '../src/format.js';
 import type { Data, LoadedPlanet } from '../src/data/store.js';
 import { REPLAY } from '../src/replay/config.js';
 import { NARROW } from '../src/state/media.js';
@@ -698,5 +698,59 @@ describe("replaying a coin's life from its card", () => {
       expect(replay.get().t, JSON.stringify(o)).toBeNull();
       cleanup();
     }
+  });
+});
+
+describe('the market cap or FDV figure', () => {
+  const CAP_NOTE = "CoinGecko's market cap for this token, as of its deepest pool's last reading.";
+  const FDV_NOTE = 'Fully diluted value: the price in its deepest pool times its total supply. A thin pool can make this large.';
+
+  it('is one figure straight after 24h volume, for each of the three cases, with the pools source and no age', () => {
+    const cases: [Partial<TableRow>, RegExp, string, string | null][] = [
+      [{ marketCapUsd: 5000, fdvUsd: 9000 }, /^Market cap/, '$5,000', CAP_NOTE],
+      [{ marketCapUsd: null, fdvUsd: 9000 }, /^FDV/, '$9,000', FDV_NOTE],
+      [{ marketCapUsd: null, fdvUsd: null }, /^Market cap/, NA, null],
+    ];
+    for (const [fields, name, shown, note] of cases) {
+      cleanup();
+      open({ tier: 'asteroid', ...fields });
+      const b = figure(name);
+      expect(b.textContent).toBe(shown);
+      const names = [...card().querySelectorAll('.figure-label')].map((x) => x.textContent ?? '');
+      const volume = names.findIndex((n) => /^24h volume/.test(n));
+      expect(names[volume + 1]).toMatch(name);
+      fireEvent.click(b);
+      const text = sourceOf(b);
+      expect(text).toContain('Source: CoinGecko on-chain pools.');
+      expect(text).toContain('Time not recorded.');
+      if (note === null) expect(text).not.toContain('market cap for this token');
+      else expect(text).toContain(note);
+    }
+  });
+
+  it('is labelled Market cap, missing and without a note while the scrubber is on a past moment', () => {
+    const full = row({ mint: MINT, tier: 'asteroid', marketCapUsd: null, fdvUsd: 9000 });
+    at(`?company=${full.companyId}&coin=${full.mint}`);
+    const replay = stillReplay();
+    renderWith(fakeStore(dataFrom({ companies: [company()], chunks: [chunk([full])] })), <SidePanel />, T0, replay);
+    expect(figure(/^FDV/).textContent).toBe('$9,000');
+    act(() => replay.dispatch({ type: 'seek', t: T0 - 86400 }));
+    const b = figure(/^Market cap/);
+    expect(b.textContent).toBe(NA);
+    expect(within(card()).queryByRole('button', { name: /^FDV/ })).toBeNull();
+    fireEvent.click(b);
+    expect(sourceOf(b)).not.toContain('FDV');
+    expect(sourceOf(b)).not.toContain('market cap for this token');
+  });
+
+  it("is the same while a coin's life is replayed", () => {
+    const full = row({ mint: MINT, tier: 'asteroid', marketCapUsd: 5000, fdvUsd: null, firstPoolCreatedAt: T0 - 86400 });
+    at(`?company=${full.companyId}&coin=${full.mint}`);
+    const replay = stillReplay();
+    renderWith(fakeStore(dataFrom({ companies: [company()], chunks: [chunk([full])] })), <SidePanel />, T0, replay);
+    expect(figure(/^Market cap/).textContent).toBe('$5,000');
+    act(() => replay.dispatch({ type: 'life', companyId: full.companyId, mint: MINT, launchedAt: T0 - 86400 }));
+    expect(replay.get().t).not.toBeNull();
+    expect(figure(/^Market cap/).textContent).toBe(NA);
   });
 });

@@ -50,7 +50,7 @@ describe('the source line above a table', () => {
         <TableSource columns={MOON_COLUMNS} at={1796529600} />
       </NowProvider>,
     );
-    const line = screen.getByText(new RegExp(`^Liquidity, 24h volume, 24h change, Age and Origin: ${SOURCE.pools}\\.`));
+    const line = screen.getByText(new RegExp(`^Liquidity, 24h volume, Market cap, 24h change, Age and Origin: ${SOURCE.pools}\\.`));
     expect(line.tagName).toBe('P');
     expect(line.textContent).toBe(tableSourceText(MOON_COLUMNS, 1796529600, 1796530320));
     expect(line.textContent).toContain('12 min ago.');

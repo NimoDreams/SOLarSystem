@@ -19,6 +19,7 @@ import {
 } from '../src/table/columns.js';
 import { issuerColour, otherIssuerOrder } from '../src/table/issuers.js';
 import { DEFAULT_VIEW, type View } from '../src/state/url.js';
+import { NA } from '../src/format.js';
 import { addr, company, row, system, T0 } from './data-fixtures.js';
 
 const ids = <T>(cols: Column<T>[]): string[] => cols.map((c) => c.id);
@@ -36,8 +37,8 @@ function coins(rows: Parameters<typeof row>[0][]): CoinRow[] {
 describe('columns', () => {
   it('the four column sets are exactly the design lists, in order', () => {
     expect(ids(PLANET_COLUMNS)).toEqual(['name', 'ticker', 'type', 'issuers', 'heat', 'price', 'volume', 'mcap', 'coins', 'moons', 'launches']);
-    expect(ids(MOON_COLUMNS)).toEqual(['name', 'planet', 'liquidity', 'volume', 'change', 'age', 'origin', 'since']);
-    expect(ids(ASTEROID_COLUMNS)).toEqual(['name', 'planet', 'tier', 'liquidity', 'volume', 'age', 'origin', 'active']);
+    expect(ids(MOON_COLUMNS)).toEqual(['name', 'planet', 'liquidity', 'volume', 'cap', 'change', 'age', 'origin', 'since']);
+    expect(ids(ASTEROID_COLUMNS)).toEqual(['name', 'planet', 'tier', 'liquidity', 'volume', 'cap', 'age', 'origin', 'active']);
     expect(ids(STAR_COLUMNS)).toEqual(['name', 'ticker', 'type', 'issuers', 'price', 'mcap']);
   });
 
@@ -216,6 +217,7 @@ describe('the sources of the columns', () => {
       'Launches in 24h': 'recorded',
       Liquidity: 'pools',
       '24h volume': 'pools',
+      'Market cap': 'pools',
       '24h change': 'pools',
       Age: 'pools',
       Origin: 'pools',
@@ -253,5 +255,49 @@ describe('the 24h change cell', () => {
       expect(cell.querySelector('.up, .down, [aria-hidden="true"]')).toBeNull();
       expect(cell.textContent).not.toMatch(/[\u25B2\u25BC]/);
     }
+  });
+});
+
+describe('the Market cap column', () => {
+  const cols: [string, Column<CoinRow>][] = [
+    ['moons', MOON_COLUMNS.find((c) => c.id === 'cap')!],
+    ['asteroids', ASTEROID_COLUMNS.find((c) => c.id === 'cap')!],
+  ];
+  const key = (r: CoinRow) => r.mint;
+  const rows = () =>
+    coins([
+      { mint: addr('a'), marketCapUsd: 5000, fdvUsd: 90000 },
+      { mint: addr('b'), marketCapUsd: null, fdvUsd: 7000 },
+      { mint: addr('c'), marketCapUsd: null, fdvUsd: null },
+      { mint: addr('d'), marketCapUsd: 20000, fdvUsd: null },
+    ]);
+
+  it.each(cols)('is a sortable numeric column headed Market cap, after 24h volume (%s)', (tab, col) => {
+    expect(col.heading).toBe('Market cap');
+    expect(col.numeric).toBe(true);
+    expect(col.defaultDesc).toBe(true);
+    expect(col.source).toBe('pools');
+    const list = tab === 'moons' ? MOON_COLUMNS : ASTEROID_COLUMNS;
+    expect(list[list.findIndex((c) => c.id === 'volume') + 1]).toBe(col);
+  });
+
+  it.each(cols)('sorts by the value shown, missing last in both directions (%s)', (_tab, col) => {
+    expect(sortRows(rows(), col, true, T0, key).map(key)).toEqual([addr('d'), addr('b'), addr('a'), addr('c')]);
+    expect(sortRows(rows(), col, false, T0, key).map(key)).toEqual([addr('a'), addr('b'), addr('d'), addr('c')]);
+  });
+
+  it.each(cols)('a cell holding an FDV says FDV in the small-caps label; a market cap does not (%s)', (_tab, col) => {
+    const [a, b, c] = rows();
+    const html = (r: CoinRow) => render(createElement(Fragment, null, col.cell!(r, T0))).container;
+    const fdv = html(b!);
+    expect(fdv.textContent).toContain('FDV');
+    expect(fdv.textContent).toContain('$7,000');
+    expect(fdv.querySelector('.fdv-mark')!.textContent).toBe('FDV');
+    cleanup();
+    const cap = html(a!);
+    expect(cap.textContent).toBe('$5,000');
+    expect(cap.querySelector('.fdv-mark')).toBeNull();
+    cleanup();
+    expect(html(c!).textContent).toBe(NA);
   });
 });
