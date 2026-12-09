@@ -9,7 +9,7 @@ import type { Dir, SkyModel, SkyPlanet, SkyStar } from '../types.js';
 import { buildPieces, beltShape } from './belt.js';
 import { seatConstellations } from './constellations.js';
 import { GREY, planetColours } from './colour.js';
-import { factoryDirs, layoutPlanets, starDir, type PlanetPlace } from './layout.js';
+import { factoryDirs, layoutPlanets, starDir, type PlanetPlace, type SystemIn } from './layout.js';
 import { sceneLabel } from './labels.js';
 import { buildMoons, moonRadius } from './moons.js';
 import { issuerNote, issuerRing, reseatIssuerRing } from './rings.js';
@@ -18,6 +18,9 @@ import { issuerNote, issuerRing, reseatIssuerRing } from './rings.js';
 export const UNLIT_STAR = PALETTE['--star-unlit'];
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** A body's tier code for a moon. */
+const TIER_MOON = 0;
 
 /** How big a lit star is, 0..1: market cap on a log scale; a missing cap gives the smallest. */
 function starScale(cap: number | null): number {
@@ -65,6 +68,11 @@ export function seatModel(m: SkyModel, places: ReadonlyMap<string, PlanetPlace>)
   return { ...m, planets };
 }
 
+/** What the layout needs of each of the model's planets' systems: its count of moons and whether its belt has pieces. */
+export function systemsOf(m: SkyModel): SystemIn[] {
+  return m.planets.map((p) => ({ id: p.id, moons: p.moons.length, belt: p.pieces.mints.length > 0 }));
+}
+
 export function buildSky(i: {
   companies: ReadonlyArray<CompanyView>;
   moons: ReadonlyArray<CoinView>;
@@ -83,7 +91,17 @@ export function buildSky(i: {
   }
 
   const planetViews = i.companies.filter((c) => c.kind === 'planet');
-  const places = layoutPlanets(planetViews.map((c) => ({ id: c.id, weight: c.weight, heatRank: c.heatRank })));
+  // A planet's belt pieces and its count of moons tell the layout how much room its system needs.
+  const piecesOf = new Map(planetViews.map((c) => [c.id, buildPieces(c.planet?.bodies ?? [], i.nowSec)]));
+  const places = layoutPlanets(
+    planetViews.map((c) => ({
+      id: c.id,
+      weight: c.weight,
+      heatRank: c.heatRank,
+      moons: (c.planet?.bodies ?? []).filter((b) => b[1] === TIER_MOON).length,
+      belt: piecesOf.get(c.id)!.mints.length > 0,
+    })),
+  );
   const planets = planetViews.map((c): SkyPlanet => {
     const place = places.get(c.id)!;
     const issuers = orderIssuers(c.issuers, others);
@@ -104,7 +122,7 @@ export function buildSky(i: {
       rings: ring === null ? [] : [{ colour: PALETTE['--ink'], issuer: issuerNote(issuers.map((iss) => sceneLabel(iss.name))), ...ring }],
       bodies: bodies.length,
       belt: beltShape(c.id, place.radius),
-      pieces: buildPieces(bodies, i.nowSec),
+      pieces: piecesOf.get(c.id)!,
       moons: buildMoons(bodies, moonsOf.get(c.id) ?? [], place.radius),
     };
   });

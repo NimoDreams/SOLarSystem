@@ -155,13 +155,14 @@ describe('LEGEND', () => {
     expect(t).not.toContain('little or no further');
   });
 
-  it('says that where two systems overlap the one that reaches less far is kept whole (orbit cut and cap design, "Cut")', () => {
+  it('says that while planets move two systems can briefly overlap, and then the one that reaches less far is kept whole (no overlap rows design, "Words")', () => {
     const t = LEGEND.find((e) => e.id === 'moons')!.text();
     expect(t).toContain('kept whole');
     expect(t).toContain(
-      'Where two planets\u2019 systems overlap, the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole, and a neighbour\u2019s moons inside its system are not drawn while it is selected.',
+      'While planets are moving to new places two systems can briefly overlap; then the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole, and a neighbour\u2019s moons inside its system are not drawn while it is selected.',
     );
     expect(t).not.toContain('A moon passing behind another planet');
+    expect(t).not.toContain('Where two planets');
   });
 
   it('says how a selected planet zooms, from SCENE: the wheel, a pinch and the plus and minus keys, up to selectZoomMax times, at once under reduced motion', () => {
@@ -203,14 +204,17 @@ describe('LEGEND', () => {
   it('says where planets sit as the layout places them: the hottest ahead, the quietest behind, in loose rows counted from SCENE', () => {
     const entry = LEGEND.find((e) => e.id === 'planet-direction')!;
     const text = entry.text();
-    expect(SCENE.rowElevationsDeg).toHaveLength(3);
+    expect(SCENE.rowElevationsDeg).toHaveLength(4);
     expect(text).toContain('The hottest planet is straight ahead');
     expect(text).toContain('the quietest meet behind you');
-    expect(text).toContain('three loose rows');
+    expect(text).toContain('four loose rows');
     expect(text).not.toMatch(/to its (right|left)/);
-    const four = entry.text({ ...SCENE, rowElevationsDeg: [0, 1, 2, 3] });
-    expect(four).toContain('four loose rows');
-    expect(four).not.toContain('three');
+    expect(text).toContain(
+      "They are spread over four loose rows around eye level, each planet a little off its row, so the hottest few sit together in front of you. They are spaced so that no planet's belt or moons reach into another's; when a planet gains or loses a moon, its neighbours in the row move a little to keep it so. ",
+    );
+    const three = entry.text({ ...SCENE, rowElevationsDeg: [0, 1, 2] });
+    expect(three).toContain('three loose rows');
+    expect(three).not.toContain('four');
   });
 
   it('speaks plainly: no dashes for pauses, no talk of quota or cost', () => {

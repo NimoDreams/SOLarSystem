@@ -10,12 +10,18 @@ export const SCENE = {
   radiusMax: 30,
   arcPerRadius: 3.4,
   arcBase: 34,
-  // The planet band: three loose rows (middle, upper, lower). A row's start is shifted by this share of its average
-  // arc (upper right, lower left); each planet is nudged by up to this share of its own arc and this many degrees.
-  rowElevationsDeg: [3, 13, -7],
+  // The planet band: four loose rows (middle, upper, lower, lowest), far enough apart that two of the tallest boxes
+  // a system can have, plus systemGap, fit between neighbouring rows (no overlap rows design). A row's start is
+  // shifted by this share of its average arc (upper right, lower left, lowest right by rowStartShiftLowest); each
+  // planet is nudged by up to this share of its own arc (never more than half its share of the row's spare) and this
+  // many degrees (less for a planet whose box could be tall). systemGap is the clear space kept between two systems'
+  // boxes, in reference px; arcPerRadius and arcBase now only share out a row's spare angle.
+  rowElevationsDeg: [2.5, 14, -9, -20.5],
   rowStartShift: 1 / 3,
+  rowStartShiftLowest: 1 / 6,
   rowAzJitter: 0.22,
   rowElJitterDeg: 3.3,
+  systemGap: 6,
   bigPlanetRadius: 22,
   focusZoomMax: 3.4,
   focusZoomRadius: 150,
@@ -23,7 +29,7 @@ export const SCENE = {
   starElevationDeg: 55,
   factoryFirstAzDeg: 6,
   factoryStepDeg: 72,
-  factoryElevationDeg: -15,
+  factoryElevationDeg: -29,
   rerankEverySec: 300,
   rerankGlideSec: 3,
   freshHours: 24,
@@ -244,6 +250,7 @@ export const LEGEND: ReadonlyArray<{
     text: (s = SCENE) =>
       'Where a planet sits shows its heat: how unusual its activity is right now. The hottest planet is straight ahead when the page opens. Hotter planets sit nearer the front and the quietest meet behind you. ' +
       `They are spread over ${countWord(s.rowElevationsDeg.length)} loose rows around eye level, each planet a little off its row, so the hottest few sit together in front of you. ` +
+      "They are spaced so that no planet's belt or moons reach into another's; when a planet gains or loses a moon, its neighbours in the row move a little to keep it so. " +
       `New ranks and sizes are put in place at most once every ${span(s.rerankEverySec)}, and never while you hold the pointer down or have a planet selected: then they wait until you let go or step back. ` +
       `When they change, planets glide to their new places and sizes over ${s.rerankGlideSec} seconds, the shorter way round; with reduced motion turned on they move at once. ` +
       'What a planet holds, its belt, its moons and its count of bodies, is always up to date. ' +
@@ -311,7 +318,7 @@ export const LEGEND: ReadonlyArray<{
       `growing on a logarithmic scale up to ${pct(s.moonRadiusShare)} of its planet's radius at ${usd(s.moonVolumeMaxUsd)} or more. ` +
       `Around a small planet, where that share is under ${s.moonRadiusMin} pixels, every moon is drawn at ${s.moonRadiusMin} pixels. ` +
       'Moons further out move more slowly, down to a slowest pace that the outermost moons share. ' +
-      'Where two planets\u2019 systems overlap, the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole, and a neighbour\u2019s moons inside its system are not drawn while it is selected. ' +
+      'While planets are moving to new places two systems can briefly overlap; then the one that reaches less far is kept whole: the wider one\u2019s orbit lines stop at its edge, and a moon passing through it, or behind any planet, is not drawn until it comes out; selecting a planet shows all its moons and its orbits whole, and a neighbour\u2019s moons inside its system are not drawn while it is selected. ' +
       "On the wide sky a selected planet's moons are named beside them, and a name is left out while it would cover a note, the planet's label or another name; the panel lists every moon. " +
       'With reduced motion turned on moons stand still, so what is hidden stays hidden. ' +
       'While a planet is selected its moons and belt stand still where they were, and when it is closed they move on from there. ' +
