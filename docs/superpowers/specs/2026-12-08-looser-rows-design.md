@@ -1,6 +1,6 @@
 # Looser rows, constellations higher: design
 
-Date: 8 Dec 2026. Status: draft for the owner's approval. Site only; ends in tag `site-v11`.
+Date: 8 Dec 2026. Status: approved by the owner on 8 Dec 2026. Site only; ends in tag `site-v11`.
 
 ## Intent
 
@@ -119,8 +119,8 @@ own label lands in the system below, and nothing drifts up into a label; a label
 today's rule sideways.
 
 The label's bottom is a worst case the layout can work out from what it already has (id, radius, whether the belt
-has pieces), not the label as drawn: it starts under the lower of the belt's lowest point (when the belt has pieces)
-and the widest issuer ring a planet of that size can wear, plus the overlay's label gap, and is two lines tall (the
+has pieces), not the label as drawn: it starts under the lower of the belt's lowest point (whether or not the belt has
+pieces, because that is where the overlay puts a label) and the widest issuer ring a planet of that size can wear, plus the overlay's label gap, and is two lines tall (the
 ticker line at the size the overlay uses for that radius, and the "N bodies" line), each line 1.3 times its type
 size as the overlay has it. An open launchpad's count line is not counted. It is in reference px at scale 1 and
 turned into an angle like everything else here. The overlay and the layout take the gap, the line height and the type
