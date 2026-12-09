@@ -42,6 +42,11 @@ const rowStart = (row: number, count: number): number =>
   ([0, SCENE.rowStartShift, -SCENE.rowStartShift, SCENE.rowStartShiftLowest][row]! * 360) / count;
 /** How far a planet wishes to drift from its row's height, from its id. */
 const wishOf = (id: string): number => (2 * hash01(id, 'row-el') - 1) * SCENE.rowDriftDeg;
+/** `n` planets of SCENE.radiusMax with six moons and a belt, and one small one so the rest are at the largest radius. */
+const allLargest = (n: number): P[] => [
+  ...Array.from({ length: n }, (_, i) => ({ id: `w${i}`, weight: 10, heatRank: i + 1, moons: 6, belt: true })),
+  { id: 'small', weight: 0, heatRank: null, moons: 0, belt: false },
+];
 
 /** A small seeded generator (mulberry32): the same skies every run. */
 function rng(seed: number): () => number {
@@ -413,6 +418,25 @@ describe('layoutPlanets', () => {
     expect(pairs).toBeGreaterThan(10000);
     expect(gentle).toEqual([]);
     expect(full.length).toBeLessThanOrEqual(21);
+  });
+
+  it("a planet hemmed in above and below stays at its row's height", () => {
+    let fullest = 4;
+    while (claimsByRow(allLargest(fullest + 4), layoutPlanets(allLargest(fullest + 4))).every((t) => t <= 360)) fullest += 4;
+    expect(fullest).toBeGreaterThanOrEqual(60);
+    let hemmed = 0;
+    for (const p of bySlot(layoutPlanets(allLargest(fullest)))) {
+      const row = p.slot % ROWS;
+      const off = p.dir.el - SCENE.rowElevationsDeg[row]!;
+      expect(Number.isFinite(off), p.id).toBe(true);
+      expect(Math.abs(off), p.id).toBeLessThanOrEqual(SCENE.rowDriftDeg + 1e-9);
+      // The upper and lowest rows have free sky outside them (up to the constellations, down to the launchpads) and may drift.
+      if (p.id.startsWith('w') && (row === 0 || row === 2)) {
+        hemmed++;
+        expect(Math.abs(off), p.id).toBeLessThan(0.2);
+      }
+    }
+    expect(hemmed).toBe(fullest / 2);
   });
 
   it('scales a row that cannot fit and throws nothing', () => {
