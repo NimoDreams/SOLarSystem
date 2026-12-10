@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { NARRATOR_CHAIN, VIDEO_DIR, overruns, standinArgs } from './ffmpeg-args.mjs';
-import { capture, durationOf, fail, readShots, rel, run } from './proc.mjs';
+import { capture, durationOf, fail, readShots, realInside, rel, run } from './proc.mjs';
 
 const { values } = parseArgs({ options: { voice: { type: 'string' }, only: { type: 'string' }, rate: { type: 'string' } } });
 const audio = path.join(VIDEO_DIR, 'audio');
@@ -27,44 +27,55 @@ async function installedVoices() {
     .map((m) => ({ name: m[1].trim(), lang: m[2] }));
 }
 
-const voices = await installedVoices();
-let voice = values.voice;
-if (voice !== undefined) {
-  if (!voices.some((v) => v.name === voice)) {
-    const en = voices.filter((v) => v.lang.startsWith('en_')).map((v) => v.name);
-    fail(`say has no voice named "${voice}". English voices here: ${en.join(', ')}.`);
+async function main() {
+  const voices = await installedVoices();
+  let voice = values.voice;
+  if (voice !== undefined) {
+    if (!voices.some((v) => v.name === voice)) {
+      const en = voices.filter((v) => v.lang.startsWith('en_')).map((v) => v.name);
+      throw new Error(`say has no voice named "${voice}". English voices here: ${en.join(', ')}.`);
+    }
+  } else {
+    voice = NARRATOR_CHAIN.voices.find((n) => voices.some((v) => v.name === n));
+    if (!voice) throw new Error(`None of the preferred voices is installed (${NARRATOR_CHAIN.voices.join(', ')}). Pass one with --voice <name>; say -v '?' lists them.`);
   }
-} else {
-  voice = NARRATOR_CHAIN.voices.find((n) => voices.some((v) => v.name === n));
-  if (!voice) fail(`None of the preferred voices is installed (${NARRATOR_CHAIN.voices.join(', ')}). Pass one with --voice <name>; say -v '?' lists them.`);
-}
-console.log(`Voice: ${voice}, rate ${rate}, ${NARRATOR_CHAIN.semitones} semitones, tempo ${NARRATOR_CHAIN.tempo}.`);
+  console.log(`Voice: ${voice}, rate ${rate}, ${NARRATOR_CHAIN.semitones} semitones, tempo ${NARRATOR_CHAIN.tempo}.`);
 
-mkdirSync(audio, { recursive: true });
-const lines = [];
-for (const s of chosen) {
-  const aiff = path.join(audio, `standin-${s.id}.aiff`);
-  const out = path.join(audio, `narrator-standin-${s.id}.wav`);
-  const first = standinArgs({ text: s.line, voice, rate, aiff, out });
-  await run('say', first.say);
-  const { stderr } = await capture('ffmpeg', first.measure);
-  const json = stderr.slice(stderr.lastIndexOf('{'), stderr.lastIndexOf('}') + 1);
-  let measured;
-  try {
-    measured = JSON.parse(json);
-  } catch {
-    fail(`ffmpeg did not report the loudness of the ${s.id} line.`);
+  mkdirSync(audio, { recursive: true });
+  realInside(audio);
+  const lines = [];
+  for (const s of chosen) {
+    const aiff = realInside(path.join(audio, `standin-${s.id}.aiff`));
+    const out = realInside(path.join(audio, `narrator-standin-${s.id}.wav`));
+    try {
+      const first = standinArgs({ text: s.line, voice, rate, aiff, out });
+      await run('say', first.say);
+      const { stderr } = await capture('ffmpeg', first.measure);
+      let measured;
+      try {
+        measured = JSON.parse(stderr.slice(stderr.lastIndexOf('{'), stderr.lastIndexOf('}') + 1));
+      } catch {
+        throw new Error(`ffmpeg did not report the loudness of the ${s.id} line.`);
+      }
+      await run('ffmpeg', standinArgs({ text: s.line, voice, rate, aiff, out, measured }).ffmpeg);
+    } finally {
+      rmSync(aiff, { force: true });
+    }
+    const durationSec = await durationOf(out);
+    lines.push({ shot: s.id, durationSec });
+    const own = path.join(audio, `narrator-${s.id}.wav`);
+    const note = existsSync(own) ? ` (the owner's take ${rel(own)} exists and is used in its place)` : '';
+    console.log(`Wrote ${rel(out)}: ${durationSec.toFixed(2)} s for a ${s.end - s.start} s shot${note}.`);
   }
-  await run('ffmpeg', standinArgs({ text: s.line, voice, rate, aiff, out, measured }).ffmpeg);
-  rmSync(aiff, { force: true });
-  const durationSec = await durationOf(out);
-  lines.push({ shot: s.id, durationSec });
-  const own = path.join(audio, `narrator-${s.id}.wav`);
-  const note = existsSync(own) ? ` (the owner's take ${rel(own)} exists and is used in its place)` : '';
-  console.log(`Wrote ${rel(out)}: ${durationSec.toFixed(2)} s for a ${s.end - s.start} s shot${note}.`);
+
+  const over = overruns(lines, shots);
+  if (over.length > 0) {
+    throw new Error(over.map((o) => `The ${o.shot} line is ${o.bySec} s longer than its shot.`).join('\n') + '\nRe-fit web/intro/timing.json or choose a slower or faster setting; no line is cut or sped up to fit.');
+  }
 }
 
-const over = overruns(lines, shots);
-if (over.length > 0) {
-  fail(over.map((o) => `The ${o.shot} line is ${o.bySec} s longer than its shot.`).join('\n') + '\nRe-fit web/intro/timing.json or choose a slower or faster setting; no line is cut or sped up to fit.');
+try {
+  await main();
+} catch (e) {
+  fail(e.message);
 }

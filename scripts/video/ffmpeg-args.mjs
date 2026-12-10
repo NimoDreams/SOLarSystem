@@ -201,6 +201,7 @@ const encode = (crf) => ['-c:v', 'libx264', '-preset', 'slow', '-crf', String(cr
 export function introArgs({ framesDir, fps = FPS, durationSec, lines, sounds = [], music = null, out }) {
   const o = insideVideo(out);
   const frames = insideVideo(framesDir);
+  if (frames.includes('%')) throw new Error(`the frames folder ${framesDir} has % in its path, which would break the frame pattern NNNNN.png; move it to a path without %`);
   if (!(durationSec > 0)) throw new Error('the intro needs its length in seconds');
   for (const l of lines) {
     const past = r3(l.start + l.durationSec - durationSec);
@@ -277,8 +278,9 @@ export function finalArgs({ intro, takes, voices = [], music = null, out, maxSec
   }
   if (music) {
     args.push('-ss', num(intro.durationSec), '-i', insideVideo(music));
-    // From the intro's level down to the final level over two seconds, so the music carries on across the cut.
-    const from = MIX.musicDb;
+    // From the level the music had at the end of the intro (its own level plus the intro's master gain) down to the
+    // final level over two seconds, so the music carries on across the cut without a step.
+    const from = MIX.musicDb + MIX.masterDb;
     const to = MIX.finalMusicDb;
     const ramp = `volume='pow(10,(if(lt(t,2),${from}+(${to - from})*t/2,${to}))/20)':eval=frame`;
     f.push(`[${n++}:a]${stereo},${ramp},afade=t=out:st=${num(Math.max(0, total - intro.durationSec - 3))}:d=3,${delay(intro.durationSec)}[mus]`);

@@ -6,12 +6,17 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { SOUND_KINDS, VIDEO_DIR, soundArgs } from './ffmpeg-args.mjs';
-import { durationOf, rel, run } from './proc.mjs';
+import { durationOf, fail, realInside, rel, run } from './proc.mjs';
 
 const audio = path.join(VIDEO_DIR, 'audio');
-mkdirSync(audio, { recursive: true });
-for (const kind of SOUND_KINDS) {
-  const out = path.join(audio, `${kind}.wav`);
-  await run('ffmpeg', soundArgs({ kind, out }));
-  console.log(`Wrote ${rel(out)}: ${(await durationOf(out)).toFixed(2)} s.`);
+try {
+  mkdirSync(audio, { recursive: true });
+  realInside(audio);
+  for (const kind of SOUND_KINDS) {
+    const out = realInside(path.join(audio, `${kind}.wav`));
+    await run('ffmpeg', soundArgs({ kind, out }));
+    console.log(`Wrote ${rel(out)}: ${(await durationOf(out)).toFixed(2)} s.`);
+  }
+} catch (e) {
+  fail(e.message);
 }

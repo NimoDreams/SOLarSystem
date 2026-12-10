@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { FPS, MAX_FINAL_SEC, VIDEO_DIR, finalArgs, insideVideo, introArgs, introSounds, overruns, totalSec } from './ffmpeg-args.mjs';
-import { capture, durationOf, fail, readShots, rel, run } from './proc.mjs';
+import { capture, durationOf, fail, parseCues, readShots, realInside, rel, run, videoDurationOf } from './proc.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -27,17 +27,20 @@ function findMusic() {
   const m = readdirSync(audio)
     .filter((n) => /^music\.(wav|mp3|m4a|aac|flac|aif|aiff|ogg)$/i.test(n))
     .sort();
-  return m.length > 0 ? path.join(audio, m[0]) : null;
+  return m.length > 0 ? realInside(path.join(audio, m[0])) : null;
 }
 const quote = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
 
 async function render(args, out) {
+  mkdirSync(path.dirname(insideVideo(out)), { recursive: true });
+  // By real path, after the mkdir: an out/ that is a symlink leading elsewhere is refused before ffmpeg writes.
+  realInside(path.dirname(out));
+  realInside(out);
   if (dry) {
     console.log(`Dry run, nothing started. ffmpeg would be given ${args.length} arguments:`);
     console.log(['ffmpeg', ...args].map(quote).join(' \\\n  '));
     return false;
   }
-  mkdirSync(path.dirname(insideVideo(out)), { recursive: true });
   await run('ffmpeg', args);
   return true;
 }
@@ -47,14 +50,17 @@ async function intro() {
   const durationSec = shots.at(-1).end;
   const frames = Math.round(durationSec * FPS);
   const framesDir = path.join(VIDEO_DIR, 'frames');
+  if (existsSync(framesDir)) realInside(framesDir);
   for (let n = 0; n < frames; n++) {
     const f = path.join(framesDir, `${String(n).padStart(5, '0')}.png`);
     if (!nonEmpty(f)) fail(`${rel(f)} is missing or empty (the intro needs ${frames} frames). Make them with npm run dev:web and the intro page at /intro/?record=1; see scripts/video/README.md.`);
+    realInside(f);
   }
 
   let lines = [];
   const whole = path.join(audio, 'narrator.wav');
   if (nonEmpty(whole)) {
+    realInside(whole);
     const d = await durationOf(whole);
     if (d > durationSec) fail(`${rel(whole)} is ${d} s, ${Math.round((d - durationSec) * 1000) / 1000} s longer than the ${durationSec} s intro. Re-fit web/intro/timing.json and record the frames again; nothing is cut.`);
     lines = [{ shot: 'whole intro', file: whole, start: 0, durationSec: d }];
@@ -68,6 +74,7 @@ async function intro() {
         console.log(`Narrator: no take for ${s.id}, so that shot is silent (npm run video:narrator makes the stand-in).`);
         continue;
       }
+      realInside(file);
       const d = await durationOf(file);
       lines.push({ shot: s.id, file, start: s.start, durationSec: d });
       console.log(`Narrator: ${s.id} from ${rel(file)}, ${d.toFixed(2)} s of ${s.end - s.start} s.`);
@@ -80,7 +87,10 @@ async function intro() {
 
   const commercialSrc = readFileSync(new URL('../../web/intro/commercial.ts', import.meta.url), 'utf8');
   const sounds = introSounds({ shots, commercialSrc, audioDir: audio });
-  for (const f of new Set(sounds.map((s) => s.file))) if (!nonEmpty(f)) fail(`${rel(f)} is missing. Make the sounds with npm run video:sounds.`);
+  for (const f of new Set(sounds.map((s) => s.file))) {
+    if (!nonEmpty(f)) fail(`${rel(f)} is missing. Make the sounds with npm run video:sounds.`);
+    realInside(f);
+  }
   const music = findMusic();
   console.log(music ? `Music: ${rel(music)}.` : 'Music: no audio/music.* found, so the intro is made without music.');
 
@@ -100,6 +110,8 @@ async function final() {
   const out = insideVideo(values.out ? path.resolve(values.out) : path.join(outDir, 'solarsystem-demo.mp4'));
   if (!nonEmpty(introFile)) fail(`${rel(introFile)} is missing. Make it with npm run video:intro.`);
   if (!existsSync(takesDir)) fail(`${rel(takesDir)} does not exist. Put the demo recordings there as demo-*.mov.`);
+  realInside(takesDir);
+  realInside(introFile);
   const names = readdirSync(takesDir).sort();
   const takeNames = names.filter((n) => /^demo-.*\.mov$/i.test(n));
   if (takeNames.length === 0) fail(`No demo-*.mov in ${rel(takesDir)}. Put the demo recordings there, named in the order they play.`);
@@ -108,20 +120,17 @@ async function final() {
   const cuesFile = path.join(takesDir, 'cues.json');
   if (voiceNames.length > 0) {
     if (!nonEmpty(cuesFile)) fail(`${rel(cuesFile)} is missing. It gives each voice take's start in the final cut, in seconds: { "voice-01.wav": 27.5 }.`);
-    try {
-      cues = JSON.parse(readFileSync(cuesFile, 'utf8'));
-    } catch {
-      fail(`${rel(cuesFile)} is not valid JSON.`);
-    }
+    cues = parseCues(readFileSync(realInside(cuesFile), 'utf8'), rel(cuesFile));
   }
   for (const k of Object.keys(cues)) if (!voiceNames.includes(k)) fail(`${rel(cuesFile)} names ${k}, which is not a voice-*.wav in ${rel(takesDir)}.`);
   for (const n of voiceNames) if (typeof cues[n] !== 'number' || !(cues[n] >= 0)) fail(`${rel(cuesFile)} gives no start, in seconds, for ${n}.`);
 
-  const intro = { file: introFile, durationSec: await durationOf(introFile) };
+  // The concat joins video streams, so the intro and each take count for their video's length, not the container's.
+  const intro = { file: introFile, durationSec: await videoDurationOf(introFile) };
   const takes = [];
-  for (const n of takeNames) takes.push({ file: path.join(takesDir, n), durationSec: await durationOf(path.join(takesDir, n)) });
+  for (const n of takeNames) takes.push({ file: realInside(path.join(takesDir, n)), durationSec: await videoDurationOf(path.join(takesDir, n)) });
   const voices = [];
-  for (const n of voiceNames) voices.push({ file: path.join(takesDir, n), start: cues[n], durationSec: await durationOf(path.join(takesDir, n)) });
+  for (const n of voiceNames) voices.push({ file: realInside(path.join(takesDir, n)), start: cues[n], durationSec: await durationOf(path.join(takesDir, n)) });
   const music = findMusic();
   console.log(`Intro ${intro.durationSec} s; takes: ${takes.map((t) => `${path.basename(t.file)} ${t.durationSec} s`).join(', ')}; total ${totalSec(intro.durationSec, takes.map((t) => t.durationSec))} s of at most ${MAX_FINAL_SEC} s.`);
   console.log(voices.length > 0 ? `Voices: ${voices.map((v) => `${path.basename(v.file)} at ${v.start} s`).join(', ')}.` : 'Voices: none.');

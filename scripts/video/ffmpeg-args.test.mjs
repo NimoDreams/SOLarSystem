@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FPS, VIDEO_DIR, finalArgs, fireTimes, introArgs, introSounds, overruns, sayText, soundArgs, standinArgs, totalSec } from './ffmpeg-args.mjs';
+import { FPS, MIX, VIDEO_DIR, finalArgs, fireTimes, introArgs, introSounds, overruns, sayText, soundArgs, standinArgs, totalSec } from './ffmpeg-args.mjs';
 
 const timing = JSON.parse(readFileSync(new URL('../../web/intro/timing.json', import.meta.url), 'utf8'));
 const shots = timing.shots;
@@ -125,6 +125,16 @@ describe('finalArgs and totalSec', () => {
   it('runs with no voices and no music', () => {
     expect(() => finalOf({ voices: [], music: null })).not.toThrow();
   });
+  it("starts the final's music at the level it had at the end of the intro, master gain included", () => {
+    const f = filterOf(finalOf());
+    const m = /volume='pow\(10,\(if\(lt\(t,2\),(-?[\d.]+)\+\((-?[\d.]+)\)\*t\/2,(-?[\d.]+)\)\)\/20\)'/.exec(f);
+    expect(m).not.toBeNull();
+    expect(Number(m[1])).toBe(MIX.musicDb + MIX.masterDb);
+    expect(Number(m[1]) + Number(m[2])).toBe(MIX.finalMusicDb);
+    expect(Number(m[3])).toBe(MIX.finalMusicDb);
+    expect(f).toMatch(/limiter|alimiter/);
+    expect(f).toMatch(/volume=0dB,alimiter/);
+  });
 });
 
 describe('paths and processes', () => {
@@ -137,6 +147,9 @@ describe('paths and processes', () => {
     expect(s.say).toContain(v('audio', 'a b.aiff'));
     expect(s.ffmpeg).toContain(v('audio', `x'y.wav`));
     for (const a of [...args, ...s.say, ...s.ffmpeg]) expect(typeof a).toBe('string');
+  });
+  it('refuses a frames folder whose path holds %, which would break the frame pattern', () => {
+    expect(() => intro({ framesDir: v('frames 100%') })).toThrow(/%/);
   });
   it('writes only under the video folder', () => {
     expect(() => intro({ out: path.join(VIDEO_DIR, '..', 'intro.mp4') })).toThrow(/\.superpowers\/video/);

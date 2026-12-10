@@ -50,7 +50,8 @@ The shots are `pads`, `columns`, `climb`, `belt` and `reveal`, as named in `web/
 
 - A narrator line is never cut or sped up to fit. A take longer than its shot stops the join with the overrun in
   seconds. A shot with no take is silent.
-- Every file read or written lies inside `.superpowers/video/`; every process gets its arguments as an array, never a
+- Every file read or written lies inside `.superpowers/video/`, by its real path too: a folder or file that is a
+  symlink leading outside is refused. Every process gets its arguments as an array, never a
   shell string.
 
 ## Dropping in the owner's files
