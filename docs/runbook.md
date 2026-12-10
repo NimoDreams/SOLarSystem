@@ -39,7 +39,7 @@ What it costs, about $21 to $24 a month in `us-east-1`:
 
 What it deliberately does not include yet (a later plan adds them):
 
-- No custom domain. The site lives on the `cloudfront.net` address the stack prints.
+- A custom domain is optional and is not set up by the first deploy. Until you add one (section 25), the site lives on the `cloudfront.net` address the stack prints.
 - On a phone the sky is a strip above the tables, which the visitor turns but cannot tilt. From `site-v1` on, the address shows the web app with its tables, panels, cards and "How it works" page (section 15); from `site-v3` on, the drawn sky is the page, with the tables in a drawer over it (section 17); from `site-v4` on, the sky can replay the last 30 days (section 18); from `site-v7` on, the sky has the Solana, CoinGecko and Superteam constellations, the page has a search box, each table says where its figures come from, the planets can be stepped through by keyboard, and under 900 pixels wide the sky is a strip above the tables (section 19; `site-v6` is `site-v5` plus the Superteam constellation, `site-v7` is `site-v6` with the three constellations set higher, and `site-v5` and `site-v6` were tagged but never uploaded); from `site-v8` on, the sky turns without its edges racing, a planet has one ink ring for its issuers, a memecoin's card has three small link icons, the launchpads are rocket pads that open a card, and a selected planet holds still and can be turned and zoomed (section 20); from `site-v9` on, a planet with more than six moons packs its orbits closer, and a planet's orbit lines and moons stay out of a smaller neighbour's system (section 21); from `site-v10` on, the planets stand in four rows spaced so that no two systems touch when nothing is moving, a planet reaches no further with a dozen moons than with six, a planet's neighbours in its row make room when its system grows, and the launchpads sit lower, found with a drag upward of about half the window's height (section 22); from `site-v11` on, the planets sit a little above or below their row lines with uneven gaps between them, and the constellations stand 2 degrees higher, so at landing Solana shows only its lower bar (section 23); from `site-v12` on, a selected planet says "Drag to rotate", a press on any of its moons or belt pieces turns its system, the wheel zooms wherever the view has been moved, an asteroid shows on top of a moon and a planet covers the moons behind it, a constellation's name and the tickers beside its stars can be clicked, a memecoin's card opens beside the planet's card on a wide window, and a memecoin shows a market cap or an FDV (section 24). Before `site-v1` it showed a one-page placeholder with a live status line.
 - Before `recorder-v7` there was no replay file: from `recorder-v7` on the publisher also writes the recorded states for replay, every 30 minutes (section 18).
 - Before `recorder-v8` a memecoin had no market cap or FDV in the published files: from `recorder-v8` on the recorder keeps both and the publisher writes them (section 24).
@@ -2584,3 +2584,97 @@ sudo solarsystem-update --rollback <old-release-name>
 This is the section 8 rollback, to `recorder-v7`, against the same database, which keeps the four new columns: they are additive and empty or full as they were, and `recorder-v7` does not use them. Nothing recorded is lost, and recording pauses for up to 5 minutes as in any update. The `recorder-v7` publisher writes memecoin rows without the two fields, and `site-v12` then shows the missing mark for every figure, which is the site working as designed on the old server, not a fault; the site does not need to go back for a server rollback. A later `solarsystem-update recorder-v8` finds the columns already there. `recorder-v7` does not refresh the two figures, so after going forward again a memecoin shows its figure from before the rollback until its deepest pool is next read; it corrects itself.
 
 Tell the agents what went wrong. To go forward again later, run `sudo solarsystem-update recorder-v8` (or the newer tag the agents give you), once, and, for the site, do 24.3 once more.
+
+## 25. A domain for the site (release: the stack, no site release)
+
+This section gives the site its own address, `https://solarsystem.<domain>`, in front of the same CloudFront distribution. The `cloudfront.net` address keeps working. It has one change in the stack and four things you do by hand: buy the name, ask for a certificate, run one deploy, and make two DNS records. Throughout, `<domain>` is the name you bought; it is never written into the repository.
+
+### 25.1 What changes and what does not
+
+- **The stack gains two optional values.** `-c siteDomain=solarsystem.<domain>` and `-c siteCertId=<certificate-id>`. Give both or neither; one alone stops the deploy with a message naming the missing one. The domain must be plain lower case (no `https://`, no dot at the end, no `*`), and the certificate value must be the short id only (36 characters), not the long address with the account number in it.
+- **With both values the distribution changes and nothing else does.** It gains the alternate name, the certificate, and a minimum of TLS 1.2 (before this the site was held at the old TLS 1.0 minimum, which the default CloudFront certificate cannot leave). The server, the bucket, the alarms and the permissions are untouched. A new output, `SiteDomainUrl`, shows the new address. `SiteUrl` is still the `cloudfront.net` address, and the upload steps of section 15 still test that one.
+- **The stack does not make DNS records.** You make two by hand (25.6).
+- **The site, its policy and its files do not change.** The page reads its data from the address it was opened on, so the figures follow the new name by themselves. No site release, no server update.
+- **With neither value the template is the same as before.** That is the trap in the next point.
+
+**From now on every `cdk deploy` carries `-c siteDomain=... -c siteCertId=...`. A deploy without them takes the domain off the site.** The distribution drops its alternate name and certificate, and `https://solarsystem.<domain>` shows a certificate error until you deploy again with both. Nothing is lost and a second deploy puts it back, but the preview (25.4) is where you notice: if it shows the alternate name and the certificate being removed, you forgot the values. The same goes for `cdk diff`.
+
+**Use the same `recorderRef` and `amiId` as the last deploy. A different one changes the server.** `amiId` is the server's machine image; the stack asks for it on every deploy, even one that only touches the site's address. You have used one value throughout the project, so give that same one again. `recorderRef` is trickier: the server's code is updated on the server (section 8), not by a deploy, so the value last given to a deploy may be older than the release the server runs now (the last deploy command written in section 9 names `recorder-v4`). 25.4 settles it with the preview.
+
+### 25.2 Buy the domain
+
+1. **On the Mac**, open the AWS console in the browser and sign in as the everyday administrator user, **not as root**. Check the region at the top right is `us-east-1` (N. Virginia).
+2. In the search box at the top type `Route 53` and open it. In the left menu choose **Registered domains**, then **Register domains**.
+3. Type the name you want and press **Search**. Before choosing an ending, look at two things in the result: the **renewal price** (it can be much higher than the first-year price), and that the ending supports **privacy protection** (some endings publish the buyer's name and address; avoid those).
+4. Choose the name and press **Proceed to checkout**. Fill in your contact details. Leave **Privacy protection** **on** and **Auto-renew** **on**. Complete the purchase on the page.
+5. Expect an email to the contact address from the registry or the registrar. **Open it and follow its verification link.** A domain whose contact address is not verified is suspended after about two weeks.
+6. Expect the status in **Registered domains** to become `Registered` within minutes to a few hours. Route 53 creates a **hosted zone** for the name by itself (left menu **Hosted zones**); it costs a small amount a month, in addition to the domain.
+
+### 25.3 Ask for a certificate
+
+CloudFront reads certificates from `us-east-1` only, wherever the site's other parts are.
+
+1. In the console search box type `Certificate Manager` and open it. The region at the top right must say **N. Virginia (us-east-1)**. If it says anything else, change it first; a certificate made in another region cannot be used.
+2. Press **Request**, choose **Request a public certificate**, **Next**.
+3. In **Fully qualified domain name** type `solarsystem.<domain>`. Choose **DNS validation**. Leave the key algorithm as it is. Press **Request**.
+4. Open the certificate from the list. Its status is `Pending validation`. Under **Domains**, press **Create records in Route 53**, then **Create records** on the page that follows. Expect a green banner.
+5. Wait. Expect the status to turn `Issued` within a few minutes (refresh the list; it can take up to 30 minutes).
+6. **Write down the certificate's id, in a file under `.superpowers/` (for example `.superpowers/domain-notes.txt`), never in the repository.** The page shows its ARN, `arn:aws:acm:us-east-1:<account-id>:certificate/<certificate-id>`. The id is only the 36 characters after `certificate/`, like `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`. The ARN itself contains the account number, so do not copy that part. `.superpowers/` is covered by `.gitignore`; a file there stays on this Mac.
+
+### 25.4 Preview the change
+
+**On the Mac**, in `infra/`, with your credentials set up as in section 1 and the same Node as always (`source ~/.nvm/nvm.sh && nvm use` at the repository's top level first). Check out the release that contains this change (the agents give you the tag) before running anything.
+
+```
+npx cdk diff -c recorderRef=recorder-v8 -c amiId=<ami-id> -c siteDomain=solarsystem.<domain> -c siteCertId=<certificate-id>
+```
+
+`<ami-id>` is the one you have always used. Read the output:
+
+- **Right:** the only resource listed is `AWS::CloudFront::Distribution`, with an alternate name (`Aliases`), the certificate and the security policy added, plus the new output `SiteDomainUrl`. Nothing marked `[-]`, nothing marked `[-/+]`, no `requires replacement`. Go to 25.5.
+- **Wrong:** the server (`AWS::EC2::Instance`, or its `UserData`), the data volume, the bucket, the alarms or any permission appears. **Do not deploy.** This means `recorderRef` or `amiId` is not what the last deploy used. Run the same command again with the older release (the one in section 9 was `recorder-v4`; try the ones in between if you know them) and look again.
+
+**Only deploy with the value whose preview lists the distribution alone.** If no value you try gives that, stop and tell the agents what you saw, with account ids, instance ids and names replaced by placeholders (section 9.2).
+
+The value in force can also be read in the CloudFormation console: open **CloudFormation**, stack `SolarSystemStack`, the **Template** tab. The server's release is the text after `RECORDER_REF=` in the server's start-up script, and the image id is the `ImageId` of the server's entry.
+
+### 25.5 Deploy
+
+Run the same command with `cdk deploy` instead of `cdk diff`, with exactly the values that gave the right preview:
+
+```
+npx cdk deploy -c recorderRef=<the value that previewed right> -c amiId=<ami-id> -c siteDomain=solarsystem.<domain> -c siteCertId=<certificate-id>
+```
+
+Type `y` at `Do you wish to deploy these changes (y/n)?`. Expect several minutes (a change to the distribution is slow) and then `UPDATE_COMPLETE` in the CloudFormation console and a list of outputs that now includes `SiteDomainUrl = https://solarsystem.<domain>`. If it rolls back, section 12; the table at the end of this section has the usual cause.
+
+### 25.6 Make the two DNS records
+
+The deploy does not make DNS records. Until you do, the new name leads nowhere.
+
+1. In the console open **Route 53**, **Hosted zones**, and open the hosted zone for `<domain>`.
+2. Press **Create record**. In **Record name** type `solarsystem`. **Record type** `A`. Turn **Alias** **on**. In **Route traffic to** choose **Alias to CloudFront distribution**, then click the box and choose your distribution (it is the one whose address matches `SiteUrl`). Press **Create records**.
+3. Do the same again with **Record type** `AAAA`. Both are needed: the A record is for IPv4 visitors, the AAAA record for IPv6 visitors.
+4. Expect both records in the list within seconds. A visitor sees the change within a few minutes.
+
+### 25.7 Check
+
+1. Open `https://solarsystem.<domain>` in a browser. Expect the site, with a padlock and no certificate warning.
+2. Wait for the sky. Expect the figures to appear and the "last updated" time to be current. The data comes from the same address, so it needs nothing more.
+3. Open the old `cloudfront.net` address. Expect the same site.
+
+After the first deploy with the domain, measure the load time over the public address by the design's method (three runs, cold cache, 1600 by 900, navigation to the first sky frame). The agents do this and report the numbers; neither the README nor the video says anything about speed unless that measurement backs it.
+
+### 25.8 If something is not as expected
+
+| What you see | Why | What to do |
+|---|---|---|
+| The certificate stays `Pending validation` for more than 30 minutes | The validation record is missing from the hosted zone, or the certificate was asked for in a hosted zone of a different name | In Certificate Manager open the certificate and press **Create records in Route 53** again. Check the record's name is under `<domain>`. If the domain was bought minutes ago, wait and try again. |
+| The deploy fails with a certificate error (`Invalid certificate`, `The specified SSL certificate doesn't exist, isn't in us-east-1 region, isn't valid, or doesn't include a valid certificate chain`) | The certificate was made in a region other than `us-east-1`, the id has a typing mistake, the certificate is not `Issued` yet, or its name is not `solarsystem.<domain>` | Open Certificate Manager in `us-east-1`, check the status is `Issued`, the name, and copy the id again. Deploy again with the same values. |
+| The deploy stops at once with `Invalid siteDomain` or `Invalid siteCertId`, or `Missing context value` | The value has capitals, a `https://`, a dot at the end, or is the long ARN; or only one of the two was given | Read the message, which names the value. Give the plain host name and the 36-character id. |
+| The browser shows a certificate warning at the new address | The DNS records were made before the deploy had finished, or they point somewhere other than this distribution, or the address has a typing mistake | Wait for `UPDATE_COMPLETE`, check the two records in Route 53 are aliases to this distribution, and open the page in a private window. |
+| The new address does not load at all (`DNS_PROBE_FINISHED_NXDOMAIN` or similar) | The two records are missing or in the wrong hosted zone | Do 25.6, and check the zone belongs to `<domain>`. |
+| The preview lists the server, the volume, the bucket or the alarms | `recorderRef` or `amiId` differs from the last deploy | Do not deploy. Follow 25.4: try the other release value. |
+| The preview shows the alternate name and the certificate being removed | The two `-c` values were left out | Add them. A deploy without them takes the domain off the site. |
+| The site loads at the new address but the figures do not appear | This should not happen: the data is read from the same address | Open the old `cloudfront.net` address. If the figures show there, wait a few minutes and clear the browser's cache; if they do not show there either, section 12. |
+| The domain's status turns to suspended after a couple of weeks | The verification email (25.2, step 5) was not answered | Find the email and follow its link, or ask Route 53 to send it again (**Registered domains**, the domain, the warning at the top). |

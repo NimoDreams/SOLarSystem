@@ -3,6 +3,7 @@ import { Arn, ArnFormat, Aws, CfnOutput, Duration, RemovalPolicy, Size, Stack, T
 import type { StackProps } from 'aws-cdk-lib';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
+import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -34,6 +35,9 @@ const URL_PATTERN = /^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~/-]+$/;
 const AMI_PATTERN = /^ami-[0-9a-f]{8,17}$/;
 const PARAM_PATTERN = /^[A-Za-z0-9_.\-/]+$/;
 
+const DOMAIN_PATTERN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const CERT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const readScript = (name: string): string => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
 
 function context(stack: Stack, key: string): string | undefined {
@@ -43,10 +47,30 @@ function context(stack: Stack, key: string): string | undefined {
   return v;
 }
 
+// The optional sub-domain: both values or neither. The certificate is named by its short id; the stack adds the
+// partition and its own account, so no account id is ever typed on a command line. CloudFront reads certificates
+// from us-east-1 only.
+function siteDomainOf(stack: Stack): { domain: string; certArn: string } | null {
+  const domain = context(stack, 'siteDomain');
+  const certId = context(stack, 'siteCertId');
+  if (domain === undefined && certId === undefined) return null;
+  if (domain === undefined) throw new Error('Missing context value siteDomain: siteCertId was given, so pass -c siteDomain=solarsystem.<domain> as well');
+  if (certId === undefined) throw new Error('Missing context value siteCertId: siteDomain was given, so pass -c siteCertId=<certificate id> as well');
+  if (!DOMAIN_PATTERN.test(domain)) {
+    throw new Error('Invalid siteDomain: expected a plain lower-case host name like solarsystem.example.com, with no scheme, no trailing dot and no wildcard');
+  }
+  if (!CERT_ID_PATTERN.test(certId)) {
+    throw new Error('Invalid siteCertId: expected the certificate\'s short id (36 characters, the part after certificate/), not the full ARN');
+  }
+  const certArn = stack.formatArn({ service: 'acm', region: 'us-east-1', resource: 'certificate', resourceName: certId, arnFormat: ArnFormat.SLASH_RESOURCE_NAME });
+  return { domain, certArn };
+}
+
 export class SolarSystemStack extends Stack {
   constructor(scope: Construct, id: string, props: StackProps = {}) {
     super(scope, id, props);
 
+    const siteDomain = siteDomainOf(this);
     const recorderRef = context(this, 'recorderRef');
     if (!recorderRef) {
       throw new Error('Missing context value recorderRef: pass -c recorderRef=<git branch, tag or commit to run>');
@@ -262,8 +286,18 @@ export class SolarSystemStack extends Stack {
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
       enableIpv6: true,
       defaultRootObject: 'index.html',
-      // No custom domain or certificate: the default CloudFront certificate fixes the security policy at TLSv1, and
-      // the TLS 1.2 (2021) policy cannot be requested without an own certificate. Viewers are HTTPS only.
+      // Without a sub-domain and certificate (context values siteDomain and siteCertId) the default CloudFront
+      // certificate is used; it fixes the security policy at TLSv1, because TLS 1.2 (2021) cannot be requested without
+      // an own certificate. With both, the distribution answers to the sub-domain, with the certificate from
+      // us-east-1, TLS 1.2 (2021) as the minimum and SNI only. Viewers are HTTPS only either way.
+      ...(siteDomain
+        ? {
+            domainNames: [siteDomain.domain],
+            certificate: acm.Certificate.fromCertificateArn(this, 'SiteCertificate', siteDomain.certArn),
+            minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
+            sslSupportMethod: cloudfront.SSLMethod.SNI,
+          }
+        : {}),
       enableLogging: false,
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withBucketDefaults(bucket, { originPath: '/site' }),
@@ -338,6 +372,7 @@ export class SolarSystemStack extends Stack {
     new CfnOutput(this, 'BucketName', { value: bucket.bucketName });
     new CfnOutput(this, 'InstanceId', { value: instance.instanceId });
     new CfnOutput(this, 'SiteUrl', { value: `https://${distribution.distributionDomainName}` });
+    if (siteDomain) new CfnOutput(this, 'SiteDomainUrl', { value: `https://${siteDomain.domain}` });
     new CfnOutput(this, 'DistributionId', { value: distribution.distributionId });
     new CfnOutput(this, 'AlarmTopicArn', { value: alarmTopic.topicArn });
   }
