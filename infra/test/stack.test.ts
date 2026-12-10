@@ -1043,3 +1043,55 @@ describe('alarms', () => {
     expect(idle.Threshold).toBe(900);
   });
 });
+
+describe('site domain', () => {
+  const DOMAIN = 'solarsystem.example.com';
+  const CERT = '00000000-0000-4000-8000-00000000000a';
+  const withDomain = () => template(base({ siteDomain: DOMAIN, siteCertId: CERT }));
+  const cfgOf = (t: Template) => (Object.values(t.findResources('AWS::CloudFront::Distribution'))[0] as Json).Properties.DistributionConfig as Json;
+
+  it('with both values: the alias, the certificate in us-east-1, TLS 1.2, SNI only', () => {
+    const c = cfgOf(withDomain());
+    expect(c.Aliases).toEqual([DOMAIN]);
+    expect(c.ViewerCertificate.MinimumProtocolVersion).toBe('TLSv1.2_2021');
+    expect(c.ViewerCertificate.SslSupportMethod).toBe('sni-only');
+    const arn = JSON.stringify(c.ViewerCertificate.AcmCertificateArn);
+    expect(arn).toContain(':acm:us-east-1:');
+    expect(arn).toContain(`certificate/${CERT}`);
+    expect(arn).toContain('AWS::AccountId'); // the account comes from the stack, never from the command line
+  });
+  it('with both values: SiteUrl is still the CloudFront address and SiteDomainUrl is the sub-domain', () => {
+    const outputs = withDomain().toJSON().Outputs as Json;
+    expect(Object.keys(outputs).sort()).toEqual(['AlarmTopicArn', 'BucketName', 'DistributionId', 'InstanceId', 'SiteDomainUrl', 'SiteUrl']);
+    expect(JSON.stringify(outputs.SiteUrl)).toMatch(/https:\/\/.*DomainName/);
+    expect(outputs.SiteDomainUrl.Value).toBe(`https://${DOMAIN}`);
+  });
+  it('with both values: nothing but the distribution and the outputs differs', () => {
+    const a = template().toJSON() as Json;
+    const b = withDomain().toJSON() as Json;
+    for (const [id, res] of Object.entries(a.Resources as Json)) {
+      if ((res as Json).Type !== 'AWS::CloudFront::Distribution') expect(b.Resources[id], id).toEqual(res);
+    }
+    expect(Object.keys(b.Resources).sort()).toEqual(Object.keys(a.Resources).sort());
+  });
+  it('with neither value: no alias, no certificate, no extra output', () => {
+    const t = template();
+    expect(cfgOf(t).Aliases).toBeUndefined();
+    expect(cfgOf(t).ViewerCertificate).toBeUndefined();
+    expect(Object.keys(t.toJSON().Outputs as Json)).not.toContain('SiteDomainUrl');
+  });
+  it('fails with only one of the two', () => {
+    expect(() => build(base({ siteDomain: DOMAIN }))).toThrow(/siteCertId/);
+    expect(() => build(base({ siteCertId: CERT }))).toThrow(/siteDomain/);
+  });
+  it('rejects a domain that is not a plain lower-case host name', () => {
+    for (const bad of ['Solarsystem.example.com', 'solarsystem.example.com.', 'https://solarsystem.example.com', 'example', 'a b.example.com', '*.example.com', '']) {
+      expect(() => build(base({ siteDomain: bad, siteCertId: CERT })), bad).toThrow(/siteDomain/);
+    }
+  });
+  it('rejects a certificate value that is not a bare id', () => {
+    for (const bad of ['arn:aws:acm:us-east-1:<account-id>:certificate/' + CERT, 'ABCDEF00-0000-4000-8000-00000000000A', 'abc', '']) {
+      expect(() => build(base({ siteDomain: DOMAIN, siteCertId: bad })), bad).toThrow(/siteCertId/);
+    }
+  });
+});
