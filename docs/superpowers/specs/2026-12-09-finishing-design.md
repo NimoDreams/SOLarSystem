@@ -205,17 +205,18 @@ The intro is an idealized rendering, in colour, with each launchpad's logo. It i
 |---|---|---|
 | 0–9 | A slow, continuous zoom-out. The view cuts between four launchpads, about two seconds each: pump.fun, StonkFun, Meteora, Raydium. Each pad has its own colour and carries its logo as a sign. | "In a world… where anyone can launch a coin before breakfast…" |
 | 9–13 | Four columns side by side, one pad in each. Each fires a rocket. | "…they leave the pad around the clock." |
-| 13–20 | The columns fall away and the view follows the Raydium rocket upward, with Super Inu's own image, round and a little see-through, just above its nose for the first seconds. Caption, small and italic: "Super Inu · 21 Sep 2026". As it climbs, the colour drains to the site's ink and paper, finishing as the shot ends. | "Almost none are heard from again. This one is still up there." |
-| 20–27 | The climb cross-fades straight into the site's real drawing code, showing Nvidia with Super Inu as a moon, then zooms out to the real sky of the landing view, without the site's panels. Title: "SOLarSystem", from about 2.5 seconds in, once the sky has been seen. | "This is the story of where they went." |
+| 13–19 | The columns fall away and the view follows the Raydium rocket upward, with Super Inu's own image, round and a little see-through, just above its nose for the first seconds. Caption, small and italic: "Super Inu · 21 Sep 2026". As it climbs, the colour drains to the site's ink and paper, finishing as the shot ends. | "Almost none are heard from again." |
+| 19–23 | The rocket's gold trace arcs into Nvidia's asteroid belt and runs round it. This is still the intro's own drawing, made to look like the site's. No words are on screen. | "This one is still up there." |
+| 23–27 | The belt cross-fades, still moving, into the site's real drawing code, showing Nvidia with Super Inu as a moon where the belt drew it, then zooms out to the real sky of the landing view, without the site's panels. Title: "SOLarSystem", from half way. | "This is the story of where they went." |
 
 Rules for this part:
 
-- **The followed launch is a labelled reconstruction.** Super Inu's first pool was created on 21 September 2026 at 15:45 UTC on Raydium, by CoinGecko's pool creation time. Recording began in December, so the recorder saw neither the launch nor the move to moon. A small caption during seconds 13–20 reads: "Launch drawn from CoinGecko's pool creation time. Live recording began in December."
-- **No promotion moment is shown.** The cut from the climb to the real sky passes over it, with no date or figure for when it became a moon.
+- **The followed launch is a labelled reconstruction.** Super Inu's first pool was created on 21 September 2026 at 15:45 UTC on Raydium, by CoinGecko's pool creation time. Recording began in December, so the recorder saw neither the launch nor the move to moon. A small caption during seconds 13–19 reads: "Launch drawn from CoinGecko's pool creation time. Live recording began in December."
+- **No promotion moment is shown.** The cut from the belt to the real sky passes over it, with no date or figure for when it became a moon.
 - **The columns are illustrative.** Their rockets carry no token names and no figures.
 - **The narration states no number.** "Around the clock" replaces any count of daily launches, because no such count is recorded.
 - **Raydium is the pad** because the record gives Raydium as where the pool is; it does not say the coin came through a launchpad product. On the site, Raydium's launchpad is "Raydium LaunchLab", and a coin whose origin is plain `raydium` gets no flight there. So the flight is drawn by the intro, never forced into the site's real code.
-- **The real drawing code shows only real states.** It appears after the climb, fed with published data in which Super Inu is a moon.
+- **The real drawing code shows only real states.** It appears after the belt, fed with published data in which Super Inu is a moon.
 - **The last shot is the sky alone.** The frame saver captures the sky's canvases, not the site's panels (compass, scrubber, "New arrivals"). The full interface first appears when the demo recording begins.
 - Before recording, the owner confirms on the live site that Super Inu is still a moon of Nvidia. If it is not, the builder and owner pick another current moon and the caption changes to its recorded facts.
 
@@ -292,7 +293,7 @@ These were not said by the owner in so many words.
 - Sub-domain `solarsystem.<domain>`.
 - DNS records made by hand, not by the stack.
 - Four launchpads in the intro, with Raydium last; LetsBonk left out. (The site and README name five.)
-- The flight is the intro's own drawing; the site's real code appears only after the climb, and the last shot is the sky without panels.
+- The flight into the belt is the intro's own drawing; the site's real code appears only after it, and the last shot is the sky without panels.
 - The intro's real half uses the 6 December sample, not a fresh capture.
 - `SiteUrl` is left alone and the sub-domain gets its own output.
 - "Around the clock" in place of any launch count.
@@ -307,13 +308,14 @@ What the build did differently from the design above, as of pull requests 146 to
 
 - **The certificate is passed as its short id.** The value is `siteCertId`, the 36 characters after `certificate/`; the stack builds the full identifier with its own account, so no account id is typed (6.3).
 - **The deploy for the domain is done from `main`, not from a release tag.** Only the site's address changes; the server's code is not touched (runbook section 25.4).
+- **The belt shot uses the site's night-blue paper and cream ink** (7.2), with one gold for the trace.
 - **The pad colours are proposals.** They were chosen from general knowledge of each launchpad's look, without looking at the launchpads' sites; the owner approves or corrects them (7.4).
-- **Three additions in the reveal.** The scripted camera keeps down the edge veil the site raises while a visitor turns the sky. Nvidia is framed where the climb held its rocket, so the eye does not have to move at the cut. A soft veil of the sky's dark paper sits behind the title, so it reads over the planets.
+- **Three additions in the reveal.** The scripted camera keeps down the edge veil the site raises while a visitor turns the sky. Nvidia is framed where the belt shot drew its planet, so the cut does not jump. A soft veil of the sky's dark paper sits behind the title, so it reads over the planets.
 - **A second recording of the frames is refused until `frames/` is emptied by hand.** The development server writes each frame once and answers 409 to a frame already saved (`scripts/video/README.md`, step 0).
-- **Sounds.** Besides the launches and the rumble there is a third file, `tone.wav`, a soft tone under the reveal. In the final cut the music carries on across the cut from the level it had at the end of the intro, then eases down over two seconds to a lower level under the demo and the owner's voice.
+- **Sounds.** Besides the launches and the rumble there is a third file, `tone.wav`, a soft tone under the belt and the reveal. In the final cut the music carries on across the cut from the level it had at the end of the intro, then eases down over two seconds to a lower level under the demo and the owner's voice.
 - **The stand-in narrator** is the first installed voice from the list in `scripts/video/ffmpeg-args.mjs`; on the owner's Mac that is the Mac's "Daniel" voice, lowered 3.5 semitones with ffmpeg (7.4).
 - **Part 5 of the demo drops the old storyboard's `poop` filter** and the click into Poopcoin's card, to fit its 20 seconds. Poopcoin stays in part 4.
-- **On 10 Dec 2026 the owner removed the shot between the climb and the reveal** after watching the first cut: the climb (now 13–20 s, with both of its sentences) goes straight into the real sky (20–27 s), the coin caption is smaller and italic, and Super Inu's own image rides above the rocket early in the climb (7.2). The image is read from `.superpowers/video/logos/super-inu.png` like the pad logos and never enters the repository.
+- **On 10 Dec 2026, at the owner's request, the time-skip words ("September → December") were removed and the belt flight kept** (7.2); in the same round the coin caption became smaller and italic, and Super Inu's own image rides above the rocket early in the climb, read from `.superpowers/video/logos/super-inu.png` like the pad logos and never entering the repository.
 
 **Left for the owner's eye.** These are judgements of the picture and sound, not faults; the owner decides on them at the first review:
 

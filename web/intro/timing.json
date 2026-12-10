@@ -2,7 +2,8 @@
   "shots": [
     { "id": "pads", "start": 0, "end": 9, "line": "In a world\u2026 where anyone can launch a coin before breakfast\u2026" },
     { "id": "columns", "start": 9, "end": 13, "line": "\u2026they leave the pad around the clock." },
-    { "id": "climb", "start": 13, "end": 20, "line": "Almost none are heard from again. This one is still up there." },
-    { "id": "reveal", "start": 20, "end": 27, "line": "This is the story of where they went." }
+    { "id": "climb", "start": 13, "end": 19, "line": "Almost none are heard from again." },
+    { "id": "belt", "start": 19, "end": 23, "line": "This one is still up there." },
+    { "id": "reveal", "start": 23, "end": 27, "line": "This is the story of where they went." }
   ]
 }

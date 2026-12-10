@@ -7,11 +7,13 @@
 //
 // Shots: 'pads' (one slow pull-back across four launchpads), 'columns' (four pads side by side, each firing),
 // 'climb' (the Raydium rocket followed upward, the followed coin's image above it at first, while the colour drains
-// to the site's ink and paper). In 'reveal' the site's real drawing takes over (main.ts): this file carries the climb
-// on for the short hand-over the page cross-fades from, and paints plain paper after it.
+// to the site's ink and paper), 'belt' (in the site's look: the rocket's gold trace arcs into Nvidia's belt and runs
+// round it). In 'reveal' the site's real drawing takes over (main.ts): this file carries the belt on for the short
+// hand-over the page cross-fades from, and paints plain paper after it.
 
 import { PALETTE, rgb01, TYPE } from '../src/scene/palette.js';
-import { CAPTION_A, CAPTION_B, PADS, TOKEN_LOGO, type Pad } from './pads.js';
+import { planetColours } from '../src/scene/sky/colour.js';
+import { CAPTION_A, CAPTION_B, FOLLOWED, PADS, TOKEN_LOGO, type Pad } from './pads.js';
 import { at, FPS, padOnScreen, shotOf, type Shot, type Timeline } from './timeline.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -107,11 +109,28 @@ export const LOOK = {
   /** Caption A in the display face, italic (an oblique the browser makes: the site bundles no italic of it). */
   captionA: { x: 80, y: 800, px: 31, italic: true, barGap: 11, inSec: 0.6, fadeSec: 0.6 },
   captionB: { y: 870, px: 15, alpha: 0.78, fadeSec: 0.4 },
+  /** 'belt', in the site's look: planet radius, the belt's ellipse, the trace's path and timing. No words. */
+  belt: {
+    anchor: [930, 430] as const,
+    zoomFrom: 1.14,
+    zoomTo: 1,
+    planetR: 78,
+    a: 215,
+    b: 58,
+    tiltDeg: -12,
+    spread: 20,
+    pieces: 280,
+    /**
+     * The gold trace, drawn whole by `sec`. It starts `leadSec` along its path, so its head is on screen from the
+     * belt's first frame (at the height the climb left the rocket) and the rocket never drops out at the cut.
+     */
+    trace: { from: [-1020, 560], c1: [-760, -300], c2: [-420, -170], enterDeg: 185, wrapDeg: 150, sec: 2.4, leadSec: 0.2, dash: [10, 7], width: 2.2 },
+  },
   /**
-   * 'reveal' (drawn by main.ts): the climb carries on under the real sky for `handoverSec` while it cross-fades out;
-   * the title waits `titleFromSec`, so the sky is seen first, and fades in over `titleFadeSec`.
+   * 'reveal' (drawn by main.ts): the belt carries on under the real sky for `handoverSec` while it cross-fades out;
+   * the title comes in `titleFromSec` into the shot (half of its 4 s), fading in over `titleFadeSec`.
    */
-  reveal: { handoverSec: 0.5, titleFromSec: 2.6, titleFadeSec: 0.9 },
+  reveal: { handoverSec: 0.5, titleFromSec: 2, titleFadeSec: 0.8 },
 
   vignette: 0.38,
 } as const;
@@ -243,8 +262,8 @@ export function tokenAlpha(c: number, climbSec: number): number {
 }
 
 /**
- * Draws frame `frame` of the commercial on a context laid out at 1600 x 900 units. In 'reveal' it draws the climb
- * carried on, in the site's look, for LOOK.reveal.handoverSec, and plain paper after.
+ * Draws frame `frame` of the commercial on a context laid out at 1600 x 900 units. In 'reveal' it draws the belt
+ * carried on for LOOK.reveal.handoverSec, and plain paper after.
  */
 export function drawCommercial(ctx: CanvasRenderingContext2D, t: Timeline, frame: number, logos: Logos): void {
   const { shot, k } = at(t, frame);
@@ -258,7 +277,8 @@ export function drawCommercial(ctx: CanvasRenderingContext2D, t: Timeline, frame
   if (shot.id === 'pads') drawPadsShot(F, k, shot);
   else if (shot.id === 'columns') drawColumnsShot(F, t, shot);
   else if (shot.id === 'climb') drawClimbShot(F, t, shot);
-  else if (F.sec - shot.start < LOOK.reveal.handoverSec) drawClimbShot(F, t, shotOf(t, 'climb'));
+  else if (shot.id === 'belt') drawBeltShot(F, shot);
+  else if (F.sec - shot.start < LOOK.reveal.handoverSec) drawBeltShot(F, shotOf(t, 'belt'));
   else {
     ctx.fillStyle = PALETTE['--paper'];
     ctx.fillRect(0, 0, LOOK.w, LOOK.h);
@@ -998,6 +1018,200 @@ function rocket(F: Frame, pad: Pad, h: number, side: number): void {
   ctx.moveTo(e, -2);
   ctx.lineTo(e, shoulder);
   ctx.stroke();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 'belt', in the site's look: night-blue paper, cream ink, one gold for the trace. No words.
+// ---------------------------------------------------------------------------------------------------------------
+function drawBeltShot(F: Frame, shot: Shot): void {
+  const { ctx } = F;
+  const B = LOOK.belt;
+  const T = B.trace;
+  const b = F.sec - shot.start;
+  const len = shot.end - shot.start;
+  paper(F);
+  ctx.save();
+  const zoom = lerp(B.zoomFrom, B.zoomTo, easeOut3(b / len));
+  ctx.translate(B.anchor[0], B.anchor[1]);
+  ctx.scale(zoom, zoom);
+  rules(F);
+  const tilt = (B.tiltDeg * Math.PI) / 180;
+  const settle = smooth(T.sec - 0.2, T.sec + 0.8, b);
+  beltHalf(F, tilt, false, settle);
+  planet(F);
+  beltHalf(F, tilt, true, settle);
+  goldTrace(F, tilt, easeOut3((b + T.leadSec) / (T.sec + T.leadSec)), b);
+  ctx.restore();
+}
+
+const withA = (c: string, a: number): string => css(rgb(c), a);
+
+/** The site's paper: night blue, mottled, with a few small glowing stars. */
+function paper(F: Frame): void {
+  const { ctx } = F;
+  ctx.fillStyle = PALETTE['--paper'];
+  ctx.fillRect(0, 0, LOOK.w, LOOK.h);
+  for (let i = 0; i < 9; i++) {
+    const x = hash2(i, 300) * LOOK.w;
+    const y = hash2(i, 301) * LOOK.h;
+    const r = 220 + 260 * hash2(i, 302);
+    const c = i % 2 === 0 ? PALETTE['--paper-mottle-light'] : PALETTE['--paper-mottle-dark'];
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, withA(c, 0.5));
+    g.addColorStop(1, withA(c, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  for (let i = 0; i < 110; i++) {
+    const x = hash2(i, 400) * LOOK.w;
+    const y = hash2(i, 401) * LOOK.h;
+    const a = (0.35 + 0.5 * hash2(i, 402)) * (0.8 + 0.2 * Math.sin(F.sec * 1.7 + 6.28 * hash2(i, 403)));
+    const r = 0.6 + 1.1 * hash2(i, 404) ** 2;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
+    g.addColorStop(0, withA(PALETTE['--star-core'], a));
+    g.addColorStop(0.3, withA(PALETTE['--star-core'], a * 0.4));
+    g.addColorStop(1, withA(PALETTE['--star-core'], 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r * 4, y - r * 4, r * 8, r * 8);
+  }
+}
+
+/** Ruled orbit lines around the planet, as an engraved chart has them. */
+function rules(F: Frame): void {
+  const { ctx } = F;
+  const B = LOOK.belt;
+  const tilt = (B.tiltDeg * Math.PI) / 180;
+  ctx.lineWidth = 0.8;
+  for (const [k, colour] of [[1.75, PALETTE['--ink-18']], [2.5, PALETTE['--ink-07']], [3.3, PALETTE['--ink-07']]] as const) {
+    ctx.strokeStyle = colour;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, B.a * k, B.b * k, tilt, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+/** Nvidia, engraved: its own colour, a cream outline, and hatched shadow on the side away from the light. */
+function planet(F: Frame): void {
+  const { ctx } = F;
+  const r = LOOK.belt.planetR;
+  const { body, dark } = planetColours(FOLLOWED.planet);
+  const g = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r);
+  g.addColorStop(0, body);
+  g.addColorStop(1, dark);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  // Bands, in the dark companion colour.
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = withA(dark, 0.55);
+  ctx.lineWidth = 3;
+  for (const y of [-0.45, -0.1, 0.3]) {
+    ctx.beginPath();
+    ctx.ellipse(0, y * r, r * 1.1, r * 0.14, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Hatching: the planet less a circle shifted toward the light leaves the shadowed crescent.
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.moveTo(-r * 0.32 + r * 0.98, -r * 0.3);
+  ctx.arc(-r * 0.32, -r * 0.3, r * 0.98, 0, Math.PI * 2, true);
+  ctx.clip('evenodd');
+  ctx.strokeStyle = PALETTE['--shadow-hatching'];
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  for (let d = -2 * r; d <= 2 * r; d += 4.5) {
+    ctx.moveTo(d - r, -r);
+    ctx.lineTo(d + r, r);
+  }
+  ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = PALETTE['--ink'];
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+/** One half of the glowing belt: the far half (behind the planet) or the near one. */
+function beltHalf(F: Frame, tilt: number, near: boolean, settle: number): void {
+  const { ctx } = F;
+  const B = LOOK.belt;
+  const from = near ? 0 : Math.PI;
+  ctx.save();
+  ctx.rotate(tilt);
+  ctx.strokeStyle = PALETTE['--dust'];
+  ctx.lineWidth = B.spread * 1.6;
+  ctx.shadowColor = PALETTE['--asteroid-glow'];
+  ctx.shadowBlur = 14 + 10 * settle;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, B.a, B.b, 0, from, from + Math.PI);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  for (let i = 0; i < B.pieces; i++) {
+    const th = hash2(i, 500) * Math.PI * 2 + F.sec * 0.05;
+    const front = Math.sin(th) > 0;
+    if (front !== near) continue;
+    const dr = (hash2(i, 501) - 0.5) * B.spread * 2;
+    const x = (B.a + dr) * Math.cos(th);
+    const y = (B.b + dr * 0.3) * Math.sin(th);
+    const a = (0.45 + 0.5 * hash2(i, 502)) * (0.85 + 0.15 * settle);
+    ctx.fillStyle = withA(PALETTE['--asteroid'], a);
+    ctx.beginPath();
+    ctx.arc(x, y, 0.7 + 1.1 * hash2(i, 503), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** The gold trace: up from lower left, over in an arc, down into the belt and round it; marching dashes, a bright head. */
+function goldTrace(F: Frame, tilt: number, p: number, b: number): void {
+  const { ctx } = F;
+  const B = LOOK.belt;
+  const T = B.trace;
+  const pts: Array<[number, number]> = [];
+  const e0 = (T.enterDeg * Math.PI) / 180;
+  const onBelt = (th: number): [number, number] => {
+    const x = B.a * Math.cos(th);
+    const y = B.b * Math.sin(th);
+    return [x * Math.cos(tilt) - y * Math.sin(tilt), x * Math.sin(tilt) + y * Math.cos(tilt)];
+  };
+  const end = onBelt(e0);
+  const n = 70;
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const m = 1 - u;
+    pts.push([
+      m * m * m * T.from[0] + 3 * m * m * u * T.c1[0] + 3 * m * u * u * T.c2[0] + u * u * u * end[0],
+      m * m * m * T.from[1] + 3 * m * m * u * T.c1[1] + 3 * m * u * u * T.c2[1] + u * u * u * end[1],
+    ]);
+  }
+  // Round the belt the near way: decreasing angle from the left through the front.
+  const wrap = (T.wrapDeg * Math.PI) / 180;
+  for (let i = 1; i <= 40; i++) pts.push(onBelt(e0 - (wrap * i) / 40));
+  const count = Math.max(2, Math.round(p * (pts.length - 1)) + 1);
+  const shown = pts.slice(0, count);
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([...T.dash]);
+  ctx.lineDashOffset = -b * 30;
+  ctx.strokeStyle = PALETTE['--gold'];
+  ctx.shadowColor = PALETTE['--gold-glow'];
+  ctx.shadowBlur = 8;
+  ctx.lineWidth = T.width;
+  ctx.beginPath();
+  shown.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  ctx.stroke();
+  ctx.restore();
+  const head = shown[shown.length - 1] as [number, number];
+  const glow = ctx.createRadialGradient(head[0], head[1], 0, head[0], head[1], 16);
+  glow.addColorStop(0, withA(PALETTE['--fresh-arrival'], 0.95));
+  glow.addColorStop(0.35, withA(PALETTE['--gold-glow'], 0.5));
+  glow.addColorStop(1, withA(PALETTE['--gold-glow'], 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(head[0] - 16, head[1] - 16, 32, 32);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
