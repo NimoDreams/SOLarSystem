@@ -76,15 +76,15 @@ export function realInside(p, root = VIDEO_DIR) {
   return p;
 }
 
-/** cues.json's text as { "voice-01.wav": seconds }; anything else is refused with a sentence naming `name`. */
+/** cues.json's text as { "voice-1.wav": seconds }; anything else is refused with a sentence naming `name`. */
 export function parseCues(text, name) {
   let c;
   try {
     c = JSON.parse(text);
   } catch {
-    throw new Error(`${name} is not valid JSON; it should look like { "voice-01.wav": 27.5 }.`);
+    throw new Error(`${name} is not valid JSON; it should look like { "voice-1.wav": 27.5 }.`);
   }
-  if (c === null || typeof c !== 'object' || Array.isArray(c)) throw new Error(`${name} must be an object of voice file names to start seconds, like { "voice-01.wav": 27.5 }.`);
+  if (c === null || typeof c !== 'object' || Array.isArray(c)) throw new Error(`${name} must be an object of voice file names to start seconds, like { "voice-1.wav": 27.5 }.`);
   return c;
 }
 

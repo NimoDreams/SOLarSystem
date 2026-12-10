@@ -18,7 +18,7 @@ Data by CoinGecko API.
 
 A recorder on the server is the only part that calls the CoinGecko Pro API. The key stays on the server; the browser reads files the server publishes every minute. Each endpoint feeds one part of the picture:
 
-- `/onchain/pools/megafilter` and `/onchain/networks/solana/tokens/{mint}/pools` find every pool quoted in a tokenized stock: the belts, the moons and dust, the launches and the "New arrivals" feed, and the history that replay plays back. New launches and the most active pools are read every minute.
+- `/onchain/pools/megafilter` and `/onchain/networks/solana/tokens/{mint}/pools` find every pool quoted in a tokenized stock: the belts, the moons and dust, the launches and the "New arrivals" feed, and the history that replay plays back. New launches and the most active pools are read from the first every minute; the second, the wider collection, is read every 2 hours.
 - `/rwas/list` and `/rwas/{id}` say which tokenized stocks exist, with their issuers and Solana mints: every planet and star.
 - `/rwas/markets` gives each stock's market cap and 24h figures, every 15 minutes: the stars' size and the planet panel.
 - `/onchain/networks/solana/tokens/multi/{mints}` gives each stock token's Solana price, liquidity and volume: the planet panel and the tables.

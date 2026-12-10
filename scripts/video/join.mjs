@@ -119,7 +119,7 @@ async function final() {
   let cues = {};
   const cuesFile = path.join(takesDir, 'cues.json');
   if (voiceNames.length > 0) {
-    if (!nonEmpty(cuesFile)) fail(`${rel(cuesFile)} is missing. It gives each voice take's start in the final cut, in seconds: { "voice-01.wav": 27.5 }.`);
+    if (!nonEmpty(cuesFile)) fail(`${rel(cuesFile)} is missing. It gives each voice take's start in the final cut, in seconds: { "voice-1.wav": 27.5 }.`);
     cues = parseCues(readFileSync(realInside(cuesFile), 'utf8'), rel(cuesFile));
   }
   for (const k of Object.keys(cues)) if (!voiceNames.includes(k)) fail(`${rel(cuesFile)} names ${k}, which is not a voice-*.wav in ${rel(takesDir)}.`);
