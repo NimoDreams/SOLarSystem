@@ -1,8 +1,45 @@
 # SOLarSystem
 
-SOLarSystem records live Solana token market data from the CoinGecko API into a local database and publishes it as public data files that a web app reads. The web app draws them as a sky, an engraved star atlas you stand inside: every tokenized stock with memecoins paired against it is a planet, with its memecoins as a glowing belt and those with deep liquidity and real trading as moons; every other tokenized stock on Solana is a star; and a new launch from one of the five launchpads drawn as factories flies in gold from its factory to its planet. The same data is in sortable tables, in a drawer over the sky, with panels, cards and a "How it works" page that explains every rule and every mark in the sky. A scrubber under the sky replays the last 30 days: the belts fill as memecoins launch and, from the recorder's start, moons come and go as recorded, and a memecoin's card can replay that one coin's life. Above the planets, three hand-made constellations, Solana, CoinGecko and Superteam, are drawn through real tokenized stocks; a search box finds any company or memecoin by name, ticker or address; every table says where its figures come from and how old they are; and the planets can be stepped through by keyboard. On a phone the sky is a strip above the tables. This repository is a TypeScript monorepo with a recorder (and its publisher), shared types and rules, the web app and infrastructure code.
+SOLarSystem draws Solana's tokenized stocks as planets, and the memecoins traded against them as moons, belt pieces and dust, live, from CoinGecko's onchain data. It was built for the CoinGecko "Long Tail" hackathon, Analytics, Data & Media track.
+
+On Solana, people launch memecoins whose pools are quoted in a tokenized stock (a coin called WARREN paired against BRK.Bx, for example). There are thousands of these pools and most are quiet, so the activity is hard to see in a list. SOLarSystem shows the whole corner in one sky you stand inside:
+
+- Every tokenized stock with memecoins paired against it is a **planet**, placed in one of four rows.
+- Its memecoins circle it as a **belt**. A memecoin with deep liquidity and real trading (at least $25,000 in its deepest pool and $5,000 of 24-hour volume) leaves the belt as a **moon**. A memecoin with under $1 of 24-hour volume is **dust**; dust not seen trading for 30 days is no longer drawn, but stays in the tables.
+- Every other tokenized stock on Solana is a **star**.
+- A new launch flies in gold from its **launchpad** (pump.fun, StonkFun, LetsBonk, Raydium LaunchLab or Meteora) to its planet.
+- A scrubber under the sky **replays** the last 30 days of recorded history, and a memecoin's card can replay that one coin's life.
+
+Above the planets, three constellations, Solana, CoinGecko and Superteam, are drawn through real tokenized stocks. A search box finds any company or memecoin by name, ticker or address. The same data is in sortable tables, and a "How it works" page explains every rule and every mark in the sky. Every table says where its figures come from and how old they are. On a phone the sky is a strip above the tables. The site shows the market; it gives no score, no buy or sell signal and no advice.
 
 Data by CoinGecko API.
+
+## How Coingecko API is used
+
+A recorder on the server is the only part that calls the CoinGecko Pro API. The key stays on the server; the browser reads files the server publishes every minute. Each endpoint feeds one part of the picture:
+
+- `/onchain/pools/megafilter` and `/onchain/networks/solana/tokens/{mint}/pools` find every pool quoted in a tokenized stock: the belts, the moons and dust, the launches and the "New arrivals" feed, and the history that replay plays back. New launches and the most active pools are read every minute.
+- `/rwas/list` and `/rwas/{id}` say which tokenized stocks exist, with their issuers and Solana mints: every planet and star.
+- `/rwas/markets` gives each stock's market cap and 24h figures, every 15 minutes: the stars' size and the planet panel.
+- `/onchain/networks/solana/tokens/multi/{mints}` gives each stock token's Solana price, liquidity and volume: the planet panel and the tables.
+- `/onchain/networks/solana/tokens/{mint}/info` and `/onchain/networks/solana/pools/multi/{addresses}` give holders, mint and freeze authority and locked liquidity: a memecoin's card.
+
+The full list, with how often each endpoint is read, is under "CoinGecko endpoints used" below.
+
+## How Solana is used
+
+SOLarSystem maps one corner of Solana, read through CoinGecko's onchain data for the `solana` network:
+
+- the Solana mints of the tokenized stocks, their issuers, and each stock token's price, liquidity and volume on Solana;
+- every pool quoted in one of those stock tokens, with its DEX, liquidity, 24-hour volume and creation time, and the memecoin on the other side;
+- each memecoin's launchpad, taken from the DEX of its earliest pool, which decides where its launch flies from;
+- for moons and asteroids: holders, the share held by the ten largest holders, whether a mint or freeze authority still exists, and locked liquidity.
+
+A memecoin's card links to the token on Solscan, GeckoTerminal and DEX Screener. SOLarSystem reads chain data and sends no transactions. It never asks for a wallet or connects to one.
+
+## Built during the hackathon
+
+The first commit in this repository is dated 2026-12-03. Everything in it was built during the hackathon window, which began on 1 December 2026.
 
 ## Architecture
 
@@ -57,7 +94,7 @@ The Long Tail Builder Kit has two recipes near this corner. SOLarSystem shares d
 
 ## Run the recorder locally
 
-You need Node 24 (`nvm use` reads `.nvmrc`) and a CoinGecko Pro API key, either in the environment as `COINGECKO_API_KEY` or in a `.env` file in the folder above the repository.
+You need Node 24 (`nvm use` reads `.nvmrc`) and a CoinGecko Pro API key, either in the environment as `COINGECKO_API_KEY` or in a `.env` file in the folder above the repository. `.env.example` shows that line and lists the recorder's and publisher's other settings; only the key is read from the file, the others are read from the environment.
 
 ```
 nvm use
@@ -106,6 +143,6 @@ Run `npm run build` before `npm test`: some web tests read the built site in `we
 
 The recorder runs on a small AWS server described in `infra/`. Every step, from the first deploy to updates, backups and tear-down, is in the [runbook](docs/runbook.md).
 
-A public CloudFront address serves the live data files the publisher writes (under `/data/v1/`, starting with `meta.json`) and the web app, built from `web/` and uploaded by hand (runbook sections 15 to 19; the sky arrived with `site-v3`, section 17, replay with `recorder-v7` and `site-v4`, section 18, and the constellations, search and the strip on a phone with `site-v7`, section 19; `site-v5` and `site-v6`, tagged before it, were never uploaded). The web app replaced the one-page placeholder of earlier releases.
+A public CloudFront address serves the live data files the publisher writes (under `/data/v1/`, starting with `meta.json`) and the web app, built from `web/` and uploaded by hand. The live site runs `site-v13` (the web app) and `recorder-v8` (the server). Runbook sections 15 to 24 add each release: the sky arrived with `site-v3` (section 17), replay with `recorder-v7` and `site-v4` (section 18), the constellations, search and the strip on a phone with `site-v7` (section 19), the launchpads drawn as rocket pads with `site-v8` (section 20), the four rows with `site-v10` (section 22), and a memecoin's market cap and the close-up of a selected planet with `recorder-v8` and `site-v12` (section 24). `site-v13` is `site-v12` with one fix: a selected star's ticker stays in capitals. `site-v5` and `site-v6` were tagged but never uploaded.
 
 SOLarSystem is a hackathon entry. It is not affiliated with or endorsed by CoinGecko, Superteam, Solana, or any issuer or launchpad. Nothing in it is financial advice.
