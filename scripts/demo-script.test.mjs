@@ -85,6 +85,10 @@ describe('docs/demo-script.md', () => {
     expect(doc).toContain('## How to record');
   });
 
+  it('knows no belt shot or time-skip words in the intro', () => {
+    expect(doc).not.toMatch(/September \u2192 December|belt shot|time skip/i);
+  });
+
   it('holds no address', () => {
     expect(doc).not.toMatch(/https?:\/\/(?!superteam|docs\.|help\.)/);
     expect(doc).not.toMatch(/cloudfront/i);

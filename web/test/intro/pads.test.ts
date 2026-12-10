@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CAPTION_A, CAPTION_B, FOLLOWED, PADS, SKIP_WORDS, TITLE } from '../../intro/pads.js';
+import * as WORDS from '../../intro/pads.js';
+import { CAPTION_A, CAPTION_B, FOLLOWED, PADS, TITLE, TOKEN_LOGO } from '../../intro/pads.js';
 
 describe('the intro pads and words', () => {
   it('the four pads, Raydium last, each a known colour and a safe file stem', () => {
@@ -18,11 +19,18 @@ describe('the intro pads and words', () => {
     expect(PADS.at(-1)?.dex).toBe(FOLLOWED.pad);
   });
 
+  it("names the followed coin's image by a safe file stem of its own, apart from the pads' logos", () => {
+    expect(TOKEN_LOGO).toBe('super-inu');
+    expect(PADS.map((p) => p.logo)).not.toContain(TOKEN_LOGO);
+  });
+
   it('the words on screen are the approved ones and carry no figure but the launch date', () => {
     expect(CAPTION_A).toBe('Super Inu \u00b7 21 Sep 2026');
     expect(CAPTION_B).toBe("Launch drawn from CoinGecko's pool creation time. Live recording began in December.");
-    expect(SKIP_WORDS).toBe('September \u2192 December');
     expect(TITLE).toBe('SOLarSystem');
-    for (const words of [CAPTION_B, SKIP_WORDS, TITLE, ...PADS.map((p) => p.name)]) expect(words).not.toMatch(/\d/);
+    for (const words of [CAPTION_B, TITLE, ...PADS.map((p) => p.name)]) expect(words).not.toMatch(/\d/);
+    // The time-skip words went with the belt shot.
+    expect(Object.keys(WORDS)).not.toContain('SKIP_WORDS');
+    for (const v of Object.values(WORDS)) expect(JSON.stringify(v)).not.toMatch(/September|\u2192/);
   });
 });

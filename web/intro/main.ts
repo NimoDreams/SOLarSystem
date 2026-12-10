@@ -2,26 +2,23 @@
 //   /intro/            plays the intro in real time, for review;
 //   /intro/?frame=<n>  shows frame n alone;
 //   /intro/?record=1   draws frames 0 to the last in order and posts each as PNG to /__intro/frame/<n>.
-// Frame n is drawn from n alone. The first four shots are the commercial (commercial.ts), drawn at 1600 x 900 and
+// Frame n is drawn from n alone. The first three shots are the commercial (commercial.ts), drawn at 1600 x 900 and
 // scaled by 1.2; 'reveal' is the site's real sky (realsky.ts), its stacked canvases drawn onto the output in the same
-// task they are drawn, cross-faded from the belt's last picture, with the title over them from half way.
+// task they are drawn. The climb goes straight into it: for LOOK.reveal.handoverSec the climb carries on, in the
+// site's look, cross-fading out over the sky; the title waits until LOOK.reveal.titleFromSec, so the sky is seen first.
 
 import '../src/theme/fonts.css';
 import './intro.css';
 import { PALETTE, TYPE, withAlpha } from '../src/scene/palette.js';
 import { drawCommercial, LOOK, type Logos } from './commercial.js';
-import { CAPTION_A, CAPTION_B, PADS, SKIP_WORDS, TITLE } from './pads.js';
+import { CAPTION_A, CAPTION_B, PADS, TITLE, TOKEN_LOGO } from './pads.js';
 import { createRealSky, LAYOUT, type RealSky } from './realsky.js';
-import { at, FPS, parseTimeline, shotOf } from './timeline.js';
+import { at, FPS, parseTimeline } from './timeline.js';
 import timing from './timing.json';
 
 const T = parseTimeline(timing);
 const OUT = { w: Math.round(LOOK.w * LAYOUT.dpr), h: Math.round(LOOK.h * LAYOUT.dpr) };
-/** The cut from 'belt' to 'reveal': the belt's last picture fades out over the real sky for this long. */
-const CROSSFADE_SEC = 0.5;
-/** The title: from this fraction of 'reveal', faded in over TITLE_FADE_SEC, centred, in the display face. */
-const TITLE_FROM_K = 0.5;
-const TITLE_FADE_SEC = 0.8;
+/** The title, centred, in the display face; when it comes in is LOOK.reveal. */
 const TITLE_PX = 112;
 /** The veil behind the title: an ellipse of the sky's paper, fading to nothing at its edge. */
 const TITLE_VEIL = { rx: 560, ry: 150, alpha: 0.72 };
@@ -45,7 +42,7 @@ function say(text: string, state: 'loading' | 'ready' | 'done' | 'error'): void 
   document.body.dataset['state'] = state;
 }
 
-/** A logo from .superpowers/video/logos/, or null when it is absent or not an image (the pad is lettered instead). */
+/** An image from .superpowers/video/logos/, or null when it is absent or not an image (a pad is lettered instead). */
 function loadImage(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -60,15 +57,16 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
-/** Every pad's logo, PNG first then SVG; each one's load or failure is awaited. */
+/** Every pad's logo, PNG first then SVG, and the followed coin's image, PNG only; each one's load or failure is awaited. */
 async function loadLogos(): Promise<Logos> {
   const logos = new Map<string, CanvasImageSource>();
+  const wanted: Array<[string, string[]]> = [...PADS.map((pad): [string, string[]] => [pad.logo, ['png', 'svg']]), [TOKEN_LOGO, ['png']]];
   await Promise.all(
-    PADS.map(async (pad) => {
-      for (const ext of ['png', 'svg']) {
-        const img = await loadImage(`/__intro/logos/${pad.logo}.${ext}`);
+    wanted.map(async ([stem, exts]) => {
+      for (const ext of exts) {
+        const img = await loadImage(`/__intro/logos/${stem}.${ext}`);
         if (img !== null) {
-          logos.set(pad.logo, img);
+          logos.set(stem, img);
           return;
         }
       }
@@ -79,8 +77,8 @@ async function loadLogos(): Promise<Logos> {
 
 /** Every face the stylesheet declares, and the subsets every word on screen needs, loaded before frame 0. */
 async function loadFonts(): Promise<void> {
-  const words = [...PADS.map((p) => p.name), CAPTION_A, CAPTION_B, SKIP_WORDS, TITLE].join(' ');
-  const specs = [`400 40px ${TYPE['--font-display']}`, `700 40px ${TYPE['--font-display']}`, `400 16px ${TYPE['--font-text']}`, `italic 400 16px ${TYPE['--font-text']}`, `600 16px ${TYPE['--font-text']}`];
+  const words = [...PADS.map((p) => p.name), CAPTION_A, CAPTION_B, TITLE].join(' ');
+  const specs = [`400 40px ${TYPE['--font-display']}`, `italic 400 40px ${TYPE['--font-display']}`, `700 40px ${TYPE['--font-display']}`, `400 16px ${TYPE['--font-text']}`, `italic 400 16px ${TYPE['--font-text']}`, `600 16px ${TYPE['--font-text']}`];
   await Promise.all(specs.map((s) => document.fonts.load(s, words).catch(() => [])));
   await Promise.all([...document.fonts].map((f) => f.load().catch(() => null)));
   await document.fonts.ready;
@@ -88,19 +86,19 @@ async function loadFonts(): Promise<void> {
 
 let logos: Logos = new Map();
 let sky: RealSky | null = null;
-let beltLast: HTMLCanvasElement | null = null;
+let handover: CanvasRenderingContext2D | null = null;
 
-/** The belt's last frame, drawn once: what the cut to 'reveal' fades out from. */
-function beltPicture(): HTMLCanvasElement {
-  if (beltLast !== null) return beltLast;
-  const c = document.createElement('canvas');
-  c.width = OUT.w;
-  c.height = OUT.h;
-  const g = c.getContext('2d') as CanvasRenderingContext2D;
-  g.setTransform(LAYOUT.dpr, 0, 0, LAYOUT.dpr, 0, 0);
-  drawCommercial(g, T, Math.round(shotOf(T, 'belt').end * FPS) - 1, logos);
-  beltLast = c;
-  return c;
+/** Frame `f` of the commercial on a canvas of its own: in 'reveal', the climb carried on, which the cut fades out. */
+function commercialPicture(f: number): HTMLCanvasElement {
+  if (handover === null) {
+    const c = document.createElement('canvas');
+    c.width = OUT.w;
+    c.height = OUT.h;
+    handover = c.getContext('2d') as CanvasRenderingContext2D;
+  }
+  handover.setTransform(LAYOUT.dpr, 0, 0, LAYOUT.dpr, 0, 0);
+  drawCommercial(handover, T, f, logos);
+  return handover.canvas;
 }
 
 function drawTitle(alpha: number): void {
@@ -152,15 +150,14 @@ function drawFrame(f: number): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   for (const layer of real.canvases) ctx.drawImage(layer, 0, 0, OUT.w, OUT.h);
   const into = f / FPS - shot.start;
-  if (into < CROSSFADE_SEC) {
-    ctx.globalAlpha = 1 - smooth(into / CROSSFADE_SEC);
-    ctx.drawImage(beltPicture(), 0, 0);
+  const R = LOOK.reveal;
+  if (into < R.handoverSec) {
+    // The climb, still moving, fades out over the sky: from the first frame the sky shows through, never black.
+    ctx.globalAlpha = 1 - smooth((into + 1 / FPS) / (R.handoverSec + 1 / FPS));
+    ctx.drawImage(commercialPicture(f), 0, 0);
   }
   ctx.restore();
-  if (k >= TITLE_FROM_K) {
-    const titleSec = f / FPS - (shot.start + TITLE_FROM_K * (shot.end - shot.start));
-    drawTitle(smooth(titleSec / TITLE_FADE_SEC));
-  }
+  if (into >= R.titleFromSec) drawTitle(smooth((into - R.titleFromSec) / R.titleFadeSec));
 }
 
 /** The page stops: the message on the canvas and under it. */

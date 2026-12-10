@@ -241,7 +241,7 @@ describe('the built site', () => {
   it('the built site holds no part of the intro', () => {
     expect(distFiles().some((f) => /intro/i.test(path.relative(DIST, f)))).toBe(false);
     for (const file of distFiles().filter((f) => isText(readFileSync(f)))) {
-      for (const mark of ['__intro', 'drawCommercial', 'Launch drawn from', 'In a world']) expect(read(file).includes(mark), `${file}: ${mark}`).toBe(false);
+      for (const mark of ['__intro', 'drawCommercial', 'Launch drawn from', 'In a world', 'super-inu']) expect(read(file).includes(mark), `${file}: ${mark}`).toBe(false);
     }
   });
 

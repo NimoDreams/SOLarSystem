@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { frameFileFor, introMiddleware, introPlugin, logoFileFor, MAX_FRAME_BYTES } from '../../scripts/intro-plugin.js';
+import { frameFileFor, introMiddleware, introPlugin, LOGO_STEMS, logoFileFor, MAX_FRAME_BYTES } from '../../scripts/intro-plugin.js';
 import { ROOT } from '../helpers.js';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6, 7, 8]);
@@ -63,6 +63,14 @@ describe('the intro plugin', () => {
     }
   });
 
+  it("allows the four pads' logos and the followed coin's image, and no other name", () => {
+    expect([...LOGO_STEMS].sort()).toEqual(['meteora-dbc', 'pump-fun', 'raydium', 'stonkfun', 'super-inu']);
+    expect(logoFileFor('/__intro/logos/super-inu.png', '/v/logos')).toBe('/v/logos/super-inu.png');
+    for (const bad of ['/__intro/logos/super-inu-2.png', '/__intro/logos/superinu.png', '/__intro/logos/super.png', '/__intro/logos/inu.png']) {
+      expect(logoFileFor(bad, '/v/logos'), bad).toBeNull();
+    }
+  });
+
   it('maps a frame post to frames/NNNNN.png, zero-padded, and refuses anything out of range', () => {
     expect(frameFileFor('/__intro/frame/7', '/v/frames', 810)).toBe('/v/frames/00007.png');
     expect(frameFileFor('/__intro/frame/809', '/v/frames', 810)).toBe('/v/frames/00809.png');
@@ -86,6 +94,7 @@ describe('the intro plugin', () => {
       frames = path.join(dir, 'frames');
       mkdirSync(path.join(dir, 'logos'));
       writeFileSync(path.join(dir, 'logos', 'raydium.png'), PNG);
+      writeFileSync(path.join(dir, 'logos', 'super-inu.png'), PNG);
       writeFileSync(path.join(dir, 'logos', 'stonkfun.svg'), SVG);
       writeFileSync(path.join(dir, 'logos', 'pump-fun.png'), Buffer.alloc(0));
       writeFileSync(path.join(dir, 'logos', 'meteora-dbc.png'), 'not an image at all');
@@ -108,6 +117,9 @@ describe('the intro plugin', () => {
       expect(png.status).toBe(200);
       expect(png.headers['content-type']).toBe('image/png');
       expect(png.body.equals(PNG)).toBe(true);
+      const token = await drive(handler, { method: 'GET', url: '/__intro/logos/super-inu.png' });
+      expect(token.status).toBe(200);
+      expect(token.headers['content-type']).toBe('image/png');
       const svg = await drive(handler, { method: 'GET', url: '/__intro/logos/stonkfun.svg' });
       expect(svg.status).toBe(200);
       expect(svg.headers['content-type']).toBe('image/svg+xml');
