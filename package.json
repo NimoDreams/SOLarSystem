@@ -21,7 +21,11 @@
     "recorder:status": "node recorder/dist/status.js",
     "publisher": "node recorder/dist/publish.js",
     "rehearse": "bash scripts/rehearse-server.sh",
-    "dev:web": "npm run dev -w web"
+    "dev:web": "npm run dev -w web",
+    "video:narrator": "node scripts/video/narrator.mjs",
+    "video:sounds": "node scripts/video/sounds.mjs",
+    "video:intro": "node scripts/video/join.mjs intro",
+    "video:final": "node scripts/video/join.mjs final"
   },
   "devDependencies": {
     "typescript": "^5.9.0",
