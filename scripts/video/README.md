@@ -27,7 +27,7 @@ mkdir -p .superpowers/video/logos .superpowers/video/audio .superpowers/video/ta
   frames/   00000.png to 00809.png, 1920 x 1080, saved by the intro page
   audio/    narrator-standin-<shot>.wav   the stand-in narrator, one file per shot (video:narrator)
             narrator-<shot>.wav            the owner's take for one shot, used in place of the stand-in:
-                                           narrator-pads|columns|climb|reveal.wav
+                                           narrator-pads|columns|climb|belt|reveal.wav
             narrator.wav                   or one owner's take for the whole intro, from 0 s
             launch.wav, rumble.wav, tone.wav   the sounds (video:sounds)
             music.<wav|mp3|m4a|aac|flac|aif|aiff|ogg>   the music, chosen by the owner
@@ -37,9 +37,8 @@ mkdir -p .superpowers/video/logos .superpowers/video/audio .superpowers/video/ta
   out/      intro.mp4, solarsystem-demo.mp4
 ```
 
-The shots are `pads`, `columns`, `climb` and `reveal`, as named in `web/intro/timing.json`. The climb goes straight
-into the reveal: there is no shot between them, and the climb's line has two sentences (the stand-in pauses between
-them), so an owner's take for the climb holds both within its 7 seconds.
+The shots are `pads`, `columns`, `climb`, `belt` and `reveal`, as named in `web/intro/timing.json`. The belt shows
+the rocket's gold trace arcing into Nvidia's belt, with no words on screen.
 
 The takes are named as `docs/demo-script.md` names them: `demo-1-landing.mov`, `demo-2-super-inu.mov`,
 `demo-3-burst.mov`, `demo-4-promotion.mov`, `demo-5-tables.mov`, `demo-6-close.mov`, and `voice-1.wav` to
@@ -74,7 +73,7 @@ the join stops when `cues.json` names a file that is not there, or when a `voice
    noise and tone generators.
 3. `npm run video:intro` writes `out/intro.mp4`: 27 s, 1920 x 1080, 30 fps, H.264 and AAC stereo. Each narrator line
    starts at its shot's start; a launch sounds for each column's rocket at the times `web/intro/commercial.ts` fires
-   them; the rumble runs through the climb; a soft tone sits under the reveal. Sounds and music duck
+   them; the rumble runs through the climb; a soft tone sits under the belt and the reveal. Sounds and music duck
    under the voice. Without `audio/music.*` the intro is made without music, and the script says so.
 4. `npm run video:final` writes `out/solarsystem-demo.mp4`: the intro, then every `takes/demo-*.mov` scaled to
    1920 x 1080 at 30 fps, the voice takes at their cues, and the music continued from the intro's end at a lower
@@ -94,7 +93,7 @@ the join stops when `cues.json` names a file that is not there, or when a `voice
 ## Dropping in the owner's files
 
 - Narrator: put `audio/narrator-<shot>.wav` for one shot (`narrator-pads.wav`, `narrator-columns.wav`,
-  `narrator-climb.wav` or `narrator-reveal.wav`), or `audio/narrator.wav` for the whole intro, then run
+  `narrator-climb.wav`, `narrator-belt.wav` or `narrator-reveal.wav`), or `audio/narrator.wav` for the whole intro, then run
   `npm run video:intro`. A take named for any other shot is not read.
 - Music: put `audio/music.mp3` (or another listed type), then run `npm run video:intro` and `npm run video:final`.
 - Logos: put them in `logos/` under the names above, then empty `frames/` and record the frames again (step 0).

@@ -50,8 +50,8 @@ describe('overruns', () => {
     ).toEqual([{ shot: 'pads', bySec: 0.4 }]);
   });
   it('counts a take exactly its shot long as fitting, and skips an absent take', () => {
-    expect(overruns([{ shot: 'climb', durationSec: 7 }, { shot: 'reveal' }], shots)).toEqual([]);
-    expect(overruns([{ shot: 'climb', durationSec: 7.25 }], shots)).toEqual([{ shot: 'climb', bySec: 0.25 }]);
+    expect(overruns([{ shot: 'belt', durationSec: 4 }, { shot: 'reveal' }], shots)).toEqual([]);
+    expect(overruns([{ shot: 'belt', durationSec: 4.25 }], shots)).toEqual([{ shot: 'belt', bySec: 0.25 }]);
   });
 });
 
@@ -91,7 +91,7 @@ describe('introArgs', () => {
     expect(filterOf(intro())).toMatch(/\[bed\]\[narkey\]sidechaincompress/);
   });
   it('refuses a narrator line that would run past the end of the intro', () => {
-    expect(() => intro({ lines: [{ ...line('reveal'), durationSec: 7.5 }] })).toThrow(/0\.5 s/);
+    expect(() => intro({ lines: [{ ...line('reveal'), durationSec: 4.5 }] })).toThrow(/0\.5 s/);
   });
 });
 
@@ -173,8 +173,8 @@ describe('the stand-in narrator', () => {
     expect(sayText(shots[0].line)).toMatch(/world\.\.\. \[\[slnc \d+\]\] where/);
   });
   it('pauses between two sentences of one line, and not after the last', () => {
-    const climb = shots.find((s) => s.id === 'climb');
-    expect(sayText(climb.line)).toBe(`Almost none are heard from again. [[slnc ${NARRATOR_CHAIN.sentencePauseMs}]] This one is still up there.`);
+    expect(sayText('Almost none are heard from again. This one is still up there.')).toBe(`Almost none are heard from again. [[slnc ${NARRATOR_CHAIN.sentencePauseMs}]] This one is still up there.`);
+    for (const s of shots.filter((x) => !x.line.includes('\u2026'))) expect(sayText(s.line)).toBe(s.line);
     expect(NARRATOR_CHAIN.sentencePauseMs).toBeGreaterThanOrEqual(300);
     expect(NARRATOR_CHAIN.sentencePauseMs).toBeLessThanOrEqual(900);
     expect(sayText('This is the story of where they went.')).toBe('This is the story of where they went.');
@@ -201,7 +201,7 @@ describe('sounds', () => {
     const s = introSounds({ shots, commercialSrc: src, audioDir: v('audio') });
     expect(s.filter((x) => x.file.endsWith('launch.wav')).map((x) => x.pan)).toEqual([-0.75, -0.25, 0.25, 0.75]);
     expect(s.find((x) => x.file.endsWith('rumble.wav')).start).toBe(13);
-    expect(s.find((x) => x.file.endsWith('tone.wav')).start).toBe(20);
+    expect(s.find((x) => x.file.endsWith('tone.wav')).start).toBe(19);
     expect(() => fireTimes('const LOOK = {}', 9)).toThrow(/firstFireSec/);
   });
   it('makes each sound from ffmpeg generators alone, stereo at 48 kHz', () => {
@@ -222,8 +222,7 @@ describe('the video README', () => {
     expect(readme).toContain(`The shots are ${shots.map((s) => `\`${s.id}\``).slice(0, -1).join(', ')} and \`${shots.at(-1).id}\``);
     expect(readme).toContain(`narrator-${shots.map((s) => s.id).join('|')}.wav`);
   });
-  it('knows no belt shot', () => {
-    expect(readme).not.toMatch(/\bbelt\b/);
+  it('knows no time-skip words', () => {
     expect(readme).not.toMatch(/September|\u2192/);
   });
 });

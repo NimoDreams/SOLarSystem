@@ -2,10 +2,10 @@
 //   /intro/            plays the intro in real time, for review;
 //   /intro/?frame=<n>  shows frame n alone;
 //   /intro/?record=1   draws frames 0 to the last in order and posts each as PNG to /__intro/frame/<n>.
-// Frame n is drawn from n alone. The first three shots are the commercial (commercial.ts), drawn at 1600 x 900 and
+// Frame n is drawn from n alone. The first four shots are the commercial (commercial.ts), drawn at 1600 x 900 and
 // scaled by 1.2; 'reveal' is the site's real sky (realsky.ts), its stacked canvases drawn onto the output in the same
-// task they are drawn. The climb goes straight into it: for LOOK.reveal.handoverSec the climb carries on, in the
-// site's look, cross-fading out over the sky; the title waits until LOOK.reveal.titleFromSec, so the sky is seen first.
+// task they are drawn. For LOOK.reveal.handoverSec the belt carries on, still moving, cross-fading out over the sky,
+// which frames Nvidia where the belt drew it; the title comes in at LOOK.reveal.titleFromSec.
 
 import '../src/theme/fonts.css';
 import './intro.css';
@@ -88,7 +88,7 @@ let logos: Logos = new Map();
 let sky: RealSky | null = null;
 let handover: CanvasRenderingContext2D | null = null;
 
-/** Frame `f` of the commercial on a canvas of its own: in 'reveal', the climb carried on, which the cut fades out. */
+/** Frame `f` of the commercial on a canvas of its own: in 'reveal', the belt carried on, which the cut fades out. */
 function commercialPicture(f: number): HTMLCanvasElement {
   if (handover === null) {
     const c = document.createElement('canvas');
@@ -152,7 +152,7 @@ function drawFrame(f: number): void {
   const into = f / FPS - shot.start;
   const R = LOOK.reveal;
   if (into < R.handoverSec) {
-    // The climb, still moving, fades out over the sky: from the first frame the sky shows through, never black.
+    // The belt, still moving, fades out over the sky: from the first frame the sky shows through, never black.
     ctx.globalAlpha = 1 - smooth((into + 1 / FPS) / (R.handoverSec + 1 / FPS));
     ctx.drawImage(commercialPicture(f), 0, 0);
   }

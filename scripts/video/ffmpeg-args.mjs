@@ -166,7 +166,7 @@ export function fireTimes(commercialSrc, columnsStart, count = 4) {
   return Array.from({ length: count }, (_, i) => r3(columnsStart + Number(first[1]) + i * Number(gap[1])));
 }
 
-/** The intro's sounds: a launch per column, panned left to right; a rumble through the climb; a soft tone under the reveal. */
+/** The intro's sounds: a launch per column, panned left to right; a rumble through the climb; a soft tone from the belt on. */
 export function introSounds({ shots, commercialSrc, audioDir }) {
   const at = (id) => {
     const s = shots.find((x) => x.id === id);
@@ -178,7 +178,7 @@ export function introSounds({ shots, commercialSrc, audioDir }) {
   return [
     ...fires.map((start, i) => ({ file: path.join(audioDir, 'launch.wav'), start, gainDb: MIX.launchDb, pan: pans[i] })),
     { file: path.join(audioDir, 'rumble.wav'), start: at('climb').start, gainDb: MIX.rumbleDb, pan: 0 },
-    { file: path.join(audioDir, 'tone.wav'), start: at('reveal').start, gainDb: MIX.toneDb, pan: 0 },
+    { file: path.join(audioDir, 'tone.wav'), start: at('belt').start, gainDb: MIX.toneDb, pan: 0 },
   ];
 }
 
@@ -325,14 +325,14 @@ const SOUNDS = {
       '[roar][sub]amix=inputs=2:normalize=0,tremolo=f=6:d=0.2,afade=t=in:d=1.2:curve=qsin,afade=t=out:st=2.5:d=4.5:curve=qsin,alimiter=limit=0.7:level=false[out]',
     ],
   },
-  // The reveal: near silence with a soft open fifth, slowly breathing; seven seconds, the reveal's length.
+  // The belt and the reveal: near silence with a soft open fifth, slowly breathing; eight seconds.
   tone: {
-    inputs: ['sine=f=110:d=7:r=48000', 'sine=f=164.8:d=7:r=48000', 'sine=f=220.6:d=7:r=48000'],
+    inputs: ['sine=f=110:d=8:r=48000', 'sine=f=164.8:d=8:r=48000', 'sine=f=220.6:d=8:r=48000'],
     graph: [
       '[0:a]volume=-4dB[a]',
       '[1:a]volume=-9dB[b]',
       '[2:a]volume=-16dB[c]',
-      '[a][b][c]amix=inputs=3:normalize=0,tremolo=f=0.25:d=0.25,lowpass=f=900,aecho=0.8:0.7:180|310:0.25|0.15,afade=t=in:d=2:curve=qsin,afade=t=out:st=4:d=3:curve=qsin,atrim=0:7,aformat=channel_layouts=stereo,alimiter=limit=0.5:level=false[out]',
+      '[a][b][c]amix=inputs=3:normalize=0,tremolo=f=0.25:d=0.25,lowpass=f=900,aecho=0.8:0.7:180|310:0.25|0.15,afade=t=in:d=2.5:curve=qsin,afade=t=out:st=4.5:d=3.5:curve=qsin,atrim=0:8,aformat=channel_layouts=stereo,alimiter=limit=0.5:level=false[out]',
     ],
   },
 };

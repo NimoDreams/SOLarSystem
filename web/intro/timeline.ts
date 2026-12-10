@@ -1,4 +1,4 @@
-// The intro's timeline (design 7.2, 7.3): four shots read from timing.json, so re-fitting the picture to a new
+// The intro's timeline (design 7.2, 7.3): five shots read from timing.json, so re-fitting the picture to a new
 // narrator take is an edit of that file and a re-run. Development only; nothing here is part of the site.
 
 /** Frames a second, of the intro and of the finished video. */
@@ -6,7 +6,7 @@ export const FPS = 30;
 /** The longest the intro may run, in seconds. */
 export const MAX_SECONDS = 27;
 
-export type ShotId = 'pads' | 'columns' | 'climb' | 'reveal';
+export type ShotId = 'pads' | 'columns' | 'climb' | 'belt' | 'reveal';
 /** A shot: its start and end in seconds, and the narrator's line over it. */
 export interface Shot {
   id: ShotId;
@@ -20,11 +20,11 @@ export interface Timeline {
 }
 
 /** The shots, in the only order they run. */
-const ORDER: readonly ShotId[] = ['pads', 'columns', 'climb', 'reveal'];
+const ORDER: readonly ShotId[] = ['pads', 'columns', 'climb', 'belt', 'reveal'];
 /** How far apart two times may be and still count as the same instant (float noise in a hand-edited file). */
 const EPS = 1e-6;
 
-/** A timing file as a timeline; throws, naming the problem, on anything but four known shots end to end from 0 within 27 s. */
+/** A timing file as a timeline; throws, naming the problem, on anything but five known shots end to end from 0 within 27 s. */
 export function parseTimeline(json: unknown): Timeline {
   if (typeof json !== 'object' || json === null || !Array.isArray((json as { shots?: unknown }).shots)) {
     throw new Error('timing: expected an object with a list of shots');
@@ -62,7 +62,7 @@ export function at(t: Timeline, frame: number): { shot: Shot; k: number } {
   return { shot, k };
 }
 
-/** The shot by id. A parsed timeline always has all four. */
+/** The shot by id. A parsed timeline always has all five. */
 export function shotOf(t: Timeline, id: ShotId): Shot {
   return t.shots.find((s) => s.id === id) as Shot;
 }

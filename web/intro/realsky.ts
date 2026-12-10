@@ -89,7 +89,7 @@ async function loadSample(): Promise<Data> {
 /** The real sky of 'reveal', ready to draw. */
 export interface RealSky {
   model: SkyModel;
-  /** The camera at k 0: Nvidia selected, where the site's selection puts it, nudged to where the climb held its rocket. */
+  /** The camera at k 0: Nvidia selected, where the site's selection puts it, nudged to where the belt shot drew it. */
   focus: Camera;
   /** The renderer's stacked canvases, in their DOM order (under, the WebGL layer, over). */
   canvases: HTMLCanvasElement[];
@@ -112,9 +112,9 @@ export async function createRealSky(host: HTMLElement): Promise<RealSky> {
   if (!followedIsMoon(model)) throw new Error(NOT_A_MOON);
   const planet = model.planets.find((p) => p.id === FOLLOWED.planet)!;
   const vp = viewportOf(LAYOUT.w, LAYOUT.h) as Viewport;
-  // The site's selection view of the planet (focusTarget at its own zoom), with the planet where the climb's camera
-  // held the rocket rather than left of centre for a panel: the intro shows no panels.
-  const focus = focusTarget(planet.place.dir, planet.place.radius, vp, 1, LOOK.w / 2 - LOOK.climb.anchor[0]);
+  // The site's selection view of the planet (focusTarget at its own zoom), with the planet where the belt shot's
+  // drawing had it rather than left of centre for a panel: the intro shows no panels.
+  const focus = focusTarget(planet.place.dir, planet.place.radius, vp, 1, LOOK.w / 2 - LOOK.belt.anchor[0]);
 
   let lost = false;
   const renderer: SkyRenderer = createRenderer(host, {
