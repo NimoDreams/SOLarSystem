@@ -27,11 +27,12 @@ export const FOLLOWED = {
   launched: '21 Sep 2026',
 } as const;
 
+/** The followed coin's image, <stem>.png under logos/, drawn above its rocket early in the climb when present. */
+export const TOKEN_LOGO = 'super-inu';
+
 /** Lower left through the climb. */
 export const CAPTION_A = `${FOLLOWED.name} \u00b7 ${FOLLOWED.launched}`;
-/** Small along the bottom from the climb to the end of the belt. */
+/** Small along the bottom through the climb. */
 export const CAPTION_B = "Launch drawn from CoinGecko's pool creation time. Live recording began in December.";
-/** The passage of time, centred at the end of the belt. */
-export const SKIP_WORDS = 'September \u2192 December';
 /** Over the last shot. */
 export const TITLE = 'SOLarSystem';

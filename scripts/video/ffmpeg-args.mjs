@@ -34,6 +34,8 @@ export const NARRATOR_CHAIN = {
   rate: 150,
   /** Silence, in ms, `say` puts after an ellipsis inside a line ("In a world... where"). */
   pauseMs: 650,
+  /** Silence, in ms, `say` puts between two sentences of one line ("...heard from again. This one..."). */
+  sentencePauseMs: 550,
   /** Pitch change, in semitones, with the speed kept (asetrate, then atempo undoes the speed change). */
   semitones: -3.5,
   /** Final speed against `say`'s own, below 1 for the slow trailer delivery. Never set per line, never to fit. */
@@ -86,13 +88,15 @@ export function insideVideo(p) {
 
 /**
  * The text handed to `say` for one narration line. The words are the line's own; only delivery changes: the
- * ellipsis becomes "..." (ASCII), an ellipsis inside the line is followed by a pause, and a leading one (the line
- * carrying on from the one before) is dropped, since `say` would read nothing from it.
+ * ellipsis becomes "..." (ASCII), an ellipsis inside the line is followed by a pause, a full stop inside the line
+ * (one sentence ending, another beginning) by a shorter one, and a leading ellipsis (the line carrying on from the one
+ * before) is dropped, since `say` would read nothing from it.
  */
-export function sayText(line, pauseMs = NARRATOR_CHAIN.pauseMs) {
+export function sayText(line, pauseMs = NARRATOR_CHAIN.pauseMs, sentencePauseMs = NARRATOR_CHAIN.sentencePauseMs) {
   let s = line.replace(/\u2026/g, '...').replace(/\s+/g, ' ').trim();
   s = s.replace(/^\.\.\.\s*/, '');
   s = s.replace(/\.\.\.\s+(?=\S)/g, `... [[slnc ${pauseMs}]] `);
+  s = s.replace(/(?<!\.)([.!?])\s+(?=[A-Z])/g, `$1 [[slnc ${sentencePauseMs}]] `);
   if (s.startsWith('-')) throw new Error(`a narration line may not start with "-": ${line}`);
   return s;
 }
@@ -124,7 +128,7 @@ export function narratorFilter(c = NARRATOR_CHAIN) {
 export function standinArgs({ text, voice, rate, aiff, out, measured, chain = NARRATOR_CHAIN }) {
   const a = insideVideo(aiff);
   const o = insideVideo(out);
-  const say = ['-v', voice, '-r', String(rate ?? chain.rate), '-o', a, sayText(text, chain.pauseMs)];
+  const say = ['-v', voice, '-r', String(rate ?? chain.rate), '-o', a, sayText(text, chain.pauseMs, chain.sentencePauseMs)];
   const L = chain.loudness;
   const base = `${narratorFilter(chain)},loudnorm=I=${L.I}:TP=${L.TP}:LRA=${L.LRA}`;
   const measure = ['-hide_banner', '-nostats', '-i', a, '-af', `${base}:print_format=json`, '-f', 'null', '-'];
@@ -162,7 +166,7 @@ export function fireTimes(commercialSrc, columnsStart, count = 4) {
   return Array.from({ length: count }, (_, i) => r3(columnsStart + Number(first[1]) + i * Number(gap[1])));
 }
 
-/** The intro's sounds: a launch per column, panned left to right; a rumble through the climb; a soft tone from the belt on. */
+/** The intro's sounds: a launch per column, panned left to right; a rumble through the climb; a soft tone under the reveal. */
 export function introSounds({ shots, commercialSrc, audioDir }) {
   const at = (id) => {
     const s = shots.find((x) => x.id === id);
@@ -174,7 +178,7 @@ export function introSounds({ shots, commercialSrc, audioDir }) {
   return [
     ...fires.map((start, i) => ({ file: path.join(audioDir, 'launch.wav'), start, gainDb: MIX.launchDb, pan: pans[i] })),
     { file: path.join(audioDir, 'rumble.wav'), start: at('climb').start, gainDb: MIX.rumbleDb, pan: 0 },
-    { file: path.join(audioDir, 'tone.wav'), start: at('belt').start, gainDb: MIX.toneDb, pan: 0 },
+    { file: path.join(audioDir, 'tone.wav'), start: at('reveal').start, gainDb: MIX.toneDb, pan: 0 },
   ];
 }
 
@@ -321,14 +325,14 @@ const SOUNDS = {
       '[roar][sub]amix=inputs=2:normalize=0,tremolo=f=6:d=0.2,afade=t=in:d=1.2:curve=qsin,afade=t=out:st=2.5:d=4.5:curve=qsin,alimiter=limit=0.7:level=false[out]',
     ],
   },
-  // The belt and the reveal: near silence with a soft open fifth, slowly breathing; eight seconds.
+  // The reveal: near silence with a soft open fifth, slowly breathing; seven seconds, the reveal's length.
   tone: {
-    inputs: ['sine=f=110:d=8:r=48000', 'sine=f=164.8:d=8:r=48000', 'sine=f=220.6:d=8:r=48000'],
+    inputs: ['sine=f=110:d=7:r=48000', 'sine=f=164.8:d=7:r=48000', 'sine=f=220.6:d=7:r=48000'],
     graph: [
       '[0:a]volume=-4dB[a]',
       '[1:a]volume=-9dB[b]',
       '[2:a]volume=-16dB[c]',
-      '[a][b][c]amix=inputs=3:normalize=0,tremolo=f=0.25:d=0.25,lowpass=f=900,aecho=0.8:0.7:180|310:0.25|0.15,afade=t=in:d=2.5:curve=qsin,afade=t=out:st=4.5:d=3.5:curve=qsin,atrim=0:8,aformat=channel_layouts=stereo,alimiter=limit=0.5:level=false[out]',
+      '[a][b][c]amix=inputs=3:normalize=0,tremolo=f=0.25:d=0.25,lowpass=f=900,aecho=0.8:0.7:180|310:0.25|0.15,afade=t=in:d=2:curve=qsin,afade=t=out:st=4:d=3:curve=qsin,atrim=0:7,aformat=channel_layouts=stereo,alimiter=limit=0.5:level=false[out]',
     ],
   },
 };

@@ -5,7 +5,7 @@
 // Not a test file itself: vitest picks up only *.test.ts.
 
 export interface Text { text: string; x: number; y: number; font: string; alpha: number; colour: string }
-export interface Image { image: unknown; args: number[] }
+export interface Image { image: unknown; args: number[]; alpha: number }
 
 /** A recording context, its texts and images, and `log`: every call and property set, in order, as one string each. */
 export function recorder() {
@@ -57,7 +57,7 @@ export function recorder() {
           },
           drawImage: (image: unknown, ...args: number[]) => {
             log.push(`drawImage(${args.join(',')})`);
-            images.push({ image, args });
+            images.push({ image, args, alpha: Number(state.globalAlpha) });
           },
           measureText: (text: string) => {
             const px = Number(/([\d.]+)px/.exec(String(state.font))?.[1] ?? 10);

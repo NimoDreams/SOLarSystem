@@ -1,5 +1,5 @@
 // The intro page's two development-only endpoints (design 7.3), in `vite dev` only, never in a build or `vite preview`:
-//   GET  /__intro/logos/<stem>.(png|svg)  a launchpad's logo from <videoDir>/logos/, read only;
+//   GET  /__intro/logos/<stem>.(png|svg)  a launchpad's logo, or the followed coin's image, from <videoDir>/logos/, read only;
 //   POST /__intro/frame/<n>               one frame of the intro as PNG, written once to <videoDir>/frames/NNNNN.png.
 // The pattern is web/scripts/sample-data-plugin.ts. It never lists a folder, never serves a file outside logos/ and
 // never writes outside frames/. <videoDir> is .superpowers/video/, which git ignores.
@@ -7,7 +7,7 @@ import { closeSync, constants, fstatSync, mkdirSync, openSync, readSync, writeFi
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect, Plugin } from 'vite';
-import { PADS } from '../intro/pads.js';
+import { PADS, TOKEN_LOGO } from '../intro/pads.js';
 import { parseTimeline } from '../intro/timeline.js';
 import timing from '../intro/timing.json' with { type: 'json' };
 
@@ -18,19 +18,19 @@ const MAX_LOGO_BYTES = 8 * 1024 * 1024;
 
 const LOGOS = '/__intro/logos/';
 const FRAME = '/__intro/frame/';
-/** The logo stems the intro asks for, and only those. */
-const STEMS: ReadonlySet<string> = new Set(PADS.map((p) => p.logo));
+/** The image stems the intro asks for, and only those: the four pads' logos and the followed coin's image. */
+export const LOGO_STEMS: ReadonlySet<string> = new Set([...PADS.map((p) => p.logo), TOKEN_LOGO]);
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const pathOf = (url: string): string => url.split(/[?#]/, 1)[0] ?? '';
 
-/** The logo file for a request URL: one of the four pads' stems, .png or .svg, directly in `logosDir`; null for anything else. */
+/** The image file for a request URL: one of LOGO_STEMS, .png or .svg, directly in `logosDir`; null for anything else. */
 export function logoFileFor(url: string, logosDir: string): string | null {
   const pathname = pathOf(url);
   if (!pathname.startsWith(LOGOS)) return null;
   // Taken as written: no decoding, so no escape can name another folder.
   const m = /^([a-z0-9][a-z0-9-]*)\.(png|svg)$/.exec(pathname.slice(LOGOS.length));
-  if (m === null || !STEMS.has(m[1]!)) return null;
+  if (m === null || !LOGO_STEMS.has(m[1]!)) return null;
   return path.join(logosDir, `${m[1]}.${m[2]}`);
 }
 

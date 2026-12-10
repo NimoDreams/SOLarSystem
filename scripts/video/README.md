@@ -22,10 +22,12 @@ mkdir -p .superpowers/video/logos .superpowers/video/audio .superpowers/video/ta
 
 ```
 .superpowers/video/
-  logos/    pump-fun.png, stonkfun.png, meteora-dbc.png, raydium.png (.svg also accepted), downloaded by the owner
+  logos/    pump-fun.png, stonkfun.png, meteora-dbc.png, raydium.png (.svg also accepted), downloaded by the owner;
+            super-inu.png, the followed coin's image, drawn above its rocket early in the climb (PNG only)
   frames/   00000.png to 00809.png, 1920 x 1080, saved by the intro page
   audio/    narrator-standin-<shot>.wav   the stand-in narrator, one file per shot (video:narrator)
-            narrator-<shot>.wav            the owner's take for one shot, used in place of the stand-in
+            narrator-<shot>.wav            the owner's take for one shot, used in place of the stand-in:
+                                           narrator-pads|columns|climb|reveal.wav
             narrator.wav                   or one owner's take for the whole intro, from 0 s
             launch.wav, rumble.wav, tone.wav   the sounds (video:sounds)
             music.<wav|mp3|m4a|aac|flac|aif|aiff|ogg>   the music, chosen by the owner
@@ -35,7 +37,9 @@ mkdir -p .superpowers/video/logos .superpowers/video/audio .superpowers/video/ta
   out/      intro.mp4, solarsystem-demo.mp4
 ```
 
-The shots are `pads`, `columns`, `climb`, `belt` and `reveal`, as named in `web/intro/timing.json`.
+The shots are `pads`, `columns`, `climb` and `reveal`, as named in `web/intro/timing.json`. The climb goes straight
+into the reveal: there is no shot between them, and the climb's line has two sentences (the stand-in pauses between
+them), so an owner's take for the climb holds both within its 7 seconds.
 
 The takes are named as `docs/demo-script.md` names them: `demo-1-landing.mov`, `demo-2-super-inu.mov`,
 `demo-3-burst.mov`, `demo-4-promotion.mov`, `demo-5-tables.mov`, `demo-6-close.mov`, and `voice-1.wav` to
@@ -63,14 +67,14 @@ the join stops when `cues.json` names a file that is not there, or when a `voice
    Record again after adding or changing logos, and after any change to the picture or to the timing.
 1. `npm run video:narrator` speaks each line of `web/intro/timing.json` with `say`, lowers and shapes it with ffmpeg
    and writes `audio/narrator-standin-<shot>.wav`. It prints the voice it chose and each line's length against its
-   shot. `-- --voice "Reed (English (US))"` tries another voice (`say -v '?'` lists them); `-- --only belt` redoes
+   shot. `-- --voice "Reed (English (US))"` tries another voice (`say -v '?'` lists them); `-- --only climb` redoes
    one line; `-- --rate 160` changes the speaking rate. The sound itself is tuned in `NARRATOR_CHAIN` in
    `ffmpeg-args.mjs`.
 2. `npm run video:sounds` writes `audio/launch.wav`, `audio/rumble.wav` and `audio/tone.wav`, made with ffmpeg's own
    noise and tone generators.
 3. `npm run video:intro` writes `out/intro.mp4`: 27 s, 1920 x 1080, 30 fps, H.264 and AAC stereo. Each narrator line
    starts at its shot's start; a launch sounds for each column's rocket at the times `web/intro/commercial.ts` fires
-   them; the rumble runs through the climb; a soft tone sits under the belt and the reveal. Sounds and music duck
+   them; the rumble runs through the climb; a soft tone sits under the reveal. Sounds and music duck
    under the voice. Without `audio/music.*` the intro is made without music, and the script says so.
 4. `npm run video:final` writes `out/solarsystem-demo.mp4`: the intro, then every `takes/demo-*.mov` scaled to
    1920 x 1080 at 30 fps, the voice takes at their cues, and the music continued from the intro's end at a lower
@@ -89,10 +93,12 @@ the join stops when `cues.json` names a file that is not there, or when a `voice
 
 ## Dropping in the owner's files
 
-- Narrator: put `audio/narrator-<shot>.wav` for one shot, or `audio/narrator.wav` for the whole intro, then run
-  `npm run video:intro`.
+- Narrator: put `audio/narrator-<shot>.wav` for one shot (`narrator-pads.wav`, `narrator-columns.wav`,
+  `narrator-climb.wav` or `narrator-reveal.wav`), or `audio/narrator.wav` for the whole intro, then run
+  `npm run video:intro`. A take named for any other shot is not read.
 - Music: put `audio/music.mp3` (or another listed type), then run `npm run video:intro` and `npm run video:final`.
 - Logos: put them in `logos/` under the names above, then empty `frames/` and record the frames again (step 0).
+  Without `super-inu.png` the climb is drawn without the coin's image.
 
 ## Re-fitting the timing
 

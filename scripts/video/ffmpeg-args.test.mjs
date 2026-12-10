@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FPS, MIX, VIDEO_DIR, finalArgs, fireTimes, introArgs, introSounds, overruns, sayText, soundArgs, standinArgs, totalSec } from './ffmpeg-args.mjs';
+import { FPS, MIX, NARRATOR_CHAIN, VIDEO_DIR, finalArgs, fireTimes, introArgs, introSounds, overruns, sayText, soundArgs, standinArgs, totalSec } from './ffmpeg-args.mjs';
 
 const timing = JSON.parse(readFileSync(new URL('../../web/intro/timing.json', import.meta.url), 'utf8'));
 const shots = timing.shots;
@@ -50,7 +50,8 @@ describe('overruns', () => {
     ).toEqual([{ shot: 'pads', bySec: 0.4 }]);
   });
   it('counts a take exactly its shot long as fitting, and skips an absent take', () => {
-    expect(overruns([{ shot: 'belt', durationSec: 4 }, { shot: 'reveal' }], shots)).toEqual([]);
+    expect(overruns([{ shot: 'climb', durationSec: 7 }, { shot: 'reveal' }], shots)).toEqual([]);
+    expect(overruns([{ shot: 'climb', durationSec: 7.25 }], shots)).toEqual([{ shot: 'climb', bySec: 0.25 }]);
   });
 });
 
@@ -79,7 +80,7 @@ describe('introArgs', () => {
   });
   it('runs without music, without sounds, and with a missing narrator line (that line is silent)', () => {
     const args = intro({ music: null, sounds: [], lines: shots.filter((s) => s.id !== 'climb').map((s) => line(s.id)) });
-    expect(inputs(args)).toHaveLength(1 + 4);
+    expect(inputs(args)).toHaveLength(1 + (shots.length - 1));
     expect(inputs(args).some((x) => x.includes('climb'))).toBe(false);
     expect(filterOf(args)).not.toMatch(/sidechaincompress/);
     const none = intro({ music: null, sounds: [], lines: [] });
@@ -90,7 +91,7 @@ describe('introArgs', () => {
     expect(filterOf(intro())).toMatch(/\[bed\]\[narkey\]sidechaincompress/);
   });
   it('refuses a narrator line that would run past the end of the intro', () => {
-    expect(() => intro({ lines: [{ ...line('reveal'), durationSec: 4.5 }] })).toThrow(/0\.5 s/);
+    expect(() => intro({ lines: [{ ...line('reveal'), durationSec: 7.5 }] })).toThrow(/0\.5 s/);
   });
 });
 
@@ -171,6 +172,14 @@ describe('the stand-in narrator', () => {
     }
     expect(sayText(shots[0].line)).toMatch(/world\.\.\. \[\[slnc \d+\]\] where/);
   });
+  it('pauses between two sentences of one line, and not after the last', () => {
+    const climb = shots.find((s) => s.id === 'climb');
+    expect(sayText(climb.line)).toBe(`Almost none are heard from again. [[slnc ${NARRATOR_CHAIN.sentencePauseMs}]] This one is still up there.`);
+    expect(NARRATOR_CHAIN.sentencePauseMs).toBeGreaterThanOrEqual(300);
+    expect(NARRATOR_CHAIN.sentencePauseMs).toBeLessThanOrEqual(900);
+    expect(sayText('This is the story of where they went.')).toBe('This is the story of where they went.');
+    expect(sayText('One. Two.', 650, 400)).toBe('One. [[slnc 400]] Two.');
+  });
   it('lowers the pitch while keeping the speed, then shapes and levels the voice', () => {
     const s = standinArgs({ text: 'x', voice: 'Daniel', aiff: v('audio', 'a.aiff'), out: v('audio', 'b.wav') });
     const af = s.ffmpeg[s.ffmpeg.indexOf('-af') + 1];
@@ -192,7 +201,7 @@ describe('sounds', () => {
     const s = introSounds({ shots, commercialSrc: src, audioDir: v('audio') });
     expect(s.filter((x) => x.file.endsWith('launch.wav')).map((x) => x.pan)).toEqual([-0.75, -0.25, 0.25, 0.75]);
     expect(s.find((x) => x.file.endsWith('rumble.wav')).start).toBe(13);
-    expect(s.find((x) => x.file.endsWith('tone.wav')).start).toBe(19);
+    expect(s.find((x) => x.file.endsWith('tone.wav')).start).toBe(20);
     expect(() => fireTimes('const LOOK = {}', 9)).toThrow(/firstFireSec/);
   });
   it('makes each sound from ffmpeg generators alone, stereo at 48 kHz', () => {
@@ -204,5 +213,17 @@ describe('sounds', () => {
       expect(args[args.indexOf('-ac') + 1]).toBe('2');
     }
     expect(() => soundArgs({ kind: 'boom', out: v('audio', 'boom.wav') })).toThrow(/boom/);
+  });
+});
+
+describe('the video README', () => {
+  const readme = readFileSync(new URL('./README.md', import.meta.url), 'utf8');
+  it("names the intro's shots exactly as web/intro/timing.json does, and each owner take by its shot", () => {
+    expect(readme).toContain(`The shots are ${shots.map((s) => `\`${s.id}\``).slice(0, -1).join(', ')} and \`${shots.at(-1).id}\``);
+    expect(readme).toContain(`narrator-${shots.map((s) => s.id).join('|')}.wav`);
+  });
+  it('knows no belt shot', () => {
+    expect(readme).not.toMatch(/\bbelt\b/);
+    expect(readme).not.toMatch(/September|\u2192/);
   });
 });
