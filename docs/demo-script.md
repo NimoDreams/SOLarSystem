@@ -32,9 +32,10 @@ Three routes, tried in this order (design 4.3):
 
 For every route:
 
-- The page is 1600 × 900 pixels: a browser window whose page area is 1600 wide and 900 tall. Keep the address out of the recording: record the page area only, never the address bar or the tabs.
+- The browser is Chrome. The steps in parts 3 and 4 that press Tab to reach the playhead rely on Chrome giving a clicked button the focus.
+- The page is 1600 × 900 pixels: a browser window whose page area is 1600 wide and 900 tall. Keep the address out of the recording: that means the browser's address bar (part 6 shows the address on purpose, in the README). Record the page area only, never the address bar or the tabs.
 - "Reduce motion" is off (on a Mac: System Settings, Accessibility, Display), so launches fly and promotions move.
-- Record with the Mac's own recorder (Shift-Command-5), choosing "Record Selected Portion" and drawing the portion over the page area of the window. One recording per take.
+- Record with the Mac's own recorder (Shift-Command-5), choosing "Record Selected Portion" and drawing the portion over exactly the page area of the window: 1600 × 900, the same 16:9 shape as the video. A selection of another shape is not stretched: the join scales it to fit 1920 × 1080 and fills the rest with black bars. One recording per take.
 - Save each take as its name above, with `.mov`, in `.superpowers/video/takes/`: `demo-1-landing.mov` to `demo-6-close.mov`. The join plays them in name order.
 - Trim each take to exactly its part's length (20, 25, 35, 25, 20 and 20 seconds), keeping the stretch that starts at its step 1. QuickTime Player's Trim (Edit menu) does it. A take that runs long moves every later voice off its picture.
 - Each step below gives a "take is usable if" line. When it fails, record the take again from its set-up.
@@ -55,12 +56,14 @@ The owner's voice is recorded afterwards, watching the joined picture, one take 
 }
 ```
 
+- Each name in `cues.json` is a voice file's full name, `.wav` included, exactly as it is in the folder, and every `voice-*.wav` in the folder needs its line.
+- Add the `voice-6.wav` line last, once `demo-6-close.mov` and `voice-6.wav` both exist (part 6 is recorded only after the domain is public). The join stops when `cues.json` names a voice file that is not in the folder, when a `voice-*.wav` in the folder has no line, and when a voice runs past the end of the cut, which without `demo-6-close.mov` ends at 2:32. Until then leave the `voice-6.wav` line out, keep `voice-6.wav` out of the folder, and take away the comma at the end of the `voice-5.wav` line (JSON allows no comma after the last line).
 - Then `npm run video:final` joins the intro, the six takes in name order and the voices at their cues into `out/solarsystem-demo.mp4`, scaled to 1920 × 1080. It refuses a result longer than 180 seconds.
 
 ## Before recording
 
 - **Confirm on the live site that Super Inu is a moon of Nvidia.** Press `/`, type `nvda`, check that the first row of the list ends `NVDA · Planet`, press Return, and look for `Super Inu` in the panel's table captioned `Moons of NVDA`. If it is not there, stop and tell the builder: the intro's caption and part 2 change to another current moon (design 7.2).
-- The browser window is on the site's address, at 1600 × 900 as above. Keep the address out of the recording.
+- The browser window is on the site's address, at 1600 × 900 as above. Keep the browser's address bar out of the recording.
 - The page at landing: no panel open, `LIVE` at the right of the scrubber, "New arrivals" open at the top left (it starts folded only on a window under 800 pixels tall; `Show` opens it).
 - Point at the scrubber once before the replay takes, so the launch record is loaded (the day bars appear above the ruler) and replay starts at once when it is needed.
 - The 30-day ruler always ends now, so the 1 Dec burst stays on it until 31 Dec 2026.
@@ -184,7 +187,7 @@ If Poopcoin has since left the data, any recorded promotion will do: "New arriva
 2. Click the `Moons` tab.
 3. Click the `24h volume` heading: the moons sort by volume, highest first, and the heading shows ▼. If it shows ▲ instead (the table was sorted by volume before), click it once more.
 4. Click `Sky` at the top centre: the tables go down.
-5. On the compass strip, click the small gold eight-point mark whose tooltip reads `Solana` (rest the pointer on a mark to see its tooltip; to an assistant it is the button named `Constellation Solana`). The sky turns and zooms to the constellation, each corner is labelled with its stock's ticker, and the panel lists its stars with issuer and price, under the line `Its stars are real tokenized stocks; which one sits where means nothing.`
+5. On the compass strip, click the small gold eight-point mark whose tooltip reads `Solana` (rest the pointer on a mark to see its tooltip; to an assistant it is the button named `Constellation Solana`). The sky turns and zooms to the constellation, a corner is labelled with its stock's ticker where the ticker has room (a corner with no free side is left unlabelled), and the panel lists its stars with issuer and price, under the line `Its stars are real tokenized stocks; which one sits where means nothing.`
 6. Press `/` and type `tsla`. Check that the first row ends `TSLA · Planet`, then press Return: the sky turns to Tesla and its panel opens.
 7. Hold still to the end. Stop recording at 0:22 of the take.
 
@@ -216,7 +219,7 @@ Recorded only after the owner has said the domain is public, and after the READM
 3. In the contents, click `Where the data comes from`. Hold for 3 seconds on the endpoints and how often each is read.
 4. Click `Close` at the top right of the page.
 5. Switch to the README's tab (Control-Tab; an assistant selects that tab). Hold for 4 seconds on the architecture diagram: the recorder on the server is the only caller of CoinGecko; the browser reads published files only.
-6. Press Home: the top of the README, with its live link showing the site's address. Hold still to the end. Stop recording at 0:22 of the take.
+6. Scroll up until the README's title is at the top of the page: the top of the README, with its live link showing the site's address. Hold still to the end. Stop recording at 0:22 of the take.
 
 **Take is usable if** the README's top is on screen by 0:16 of the take.
 

@@ -1,6 +1,6 @@
 # Finishing: submission, domain and video
 
-Date: 9 December 2026. Status: **approved by the owner on 9 December 2026; nothing in it has been built yet**.
+Date: 9 December 2026. Status: **approved by the owner on 9 December 2026; built on 9 December 2026 (pull requests 146 to 151) except Task 7, the README's links and screenshots, which waits for the owner's word**. What was built differently is listed in "As built" at the end.
 
 SOLarSystem is live and feature-complete (the live site is `site-v13`, a small fix after `site-v12`; the server runs `recorder-v8`). This document plans what is left before the hackathon closes: the submission, a domain, and a demo video that opens like a commercial. It adds no feature to the public site.
 
@@ -301,3 +301,29 @@ These were not said by the owner in so many words.
 - The demo recording routes in the order of 4.3.
 - Load time measured after the domain is live, and no speed claim without it.
 - The plan-12 items handled as in 7.5.
+
+## As built
+
+What the build did differently from the design above, as of pull requests 146 to 151.
+
+- **The certificate is passed as its short id.** The value is `siteCertId`, the 36 characters after `certificate/`; the stack builds the full identifier with its own account, so no account id is typed (6.3).
+- **The deploy for the domain is done from `main`, not from a release tag.** Only the site's address changes; the server's code is not touched (runbook section 25.4).
+- **The belt shot uses the site's night-blue paper and cream ink** (7.2), with one gold for the trace.
+- **The pad colours are proposals.** They were chosen from general knowledge of each launchpad's look, without looking at the launchpads' sites; the owner approves or corrects them (7.4).
+- **Three additions in the reveal.** The scripted camera keeps down the edge veil the site raises while a visitor turns the sky. Nvidia is framed where the belt shot drew its planet, so the cut does not jump. A soft veil of the sky's dark paper sits behind the title, so it reads over the planets.
+- **A second recording of the frames is refused until `frames/` is emptied by hand.** The development server writes each frame once and answers 409 to a frame already saved (`scripts/video/README.md`, step 0).
+- **Sounds.** Besides the launches and the rumble there is a third file, `tone.wav`, a soft tone under the belt and the reveal. In the final cut the music carries on across the cut from the level it had at the end of the intro, then eases down over two seconds to a lower level under the demo and the owner's voice.
+- **The stand-in narrator** is the first installed voice from the list in `scripts/video/ffmpeg-args.mjs`; on the owner's Mac that is the Mac's "Daniel" voice, lowered 3.5 semitones with ffmpeg (7.4).
+- **The arrow in "September → December" is drawn by a fallback font,** because the site's display face (Bodoni Moda, as the site loads it) has no arrow; it looks heavier than the letters.
+- **Part 5 of the demo drops the old storyboard's `poop` filter** and the click into Poopcoin's card, to fit its 20 seconds. Poopcoin stays in part 4.
+
+**Left for the owner's eye.** These are judgements of the picture and sound, not faults; the owner decides on them at the first review:
+
+- The cut from the pads to the columns passes through black: the columns drop in over a near-black ground.
+- The Raydium logo stays in full colour while the rest of the picture drains to ink and paper, because a logo is shown unaltered.
+- Caption B ("Launch drawn from CoinGecko's pool creation time. Live recording began in December.") stays on screen under the time-skip words.
+- The heavier arrow in the time-skip words.
+- The title sits over planets on the last frame.
+- The four pad colours.
+- The stand-in narrator's voice.
+- Part 3's draft words are tight for their seconds.

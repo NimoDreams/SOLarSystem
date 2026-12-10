@@ -2623,7 +2623,14 @@ CloudFront reads certificates from `us-east-1` only, wherever the site's other p
 
 ### 25.4 Preview the change
 
-**On the Mac**, in `infra/`, with your credentials set up as in section 1 and the same Node as always (`source ~/.nvm/nvm.sh && nvm use` at the repository's top level first). Check out the release that contains this change (the agents give you the tag) before running anything.
+**On the Mac**, with your credentials set up as in section 1 and the same Node as always (`source ~/.nvm/nvm.sh && nvm use` at the repository's top level first). Before running anything, in the repository folder (its top level, not `infra/`), type these two commands:
+
+```
+git checkout main
+git pull
+```
+
+This is the one deploy done from `main` rather than from a release tag, because only the site's address changes; the server's code is not touched by it. Then go into `infra/` (`cd infra`) and run:
 
 ```
 npx cdk diff -c recorderRef=recorder-v8 -c amiId=<ami-id> -c siteDomain=solarsystem.<domain> -c siteCertId=<certificate-id>
@@ -2646,7 +2653,7 @@ Run the same command with `cdk deploy` instead of `cdk diff`, with exactly the v
 npx cdk deploy -c recorderRef=<the value that previewed right> -c amiId=<ami-id> -c siteDomain=solarsystem.<domain> -c siteCertId=<certificate-id>
 ```
 
-Type `y` at `Do you wish to deploy these changes (y/n)?`. Expect several minutes (a change to the distribution is slow) and then `UPDATE_COMPLETE` in the CloudFormation console and a list of outputs that now includes `SiteDomainUrl = https://solarsystem.<domain>`. If it rolls back, section 12; the table at the end of this section has the usual cause.
+CDK may start at once without asking; if it does ask `Do you wish to deploy these changes (y/n)?`, type `y`. The preview in 25.4 is therefore the last check. Expect several minutes (a change to the distribution is slow) and then `UPDATE_COMPLETE` in the CloudFormation console and a list of outputs that now includes `SiteDomainUrl = https://solarsystem.<domain>`. If it rolls back, section 12; the table at the end of this section has the usual cause.
 
 ### 25.6 Make the two DNS records
 

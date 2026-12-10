@@ -8,6 +8,18 @@ and `ffprobe` on the Mac and Node's standard library; nothing else is installed.
 
 Everything that is not code lives in `.superpowers/video/`, which git ignores. Nothing from it is ever committed.
 
+`.superpowers/` is a hidden folder: its name starts with a dot, so Finder does not show it. In a Finder window showing
+the repository folder, press Shift-Command-Period to show hidden folders (press it again to hide them). Or, in
+Finder, choose Go > Go to Folder and give the repository folder's path followed by `/.superpowers/video`.
+
+The folders the owner fills do not exist until they are made. In Terminal, in the repository folder, type:
+
+```
+mkdir -p .superpowers/video/logos .superpowers/video/audio .superpowers/video/takes
+```
+
+`frames/` and `out/` are made by the scripts themselves.
+
 ```
 .superpowers/video/
   logos/    pump-fun.png, stonkfun.png, meteora-dbc.png, raydium.png (.svg also accepted), downloaded by the owner
@@ -17,17 +29,38 @@ Everything that is not code lives in `.superpowers/video/`, which git ignores. N
             narrator.wav                   or one owner's take for the whole intro, from 0 s
             launch.wav, rumble.wav, tone.wav   the sounds (video:sounds)
             music.<wav|mp3|m4a|aac|flac|aif|aiff|ogg>   the music, chosen by the owner
-  takes/    demo-*.mov    the demo recordings, joined in name order (demo-01.mov, demo-02.mov, ...)
-            voice-*.wav   the owner's voice takes
-            cues.json     where each voice take starts in the final cut, in seconds: { "voice-01.wav": 27.5 }
+  takes/    demo-*.mov    the demo recordings, joined in name order (demo-1-landing.mov ... demo-6-close.mov)
+            voice-*.wav   the owner's voice takes (voice-1.wav ... voice-6.wav)
+            cues.json     where each voice take starts in the final cut, in seconds: { "voice-1.wav": 27.5 }
   out/      intro.mp4, solarsystem-demo.mp4
 ```
 
 The shots are `pads`, `columns`, `climb`, `belt` and `reveal`, as named in `web/intro/timing.json`.
 
+The takes are named as `docs/demo-script.md` names them: `demo-1-landing.mov`, `demo-2-super-inu.mov`,
+`demo-3-burst.mov`, `demo-4-promotion.mov`, `demo-5-tables.mov`, `demo-6-close.mov`, and `voice-1.wav` to
+`voice-6.wav`. Each name in `cues.json` is a voice file's full name, `.wav` included, exactly as it is in `takes/`:
+the join stops when `cues.json` names a file that is not there, or when a `voice-*.wav` there has no line in it.
+
 ## The commands, in order
 
-0. Frames: `npm run dev:web`, then open the intro page at `/intro/?record=1`; it saves all 810 frames to `frames/`.
+0. Frames: in Terminal, in the repository folder, type `npm run dev:web`. It prints the page's local address,
+   normally `http://localhost:5173/`; if it prints another port, use that one below. In the browser open
+   `http://localhost:5173/intro/?record=1`. The page draws and saves all 810 frames to `frames/`, counting
+   `Saved 1 of 810` up to `Saved 810 of 810`; leave it alone until then. (`http://localhost:5173/intro/` plays the
+   intro in real time, for a look; `http://localhost:5173/intro/?frame=<n>` shows frame `<n>` alone, from 0 to 809.)
+   Stop the server afterwards with Control-C in Terminal.
+
+   **Empty `frames/` before recording again.** The server writes each frame once and never replaces it: a frame
+   that is already saved is refused (the server answers 409, `empty frames/ to record again`) and the page stops.
+   A recording interrupted part-way also leaves frames behind. Both times, before step 0, type in the repository
+   folder:
+
+   ```
+   rm -r .superpowers/video/frames
+   ```
+
+   Record again after adding or changing logos, and after any change to the picture or to the timing.
 1. `npm run video:narrator` speaks each line of `web/intro/timing.json` with `say`, lowers and shapes it with ffmpeg
    and writes `audio/narrator-standin-<shot>.wav`. It prints the voice it chose and each line's length against its
    shot. `-- --voice "Reed (English (US))"` tries another voice (`say -v '?'` lists them); `-- --only belt` redoes
@@ -59,9 +92,11 @@ The shots are `pads`, `columns`, `climb`, `belt` and `reveal`, as named in `web/
 - Narrator: put `audio/narrator-<shot>.wav` for one shot, or `audio/narrator.wav` for the whole intro, then run
   `npm run video:intro`.
 - Music: put `audio/music.mp3` (or another listed type), then run `npm run video:intro` and `npm run video:final`.
-- Logos: put them in `logos/` under the names above, then record the frames again (step 0).
+- Logos: put them in `logos/` under the names above, then empty `frames/` and record the frames again (step 0).
 
 ## Re-fitting the timing
 
-When a narrator take needs more or less room: edit the shot times in `web/intro/timing.json`, record the frames
-again (step 0), and run `npm run video:intro`.
+When a narrator take needs more or less room: edit the shot times in `web/intro/timing.json`, empty `frames/` and
+record the frames again (step 0), and run `npm run video:intro`. Move time between the shots only: the intro must
+still end at 27 seconds (the last shot's `end` stays `27`), because the voice starts in `cues.json` and
+`docs/demo-script.md` assume it.
