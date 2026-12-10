@@ -8,6 +8,7 @@ How to read the commands:
 - Commands under **On the Mac** run in Terminal on your Mac, from the repository folder unless the step says otherwise.
 - Commands under **On the server** run inside a Session Manager session (section 6, Check 2 shows how to open one).
 - Never paste the output of `aws sts get-caller-identity`, a stack ARN, an instance id, a bucket name, the site address (`SiteUrl`), the alarm topic ARN, your email address or the API key into the repository, an issue, a pull request or a chat with the agents. The repository is public.
+- **Once the site has a domain (section 25), every `cdk diff` and `cdk deploy` in this runbook needs two more values at its end: `-c siteDomain=solarsystem.<domain> -c siteCertId=<certificate-id>`.** Sections 5, 9 and 11 were written before the domain and show their commands without them; each has a reminder beside it. A deploy without the two values takes the domain off the site: the new address stops working until you deploy again with them.
 - Some steps put a private value into a shell variable such as `$SITE` or `$BUCKET` instead of asking you to type it. The command that fills the variable prints nothing; the value stays in that one terminal window and is gone when you close it. In a new window, run the command again.
 
 ## 0. What this sets up
@@ -267,6 +268,8 @@ You may also see a note that some feature flags are not configured, and a warnin
 npx cdk diff -c recorderRef=<tag> -c amiId=<ami-id>
 ```
 
+**If the site has a domain (section 25), add `-c siteDomain=solarsystem.<domain> -c siteCertId=<certificate-id>` to the end of this command.** Without them the domain is taken off the site. On the very first deploy there is no domain yet, so the command is used as written.
+
 This compares what is in AWS with what would be deployed, and changes nothing. On the first deploy everything is new, marked `[+]`. Expect:
 
 - An "IAM Statement Changes" table. These are the server's permissions: `sts:AssumeRole` for EC2, the Session Manager agent actions (`ssm:...`, `ssmmessages:...`, `ec2messages:...`), `ssm:GetParameter` on the one key parameter, `kms:Decrypt` limited to that parameter, `s3:PutObject` on `backups/*` and `data/*` of the bucket, `cloudwatch:PutMetricData` (with a condition naming the `SOLarSystem` namespace), and `logs:CreateLogStream`, `logs:PutLogEvents`, `logs:DescribeLogStreams` on the log group. The bucket's own rules are in the same table: a "Deny" for non-HTTPS access, and an "Allow" of `s3:GetObject` for `cloudfront.amazonaws.com` on `site/*` and `data/*` only (never `backups/*` or the whole bucket).
@@ -311,6 +314,8 @@ If you see anything else, in particular any NAT gateway, load balancer, `AWS::SS
 ```
 npx cdk deploy -c recorderRef=<tag> -c amiId=<ami-id>
 ```
+
+**If the site has a domain (section 25), add `-c siteDomain=solarsystem.<domain> -c siteCertId=<certificate-id>` to the end of this command.** Without them the domain is taken off the site. On the very first deploy there is no domain yet, so the command is used as written.
 
 CDK shows the permission changes again and asks `Do you wish to deploy these changes (y/n)?`. Type `y` and Enter. Expect progress lines for each resource, ending after roughly 10 to 25 minutes (most of it is the CloudFront distribution, which often takes 5 to 15 minutes on its own) with:
 
@@ -774,6 +779,8 @@ cd infra
 npx cdk diff -c recorderRef=recorder-v4 -c amiId=<ami-id>
 ```
 
+**If the site has a domain (section 25), add `-c siteDomain=solarsystem.<domain> -c siteCertId=<certificate-id>` to the end of this command.** Without them the domain is taken off the site. (This section records the `recorder-v4` release, which was deployed before the domain existed.)
+
 This changes nothing. Read the whole output. Expect:
 
 - An "IAM Statement Changes" table whose lines all start with `[+]` (added): `cloudwatch:PutMetricData` (with a condition naming the `SOLarSystem` namespace); `logs:CreateLogStream`, `logs:PutLogEvents`, `logs:DescribeLogStreams` on the new log group; and `s3:GetObject` for the principal `Service:cloudfront.amazonaws.com` on the bucket's `site/*` and `data/*` (never on `backups/*` or on the whole bucket).
@@ -802,6 +809,8 @@ If the preview matches, deploy:
 ```
 npx cdk deploy -c recorderRef=recorder-v4 -c amiId=<ami-id>
 ```
+
+**If the site has a domain (section 25), add `-c siteDomain=solarsystem.<domain> -c siteCertId=<certificate-id>` to the end of this command.** Without them the domain is taken off the site.
 
 CDK lists the permission changes and asks `Do you wish to deploy these changes (y/n)?`. Type `y` and Enter. Expect progress lines for about 10 to 25 minutes; the CloudFront distribution alone often takes 5 to 15. Somewhere in the middle the server is stopped and started (the instance shows `UPDATE_IN_PROGRESS` for a few minutes); recording pauses for a minute or two and resumes by itself. The deploy ends with `✅  SolarSystemStack` and an `Outputs:` list of five values: `AlarmTopicArn`, `BucketName`, `DistributionId`, `InstanceId` and `SiteUrl`. The `BucketName` and `InstanceId` are the same as before. All five are private: do not copy them anywhere shared. You do not need to write the new ones down; the steps below read them from the stack.
 
@@ -1184,6 +1193,8 @@ It prints `/opt/solarsystem/releases/<release-name>`. The tag is the release nam
    npx cdk diff -c recorderRef=<tag> -c amiId=<new-ami-id>
    npx cdk deploy -c recorderRef=<tag> -c amiId=<new-ami-id>
    ```
+
+   **If the site has a domain (section 25), add `-c siteDomain=solarsystem.<domain> -c siteCertId=<certificate-id>` to the end of both commands.** Without them the domain is taken off the site. With them, the preview must not list the distribution's alternate name or certificate as removed.
 
    The diff should show the instance and the volume attachment being replaced, and nothing else being replaced or removed. If it shows the data volume or the bucket being replaced or removed, stop and ask the agents. The output prints a new `InstanceId`. In the CloudFormation Events tab, a failure to remove the *old* volume attachment during the final clean-up step may appear because you already detached it; the stack should still end in `UPDATE_COMPLETE`. Whether that clean-up could ever affect the *new* attachment is not verified; Check 4 right after the deploy catches it.
 5. Run Checks 2 to 7 against the new `<instance-id>`, starting with Check 4 (the disk is mounted). The status should show the figures from before, still growing.
