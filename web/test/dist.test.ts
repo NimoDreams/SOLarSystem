@@ -229,6 +229,22 @@ describe('the built site', () => {
     expect(sources.filter((f) => /Compass\.js'/.test(read(f))).map(rel)).toEqual(['scene/SkyView.tsx']);
   });
 
+  it('in web/intro/ only realsky.ts reaches the site\'s drawing code', () => {
+    const intro = path.join(WEB, 'intro');
+    const reaching = walk(intro)
+      .filter((f) => /\.(ts|html)$/.test(f))
+      .filter((f) => /(?:from\s*|import\s*\(\s*)'[^']*src\/scene\/render\//.test(read(f)))
+      .map((f) => path.relative(intro, f).split(path.sep).join('/'));
+    expect(reaching).toEqual(['realsky.ts']);
+  });
+
+  it('the built site holds no part of the intro', () => {
+    expect(distFiles().some((f) => /intro/i.test(path.relative(DIST, f)))).toBe(false);
+    for (const file of distFiles().filter((f) => isText(readFileSync(f)))) {
+      for (const mark of ['__intro', 'drawCommercial', 'Launch drawn from', 'In a world']) expect(read(file).includes(mark), `${file}: ${mark}`).toBe(false);
+    }
+  });
+
   it('no text file has a raw control, bidi or zero-width character', () => {
     const text = distFiles().filter((f) => isText(readFileSync(f)));
     for (const file of text) {

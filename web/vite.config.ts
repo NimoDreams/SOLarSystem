@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
+import { introPlugin } from './scripts/intro-plugin.js';
 import { sampleData } from './scripts/sample-data-plugin.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -39,7 +40,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
     root: here,
     // No index.html fallback: production answers 404 for unknown paths, and app routes are query strings on `/`.
     appType: 'mpa',
-    plugins: [react(), sampleData(path.join(here, 'sample/data/v1'))],
+    plugins: [react(), sampleData(path.join(here, 'sample/data/v1')), introPlugin(path.join(here, '../.superpowers/video'))],
     define,
     resolve: {
       // The web build reads shared from source, never a possibly stale dist (as vitest.config.mjs does).
