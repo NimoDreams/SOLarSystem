@@ -196,6 +196,18 @@ describe('the overlay draws constellations (visual direction 5.7)', () => {
     expect(member.texts.filter((t) => t.text === 'A')).toHaveLength(1);
   });
 
+  it('writes the selected star\u2019s ticker in capitals, as the constellation\u2019s tickers are', () => {
+    // The published files carry symbols in lower case ("nee"): the selected star's own label must not show that.
+    const sc = scene([solana], { selection: { constellation: 'solana', star: 'a' } });
+    const a = sc.model.stars.find((x) => x.id === 'a');
+    if (a === undefined) throw new Error('fixture: star a');
+    (a as { ticker: string }).ticker = 'nee';
+    const r = recorder();
+    createOverlay().draw(r.ctx, sc);
+    expect(r.texts.map((t) => t.text)).toContain('NEE');
+    expect(r.texts.map((t) => t.text)).not.toContain('nee');
+  });
+
   it('writes no text before the faces have loaded', () => {
     const r = recorder();
     createOverlay().draw(r.ctx, scene([solana], { fonts: false, selection: { constellation: 'solana' } }));

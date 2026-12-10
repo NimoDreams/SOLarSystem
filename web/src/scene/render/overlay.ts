@@ -1011,7 +1011,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = PALETTE['--ink'];
-      ctx.fillText(sceneLabel(star.ticker), at.x + r + 6 * s.vp.scale, at.y);
+      // In capitals, as the constellation's tickers are: the files carry symbols in lower case.
+      ctx.fillText(sceneLabel(star.ticker).toUpperCase(), at.x + r + 6 * s.vp.scale, at.y);
     };
     if (s.selection.hover?.kind === 'star' && s.selection.hover.id !== s.selection.star) mark(s.selection.hover.id, false);
     mark(s.selection.star, true);
