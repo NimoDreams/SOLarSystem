@@ -13,7 +13,7 @@ export interface Pad {
 // knowledge of each launchpad's look, not sampled from a page (the builder had no network); the owner corrects them.
 export const PADS: ReadonlyArray<Pad> = [
   { dex: 'pump-fun', name: 'pump.fun', colour: '#53d88b', logo: 'pump-fun' }, // pump.fun's green
-  { dex: 'stonkfun', name: 'StonkFun', colour: '#e94b9a', logo: 'stonkfun' }, // a hot magenta, distinct from the other three
+  { dex: 'stonkfun', name: 'StonkFun', colour: '#69aac1', logo: 'stonkfun' }, // the teal of StonkFun's own mark, read from its site by the owner
   { dex: 'meteora-dbc', name: 'Meteora', colour: '#f5772a', logo: 'meteora-dbc' }, // Meteora's warm orange
   { dex: 'raydium', name: 'Raydium', colour: '#8a6cf7', logo: 'raydium' }, // Raydium's violet (its cyan is the accent in commercial.ts)
 ];

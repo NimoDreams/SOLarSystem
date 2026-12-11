@@ -208,14 +208,26 @@ function still(raw: string): void {
   say(`Frame ${raw} of ${T.frames}`, 'done');
 }
 
+/** The canvas as it is now, as PNG bytes; null when the browser gives no PNG. */
+function pngBytes(source: HTMLCanvasElement): Uint8Array<ArrayBuffer> | null {
+  const url = source.toDataURL('image/png');
+  const head = 'data:image/png;base64,';
+  if (!url.startsWith(head)) return null;
+  const text = atob(url.slice(head.length));
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i += 1) bytes[i] = text.charCodeAt(i);
+  return bytes;
+}
+
 async function record(): Promise<void> {
   say(`Saved 0 of ${T.frames}`, 'ready');
   for (let f = 0; f < T.frames; f += 1) {
     drawFrame(f);
-    // toBlob copies the canvas as it is now; the post's answer is awaited before the next frame is drawn.
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (blob === null) throw new Error(`Frame ${f} could not be made into a PNG`);
-    const res = await fetch(`/__intro/frame/${f}`, { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: blob });
+    // The PNG is sent as plain bytes, not as a Blob: a browser keeps every Blob it has made for a while, and
+    // 810 of them run a headless browser out of blob storage part-way (the post then fails with no answer).
+    const body = pngBytes(canvas);
+    if (body === null) throw new Error(`Frame ${f} could not be made into a PNG`);
+    const res = await fetch(`/__intro/frame/${f}`, { method: 'POST', headers: { 'Content-Type': 'image/png' }, body });
     if (res.status !== 201) throw new Error(`Frame ${f} was refused (${res.status}): ${await res.text()}`);
     say(`Saved ${f + 1} of ${T.frames}`, f + 1 === T.frames ? 'done' : 'ready');
   }
