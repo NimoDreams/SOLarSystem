@@ -9,8 +9,8 @@ export interface Pad {
   logo: string;
 }
 
-// Pad colours. Proposal: the owner approves the four colours at the first review. They are chosen from general
-// knowledge of each launchpad's look, not sampled from a page (the builder had no network); the owner corrects them.
+// Pad colours. Three are chosen from general knowledge of each launchpad's look, not sampled from a page (the
+// builder had no network); the owner corrects them. StonkFun's is the one the owner read from its own mark.
 export const PADS: ReadonlyArray<Pad> = [
   { dex: 'pump-fun', name: 'pump.fun', colour: '#53d88b', logo: 'pump-fun' }, // pump.fun's green
   { dex: 'stonkfun', name: 'StonkFun', colour: '#69aac1', logo: 'stonkfun' }, // the teal of StonkFun's own mark, read from its site by the owner

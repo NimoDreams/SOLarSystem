@@ -223,8 +223,9 @@ async function record(): Promise<void> {
   say(`Saved 0 of ${T.frames}`, 'ready');
   for (let f = 0; f < T.frames; f += 1) {
     drawFrame(f);
-    // The PNG is sent as plain bytes, not as a Blob: a browser keeps every Blob it has made for a while, and
-    // 810 of them run a headless browser out of blob storage part-way (the post then fails with no answer).
+    // The PNG is sent as plain bytes, not as a Blob. Measured in headless Chromium: with toBlob and a Blob body
+    // the post of frame 312 failed every time with ERR_BLOB_OUT_OF_MEMORY, and forcing garbage collection did
+    // not help. toDataURL is synchronous, so the frame is captured before anything is awaited.
     const body = pngBytes(canvas);
     if (body === null) throw new Error(`Frame ${f} could not be made into a PNG`);
     const res = await fetch(`/__intro/frame/${f}`, { method: 'POST', headers: { 'Content-Type': 'image/png' }, body });
