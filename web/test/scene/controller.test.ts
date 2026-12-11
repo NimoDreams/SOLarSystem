@@ -602,6 +602,56 @@ describe('a selected constellation (visual direction 5.7, call 6)', () => {
       expect(c.state().target.tilt).toBeLessThanOrEqual(SCENE.tiltLimitDeg);
     });
 
+    it('let go while the view is above the sky\'s limit, the camera eases down to it and is not cut there (second review, 1)', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.zoomBy(100);
+      c.turnTo(180, 80);
+      rest(c);
+      expect(c.state().camera.tilt).toBeCloseTo(top, 6);
+      c.select({ company: null, coin: null, constellation: null }, { turn: true });
+      expect(c.state().target.tilt).toBe(SCENE.tiltLimitDeg);
+      c.tick(0.016, 6);
+      const first = c.state().camera.tilt;
+      expect(first).toBeGreaterThan(SCENE.tiltLimitDeg);
+      expect(first).toBeLessThan(top);
+      c.tick(0.016, 6.016);
+      expect(c.state().camera.tilt).toBeLessThan(first);
+      expect(c.state().camera.tilt).toBeGreaterThan(SCENE.tiltLimitDeg);
+      rest(c);
+      expect(c.state().camera.tilt).toBeCloseTo(SCENE.tiltLimitDeg, 6);
+      // The same from a planet selected out of it.
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.turnTo(180, 80);
+      rest(c);
+      c.select({ company: 'hot', coin: null, constellation: null }, { turn: true });
+      c.tick(0.016, 30);
+      expect(c.state().camera.tilt).toBeGreaterThan(SCENE.tiltLimitDeg);
+      rest(c);
+      expect(c.state().camera.tilt).toBeLessThanOrEqual(SCENE.tiltLimitDeg);
+    });
+
+    it('tilts no further down than the rest of the sky does (second review, 2)', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.turnTo(180, -80);
+      expect(c.state().target.tilt).toBe(-SCENE.tiltLimitDeg);
+      rest(c);
+      expect(c.state().camera).toEqual(c.state().target);
+    });
+
+    it('selected again while turned out of view, it is turned to as any constellation is (second review, 3)', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      rest(c);
+      c.zoomBy(2);
+      c.turnTo(0, 0);
+      rest(c);
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      expect(c.state().target).toMatchObject({ az: crowd.centre.az, tilt: crowd.centre.el, zoom: SCENE.constellationZoom });
+      agrees(c);
+    });
+
     it('a small constellation keeps the sky\'s tilt limit', () => {
       const c = withCrowd();
       c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });

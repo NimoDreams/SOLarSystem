@@ -10,7 +10,7 @@ import { blendInto, blendPlace, easeInOut, placesOf, sameLayout, samePlaces, sam
 import { relayout, type PlanetPlace, type SystemIn } from './sky/layout.js';
 import { memberIds } from './sky/constellations.js';
 import { seatModel, systemsOf } from './sky/model.js';
-import { planetScale, wrapAz } from './sky/project.js';
+import { planetScale, project, wrapAz } from './sky/project.js';
 import { createStances, outermostOrbit, type Stance } from './sky/stance.js';
 import type { Camera, Hit, Selection, SkyConstellation, SkyModel, SkyPlanet, Viewport } from './types.js';
 
@@ -192,7 +192,6 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     return c !== undefined && memberIds(c).includes(star) ? c : undefined;
   };
 
-  /** Turns to a constellation: its centre in the middle of the screen (the tilt within its limit), zoomed in. */
   /** The highest elevation of each crowded constellation's vertices, worked out once. */
   const tops = new WeakMap<SkyConstellation, number>();
 
@@ -218,9 +217,26 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     return top;
   }
 
+  /**
+   * The limit the camera itself is held to this frame: the tilt limit, or where the camera is when it is above it (a
+   * crowd just let go while the view was high in it), so that it eases down to the target and is not cut there.
+   */
+  const cameraTiltLimit = (): number => Math.max(tiltLimit(), camera.tilt);
+
+  /** Whether any vertex of `c` is on screen now. */
+  function inView(c: SkyConstellation): boolean {
+    const size = vp;
+    if (size === null) return false;
+    return c.vertices.some((v) => {
+      const at = project(v.dir, camera, size);
+      return at !== null && at.x >= 0 && at.x <= size.w && at.y >= 0 && at.y <= size.h;
+    });
+  }
+
   /** How far in a selected crowd is zoomed, read from the target: 1 at its selection view to crowdZoomMax. */
   const crowdExtra = (): number => Math.min(SCENE.crowdZoomMax, Math.max(1, target.zoom / SCENE.constellationZoom));
 
+  /** Turns to a constellation: its centre in the middle of the screen (the tilt within its limit), zoomed in. */
   function aimAt(c: SkyConstellation): void {
     aim({ az: c.centre.az, tilt: c.centre.el, zoom: SCENE.constellationZoom });
   }
@@ -491,9 +507,10 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         return;
       }
       held = null;
-      // A crowd already selected is not turned to again: the view stays where it was put and as far in as it was zoomed
-      // (closing one of its stars' cards, a click on its name or between its stars).
-      const stays = selection.constellation === c.id && selection.planet === null && c.vertices.length > SCENE.tickerCrowd;
+      // A crowd already selected and in view is not turned to again: the view stays where it was put and as far in as it
+      // was zoomed (closing one of its stars' cards, a click on its name or between its stars). Turned out of view, it
+      // is turned to as any constellation is (its mark on the compass strip).
+      const stays = selection.constellation === c.id && selection.planet === null && c.vertices.length > SCENE.tickerCrowd && inView(c);
       selection = { ...NOTHING, constellation: c.id, hover: selection.hover };
       if (so.turn && !stays) aimAt(c);
       return;
@@ -698,7 +715,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         zooming = false;
       }
       const perPx = DEG / (SCENE.focalRef * vp.scale * camera.zoom);
-      const c = clampCamera({ az: camera.az - (x - press.lastX) * perPx, tilt: camera.tilt + (y - press.lastY) * perPx, zoom: camera.zoom }, tiltLimit());
+      const c = clampCamera({ az: camera.az - (x - press.lastX) * perPx, tilt: camera.tilt + (y - press.lastY) * perPx, zoom: camera.zoom }, cameraTiltLimit());
       press.lastX = x;
       press.lastY = y;
       if (!finite(perPx)) return;
@@ -856,7 +873,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         moved = false;
         return;
       }
-      camera = stepCamera(camera, target, dt, reduced, tiltLimit());
+      camera = stepCamera(camera, target, dt, reduced, cameraTiltLimit());
       if (atTarget()) {
         camera = { ...target };
         zooming = false;

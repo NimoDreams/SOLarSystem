@@ -14,8 +14,11 @@ export const LANDING: Readonly<Camera> = { az: 0, tilt: 0, zoom: 1 };
 
 const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
 
-/** A tilt within the limit: `tiltLimitDeg`, or the higher one a selected crowded constellation gives (the controller's). */
-export const clampTilt = (t: number, limit: number = SCENE.tiltLimitDeg): number => Math.max(-limit, Math.min(limit, t));
+/**
+ * A tilt within the limit: down to `tiltLimitDeg` below level, and up to `top`, which is `tiltLimitDeg` unless the
+ * controller gives a higher one (a selected crowded constellation's topmost star).
+ */
+export const clampTilt = (t: number, top: number = SCENE.tiltLimitDeg): number => Math.max(-SCENE.tiltLimitDeg, Math.min(top, t));
 
 /** Tilt within the limit, azimuth wrapped, zoom at least 1. A field that is not a finite number takes its landing value. */
 export function clampCamera(c: Camera, tiltLimit: number = SCENE.tiltLimitDeg): Camera {

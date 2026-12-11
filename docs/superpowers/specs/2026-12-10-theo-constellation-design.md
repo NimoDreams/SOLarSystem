@@ -57,9 +57,11 @@ Three more rules came out of the independent review before merge:
 - How far in a crowd is zoomed is read from the camera's target, not kept beside it, so a turn, a drag or a new aim
   never leaves the zoom rule saying one thing and the view another.
 - While a crowd is selected the view tilts up as far as its topmost star, past `tiltLimitDeg`: without that, a third of
-  the stars could not be brought on screen at the zoom limit. Let go, the limit is the sky's again.
+  the stars could not be brought on screen at the zoom limit. The limit is raised upward only. Let go, the limit is
+  the sky's again, and the camera eases down to it (a second review caught it being cut there in one frame).
 - A crowd has no lines to pick it by, so a click anywhere in the box round its vertices selects it. A crowd already
-  selected is not turned to again: closing one of its stars' cards leaves the view and the zoom where they were.
+  selected and in view is not turned to again: closing one of its stars' cards leaves the view and the zoom where
+  they were. Turned out of view, it is turned to as any constellation is. A selected crowd has no tip of its own.
 
 ## Position and extents
 

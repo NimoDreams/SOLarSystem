@@ -779,7 +779,10 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     }
     if (hit.kind === 'constellation') {
       const c = (controller.drawn() ?? state.model).constellations.find((x) => x.id === hit.id);
-      return c === undefined ? null : { ...base, title: sceneLabel(c.name), sub: 'Constellation' };
+      if (c === undefined) return null;
+      // A selected crowd is picked anywhere among its stars: its tip would follow the pointer all over it, so it has none.
+      if (c.vertices.length > SCENE.tickerCrowd && controller.state().selection.constellation === c.id) return null;
+      return { ...base, title: sceneLabel(c.name), sub: 'Constellation' };
     }
     if (hit.kind === 'launchpad') {
       const f = (controller.drawn() ?? state.model).factories.find((x) => x.dex === hit.dex);
