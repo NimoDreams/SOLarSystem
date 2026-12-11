@@ -806,7 +806,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       if (at === undefined) continue;
       let right = Number.NEGATIVE_INFINITY;
       for (const p of at) if (p != null) right = Math.max(right, p.x);
-      if (s.selection.constellation === c.id && minPx === 0) right = Math.max(right, drawTickers(ctx, s, c, at, tickerFont, tickerPx, tickerGap));
+      const crowd = c.vertices.length > SCENE.tickerCrowd;
+      if (s.selection.constellation === c.id && minPx === 0 && (!crowd || s.cam.zoom >= SCENE.constellationZoom * SCENE.crowdTickersFrom)) right = Math.max(right, drawTickers(ctx, s, c, at, tickerFont, tickerPx, tickerGap));
       const centre = project(c.centre, s.cam, s.vp);
       if (centre === null || right === Number.NEGATIVE_INFINITY) continue;
       const size = tx(NAME_SIZE * k);
@@ -853,9 +854,13 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     const items: Array<{ x: number; y: number; w: number; text: string; star: string }> = [];
     const h = px * SCENE.tickerLine;
     const fixed: Box[] = [];
+    const crowd = c.vertices.length > SCENE.tickerCrowd;
+    const margin = 80 * s.vp.scale;
     c.vertices.forEach((v, i) => {
       const p = at[i];
       if (p == null) return;
+      // A crowd's stars off the screen are left out: they block nothing in view and need no ticker.
+      if (crowd && (p.x < -margin || p.x > s.vp.w + margin || p.y < -margin || p.y > s.vp.h + margin)) return;
       points.push(p);
       if (v.star === null) return;
       const text = sceneLabel(v.ticker).toUpperCase();
@@ -1007,12 +1012,25 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const r = STAR_RING * s.vp.scale;
       ring(ctx, at.x, at.y, r, chosen ? PALETTE['--focus'] : PALETTE['--ink'], (chosen ? 1.2 : ORBIT_WIDTH) * s.vp.scale);
       if (!chosen || !s.fonts) return;
-      ctx.font = italic(tx(TYPE['--size-sub-label'] * s.vp.scale * 1.1));
+      // In a crowded constellation the selected star's ticker sits on a paper ground: its neighbours are close.
+      const crowded = star.vertex && s.model.constellations.some((c) => c.vertices.length > SCENE.tickerCrowd && c.vertices.some((v) => v.star === id));
+      const px = tx(TYPE['--size-sub-label'] * s.vp.scale * 1.1);
+      ctx.font = italic(px);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = PALETTE['--ink'];
       // In capitals, as the constellation's tickers are: the files carry symbols in lower case.
-      ctx.fillText(sceneLabel(star.ticker).toUpperCase(), at.x + r + 6 * s.vp.scale, at.y);
+      const text = sceneLabel(star.ticker).toUpperCase();
+      const x = at.x + r + 6 * s.vp.scale;
+      if (crowded) {
+        const pad = 3 * s.vp.scale;
+        const h = px * SCENE.tickerLine;
+        ctx.fillStyle = PALETTE['--paper'];
+        ctx.globalAlpha = 0.88;
+        ctx.fillRect(x - pad, at.y - h / 2 - pad / 2, ctx.measureText(text).width + 2 * pad, h + pad);
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = PALETTE['--ink'];
+      ctx.fillText(text, x, at.y);
     };
     if (s.selection.hover?.kind === 'star' && s.selection.hover.id !== s.selection.star) mark(s.selection.hover.id, false);
     mark(s.selection.star, true);

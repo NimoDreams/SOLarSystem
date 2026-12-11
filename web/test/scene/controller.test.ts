@@ -472,6 +472,68 @@ describe('a selected constellation (visual direction 5.7, call 6)', () => {
     expect(c.state().selection).toMatchObject({ planet: 'hot', constellation: null });
   });
 
+  describe('a crowd: a constellation of more than tickerCrowd vertices', () => {
+    const offsets = Array.from({ length: SCENE.tickerCrowd + 1 }, (_, k) => ({ az: (k % 7) * 0.5, el: Math.floor(k / 7) * 0.5 }));
+    const crowd = constellation('crowd', { az: 180, el: 25 }, offsets, [], offsets.map(() => null));
+    function withCrowd() {
+      const c = createController({ reducedMotion: false });
+      c.setSize(vp);
+      c.offerModel(modelWith(solana, crowd), 0);
+      return c;
+    }
+
+    it('zooms while selected, from the view selecting it gives up to crowdZoomMax times it, and reports it', () => {
+      const c = withCrowd();
+      expect(c.state().zoom).toBeNull();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      expect(c.state().zoom).toEqual({ extra: 1, max: SCENE.crowdZoomMax });
+      c.zoomBy(2);
+      expect(c.state().zoom).toEqual({ extra: 2, max: SCENE.crowdZoomMax });
+      expect(c.state().target).toMatchObject({ az: crowd.centre.az, tilt: crowd.centre.el, zoom: SCENE.constellationZoom * 2 });
+      c.zoomBy(100);
+      expect(c.state().target.zoom).toBe(SCENE.constellationZoom * SCENE.crowdZoomMax);
+      c.zoomBy(0.001);
+      expect(c.state().zoom).toEqual({ extra: 1, max: SCENE.crowdZoomMax });
+      expect(c.state().target.zoom).toBe(SCENE.constellationZoom);
+      c.zoomBy(Number.NaN);
+      c.zoomBy(-1);
+      expect(c.state().target.zoom).toBe(SCENE.constellationZoom);
+    });
+
+    it('zooms where the view is once the sky has been turned, keeping its direction', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.turnTo(170, 28);
+      c.zoomBy(2);
+      expect(c.state().target).toMatchObject({ az: 170, tilt: 28, zoom: SCENE.constellationZoom * 2 });
+    });
+
+    it('starts again from the selection view when the constellation is let go and selected again', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.zoomBy(3);
+      c.select({ company: null, coin: null, constellation: null }, { turn: true });
+      expect(c.state().zoom).toBeNull();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      expect(c.state().zoom).toEqual({ extra: 1, max: SCENE.crowdZoomMax });
+      expect(c.state().target.zoom).toBe(SCENE.constellationZoom);
+    });
+
+    it('a constellation that is not a crowd does not zoom', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });
+      expect(c.state().zoom).toBeNull();
+      c.zoomBy(2);
+      expect(c.state().target.zoom).toBe(SCENE.constellationZoom);
+    });
+
+    it('a selected planet keeps its own zoom', () => {
+      const c = withCrowd();
+      c.select({ company: 'hot', coin: null, constellation: null }, { turn: true });
+      expect(c.state().zoom).toEqual({ extra: 1, max: SCENE.selectZoomMax });
+    });
+  });
+
   it('steps back for a constellation the sky does not have', () => {
     const c = withSolana();
     c.select({ company: null, coin: null, constellation: 'nope' }, { turn: true });

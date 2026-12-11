@@ -157,6 +157,13 @@ export const SCENE = {
   // css px; line opacity at rest (breathing between the two over lineBreatheSec) and on hover; the ease of hover in
   // seconds; the name's opacity at rest; how near the pointer must be to a line, in css px.
   constellationZoom: 1.7,
+  // A constellation with more vertices than this is a crowd: selected, it draws no placed tickers (no side of a star
+  // is free inside it); the pointer's tip names each star, and the selected star's ticker sits on a paper ground.
+  tickerCrowd: 48,
+  // A selected crowd zooms as a selected planet does, up to crowdZoomMax times the view selecting it gives; its tickers
+  // are placed, among the stars on screen, once it is zoomed in crowdTickersFrom times or more.
+  crowdZoomMax: 4,
+  crowdTickersFrom: 1.6,
   vertexCore: 1.2,
   vertexGlow: 6,
   lineRestMin: 0.16,
@@ -383,6 +390,11 @@ export const LEGEND: ReadonlyArray<{
       `Hovering one brightens it. On the wide sky, selecting one turns the sky to it and zooms in ${s.constellationZoom} times, names the stock at each point where its ticker has room (one with no free side is left out) and lists them all in the panel. ` +
       'In the sky strip on a small screen, selecting one turns the strip up to it without zooming in, and only the panel names its stocks. ' +
       'Clicking its name selects it, as clicking its lines does, in the sky strip too; on the wide sky, with it selected, clicking a ticker beside one of its points selects that stock, and the constellation stays selected. ' +
+      'A constellation may have no lines at all and be a cloud of stars that make a picture together. ' +
+      `One with more than ${s.tickerCrowd} stars is a crowd: selected, it shows no tickers beside its stars at first, because no side of a star is free inside it. ` +
+      `On the wide sky, while a crowd is selected and no planet is, the wheel, a trackpad pinch and the plus and minus keys zoom in on it, from the view selecting it gives up to ${s.crowdZoomMax} times that and never further out; the small ruled line at the bottom left of the sky marks the two ends and where the view is between them. ` +
+      `Once it is zoomed in ${s.crowdTickersFrom} times or more, tickers are placed beside the stars on screen wherever a side is free, and at ${s.crowdZoomMax} times nearly every star has one. ` +
+      'Pointing at any star of a crowd shows its ticker, issuer and price, and a selected star inside a crowd has its ticker drawn on a small paper-coloured ground. ' +
       'With reduced motion turned on its lines stay still.',
   },
   {
@@ -418,6 +430,7 @@ export const LEGEND: ReadonlyArray<{
       'Page Down and Page Up step through the planets, hottest first: each is selected, its panel opens and the sky turns to it. ' +
       'Past the last planet they reach the launchpads, one at a time, and Enter opens the card of the one in focus; past the last launchpad the steps start again. ' +
       `On the wide sky, with a planet selected, the [ and ] keys turn its moons and belt ${s.turnKeyDeg} degrees a press, and the plus and minus keys zoom in on it and out again, ${s.keyZoomStep} times a press, up to ${s.selectZoomMax} times the view selecting it gives. ` +
+      `With a constellation of more than ${s.tickerCrowd} stars selected and no planet, the plus and minus keys zoom in on it and out again the same way, ${s.keyZoomStep} times a press, up to ${s.crowdZoomMax} times. ` +
       'Esc steps back one level at a time: an open memecoin card first, then the selected company, then a selected constellation or launchpad. ' +
       'The / key, typed anywhere outside a text field, moves to the search box. ' +
       "On the wide sky the constellations are buttons on the compass strip; the sky strip has no compass, and a constellation is reached there by its link, or by a tap once the strip has turned up to it. A planet's moons are buttons in its panel, and every star and memecoin is reached through search and the tables.",

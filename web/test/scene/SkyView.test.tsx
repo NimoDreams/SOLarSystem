@@ -1042,8 +1042,8 @@ describe('SkyView: turning, picking and the URL', () => {
 
     it('gives the renderer the approved constellations, seated on the sample\'s stars', () => {
       const { model } = setup();
-      expect(model.constellations.map((c) => c.id)).toEqual(['solana', 'coingecko', 'superteam']);
-      expect(model.stars.filter((x) => x.vertex)).toHaveLength(44);
+      expect(model.constellations.map((c) => c.id)).toEqual(['solana', 'coingecko', 'superteam', 'theo']);
+      expect(model.stars.filter((x) => x.vertex)).toHaveLength(744);
     });
 
     it('selects a constellation from a click on its line and writes it to the URL', () => {
@@ -2484,6 +2484,35 @@ describe('SkyView: a selected planet held and turned in the hand (round-two desi
     act(() => void sky.dispatchEvent(new WheelEvent('wheel', { deltaY: 5000, bubbles: true, cancelable: true })));
     settle();
     expect(camera(calls).zoom / base).toBeCloseTo(1, 6);
+  });
+
+  it('the wheel over a selected crowd, Theo - NIO, zooms up to crowdZoomMax times its selection view, and the rule says so', () => {
+    const { calls, sky } = setup();
+    const goTo = (query: string): void =>
+      act(() => {
+        window.history.pushState(null, '', `/${query}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+    goTo('?constellation=theo');
+    settle();
+    expect(camera(calls).zoom).toBeCloseTo(SCENE.constellationZoom, 3);
+    expect(screen.getByRole('img', { name: `Zoom 1 times; from 1 to ${String(SCENE.crowdZoomMax)}` })).toBeTruthy();
+    const wheel = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    act(() => void sky.dispatchEvent(wheel));
+    expect(wheel.defaultPrevented).toBe(true);
+    settle();
+    expect(camera(calls).zoom / SCENE.constellationZoom).toBeCloseTo(Math.exp(0.15), 6);
+    act(() => void sky.dispatchEvent(new WheelEvent('wheel', { deltaY: -5000, bubbles: true, cancelable: true })));
+    settle();
+    expect(camera(calls).zoom / SCENE.constellationZoom).toBeCloseTo(SCENE.crowdZoomMax, 6);
+    expect(marker()).toBeCloseTo(1, 6);
+    // One of the three small constellations has no rule, and the wheel is left alone.
+    goTo('?constellation=solana');
+    settle();
+    expect(marker()).toBeNull();
+    const idle = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    act(() => void sky.dispatchEvent(idle));
+    expect(idle.defaultPrevented).toBe(false);
   });
 
   it('with nothing selected the wheel is left alone and nothing zooms', () => {
