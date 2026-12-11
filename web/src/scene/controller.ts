@@ -10,7 +10,7 @@ import { blendInto, blendPlace, easeInOut, placesOf, sameLayout, samePlaces, sam
 import { relayout, type PlanetPlace, type SystemIn } from './sky/layout.js';
 import { memberIds } from './sky/constellations.js';
 import { seatModel, systemsOf } from './sky/model.js';
-import { planetScale, wrapAz } from './sky/project.js';
+import { planetScale, project, wrapAz } from './sky/project.js';
 import { createStances, outermostOrbit, type Stance } from './sky/stance.js';
 import type { Camera, Hit, Selection, SkyConstellation, SkyModel, SkyPlanet, Viewport } from './types.js';
 
@@ -22,8 +22,9 @@ export interface ControllerState {
   /** The selected planet has been turned by hand since it was selected: its hint is gone. */
   turned: boolean;
   /**
-   * How far in from its selection view a selected planet is zoomed, and the most it can be: null with no planet
-   * selected or on the strip. Kept when the view is moved off its focus (close-up round, 3).
+   * How far in from its selection view a selected planet, or a selected crowded constellation with no planet, is zoomed,
+   * and the most it can be: null with neither selected, and for a planet on the strip (the page keeps a crowd from
+   * zooming there). Kept when the view is moved off its focus (close-up round, 3).
    */
   zoom: { extra: number; max: number } | null;
   /**
@@ -158,6 +159,9 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
    * the one before runs on from where it stood, the hint comes back, and a turn in hand ends with nothing carried on.
    */
   function settle(): void {
+    // The tilt limit falls back when a crowded constellation is let go: a target above it comes down to it.
+    const limit = tiltLimit();
+    if (target.tilt > limit) target = { ...target, tilt: limit };
     const id = selection.planet;
     if (stances.held() === id) return;
     stances.hold(id, sceneNow);
@@ -188,13 +192,57 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
     return c !== undefined && memberIds(c).includes(star) ? c : undefined;
   };
 
+  /** The highest elevation of each crowded constellation's vertices, worked out once. */
+  const tops = new WeakMap<SkyConstellation, number>();
+
+  /** The selected constellation when it is a crowd (more than tickerCrowd vertices) on the wide sky with no planet selected. */
+  function crowdOf(): SkyConstellation | undefined {
+    if (selection.planet !== null || centred) return undefined;
+    const c = constellationOf(selection.constellation);
+    return c !== undefined && c.vertices.length > SCENE.tickerCrowd ? c : undefined;
+  }
+
+  /**
+   * How far up the view may tilt: tiltLimitDeg, or to the top of a selected crowd when that is higher, so that every
+   * star of it can be brought on screen however far in the view is zoomed.
+   */
+  function tiltLimit(): number {
+    const c = crowdOf();
+    if (c === undefined) return SCENE.tiltLimitDeg;
+    const known = tops.get(c);
+    if (known !== undefined) return known;
+    let top: number = SCENE.tiltLimitDeg;
+    for (const v of c.vertices) top = Math.max(top, v.dir.el);
+    tops.set(c, top);
+    return top;
+  }
+
+  /**
+   * The limit the camera itself is held to this frame: the tilt limit, or where the camera is when it is above it (a
+   * crowd just let go while the view was high in it), so that it eases down to the target and is not cut there.
+   */
+  const cameraTiltLimit = (): number => Math.max(tiltLimit(), camera.tilt);
+
+  /** Whether any vertex of `c` is on screen now. */
+  function inView(c: SkyConstellation): boolean {
+    const size = vp;
+    if (size === null) return false;
+    return c.vertices.some((v) => {
+      const at = project(v.dir, camera, size);
+      return at !== null && at.x >= 0 && at.x <= size.w && at.y >= 0 && at.y <= size.h;
+    });
+  }
+
+  /** How far in a selected crowd is zoomed, read from the target: 1 at its selection view to crowdZoomMax. */
+  const crowdExtra = (): number => Math.min(SCENE.crowdZoomMax, Math.max(1, target.zoom / SCENE.constellationZoom));
+
   /** Turns to a constellation: its centre in the middle of the screen (the tilt within its limit), zoomed in. */
   function aimAt(c: SkyConstellation): void {
     aim({ az: c.centre.az, tilt: c.centre.el, zoom: SCENE.constellationZoom });
   }
 
   function aim(c: Camera): void {
-    target = clampCamera(c);
+    target = clampCamera(c, tiltLimit());
     focusOn = null;
     zooming = false;
   }
@@ -205,6 +253,9 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
 
   /** A planet is selected on the wide sky (not the strip's focus): a zoom zooms, on its focus or off it. */
   const zoomable = (): boolean => selection.planet !== null && !centred;
+
+  /** A crowded constellation is selected with no planet: a zoom zooms where the view is. */
+  const crowdZoomable = (): boolean => crowdOf() !== undefined;
 
   /** The camera is on the wide sky's focus of the selected planet: a zoom there zooms about the planet. */
   const onFocus = (): boolean => zoomable() && focusOn === selection.planet;
@@ -456,8 +507,12 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         return;
       }
       held = null;
+      // A crowd already selected and in view is not turned to again: the view stays where it was put and as far in as it
+      // was zoomed (closing one of its stars' cards, a click on its name or between its stars). Turned out of view, it
+      // is turned to as any constellation is (its mark on the compass strip).
+      const stays = selection.constellation === c.id && selection.planet === null && c.vertices.length > SCENE.tickerCrowd && inView(c);
       selection = { ...NOTHING, constellation: c.id, hover: selection.hover };
-      if (so.turn) aimAt(c);
+      if (so.turn && !stays) aimAt(c);
       return;
     }
     const planet = planetOf(what.company);
@@ -497,7 +552,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         selection,
         dragging,
         turned,
-        zoom: zoomable() ? { extra, max: SCENE.selectZoomMax } : null,
+        zoom: zoomable() ? { extra, max: SCENE.selectZoomMax } : crowdZoomable() ? { extra: crowdExtra(), max: SCENE.crowdZoomMax } : null,
         zooming,
         sideCard,
       };
@@ -660,7 +715,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         zooming = false;
       }
       const perPx = DEG / (SCENE.focalRef * vp.scale * camera.zoom);
-      const c = clampCamera({ az: camera.az - (x - press.lastX) * perPx, tilt: camera.tilt + (y - press.lastY) * perPx, zoom: camera.zoom });
+      const c = clampCamera({ az: camera.az - (x - press.lastX) * perPx, tilt: camera.tilt + (y - press.lastY) * perPx, zoom: camera.zoom }, cameraTiltLimit());
       press.lastX = x;
       press.lastY = y;
       if (!finite(perPx)) return;
@@ -713,11 +768,25 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
      * Zooms in (`factor` over 1) or out on the selected planet, between its selection view and selectZoomMax times it
      * (round-two design, 5; close-up round, 3). On its focus, about the planet; with the view moved off it (a sky drag,
      * an arrow key), where the view is: the target keeps its direction, at the selection view's zoom times `extra`.
-     * Nothing with no planet selected or on the strip; a factor that is not a finite positive number does nothing.
+     * A selected crowded constellation (more than tickerCrowd vertices) with no planet zooms where the view is, between
+     * constellationZoom and crowdZoomMax times it. Nothing with neither selected or on the strip; a factor that is not a
+     * finite positive number does nothing.
      */
     zoomBy(factor: number): void {
       settle();
-      if (!(Number.isFinite(factor) && factor > 0) || !zoomable()) return;
+      if (!(Number.isFinite(factor) && factor > 0)) return;
+      if (!zoomable()) {
+        // A selected crowded constellation: the target keeps its direction, at the constellation zoom times how far in
+        // it is to be. How far in it is now is read from the target, so a turn, a drag or a new aim never leaves the
+        // rule saying one zoom and the view another.
+        if (!crowdZoomable() || (dragging && press !== null && press.turnR === null)) return;
+        const now = crowdExtra();
+        const to = Math.min(SCENE.crowdZoomMax, Math.max(1, now * factor));
+        if (to === now && target.zoom === SCENE.constellationZoom * to) return;
+        zooming = zooming || atTarget();
+        target = clampCamera({ az: target.az, tilt: target.tilt, zoom: SCENE.constellationZoom * to }, tiltLimit());
+        return;
+      }
       const p = planetOf(selection.planet!);
       if (p === undefined) return;
       const next = Math.min(SCENE.selectZoomMax, Math.max(1, extra * factor));
@@ -804,7 +873,7 @@ export function createController(o: { reducedMotion: boolean; rerankEverySec?: n
         moved = false;
         return;
       }
-      camera = stepCamera(camera, target, dt, reduced);
+      camera = stepCamera(camera, target, dt, reduced, cameraTiltLimit());
       if (atTarget()) {
         camera = { ...target };
         zooming = false;

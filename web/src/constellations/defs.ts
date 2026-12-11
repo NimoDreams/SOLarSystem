@@ -20,7 +20,8 @@ export interface ConstellationDef {
 
 const ID = /^[a-z]{1,20}$/;
 const MAX_TEXT = 40;
-const MAX_VERTICES = 24;
+// Room for a cloud of stars with no lines (Theo - NIO has 700), not only a line drawing.
+const MAX_VERTICES = 720;
 const MAX_LINES = 48;
 const MAX_RESERVES = 12;
 const MAX_ID_LENGTH = 200;

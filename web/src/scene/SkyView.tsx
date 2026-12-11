@@ -38,7 +38,7 @@ const NO_PIECES: BeltPieces = { mints: [], t: new Float32Array(0), phase: new Fl
 const KEYS: ReadonlySet<string> = new Set<ControllerKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 /** The keys that turn a selected planet's moons and belt (round-two design, 5): the wide sky only. */
 const TURN_KEYS: ReadonlySet<string> = new Set<ControllerKey>(['[', ']']);
-/** The keys that zoom a selected planet in and out (round-two design, 5): the wide sky only. `=` is + unshifted. */
+/** The keys that zoom a selected planet, or a selected crowded constellation, in and out (round-two design, 5): the wide sky only. `=` is + unshifted. */
 const ZOOM_KEYS: ReadonlyMap<string, 1 | -1> = new Map([
   ['+', 1],
   ['=', 1],
@@ -232,6 +232,8 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   // How far in the selected planet is zoomed, for its rule (round-two design, 5): null with none; kept off its focus (close-up round, 3).
   const [zoom, setZoom] = useState<number | null>(null);
   const zoomShown = useRef<number | null>(null);
+  const [zoomMax, setZoomMax] = useState<number>(SCENE.selectZoomMax);
+  const zoomMaxShown = useRef<number>(SCENE.selectZoomMax);
   // The selected planet's memecoin names from its planet file, once loaded: belt pieces are picked and named only then.
   const rows = useRef<{ id: string; names: Map<string, string | null> } | null>(null);
   const latestView = useRef(view);
@@ -352,6 +354,11 @@ export function SkyView(p: SkyViewProps): JSX.Element {
         zoomShown.current = extra;
         if (!gone) setZoom(extra);
       }
+      const max = s.zoom?.max ?? zoomMaxShown.current;
+      if (max !== zoomMaxShown.current) {
+        zoomMaxShown.current = max;
+        if (!gone) setZoomMax(max);
+      }
       if (s.selection !== state.shown) {
         state.renderer.setSelection(s.selection);
         state.shown = s.selection;
@@ -452,7 +459,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
   }, [createRenderer, still, controller, compact]);
 
   useEffect(() => {
-    // The wheel and a trackpad pinch (a wheel event with ctrlKey) zoom a selected planet on the wide sky, and then
+    // The wheel and a trackpad pinch (a wheel event with ctrlKey) zoom a selected planet or crowded constellation on the wide sky, and then
     // neither scrolls nor zooms the page: the listener is not passive. With none selected the wheel is left alone.
     const el = host.current;
     if (el === null || compact) return;
@@ -772,7 +779,10 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     }
     if (hit.kind === 'constellation') {
       const c = (controller.drawn() ?? state.model).constellations.find((x) => x.id === hit.id);
-      return c === undefined ? null : { ...base, title: sceneLabel(c.name), sub: 'Constellation' };
+      if (c === undefined) return null;
+      // A selected crowd is picked anywhere among its stars: its tip would follow the pointer all over it, so it has none.
+      if (c.vertices.length > SCENE.tickerCrowd && controller.state().selection.constellation === c.id) return null;
+      return { ...base, title: sceneLabel(c.name), sub: 'Constellation' };
     }
     if (hit.kind === 'launchpad') {
       const f = (controller.drawn() ?? state.model).factories.find((x) => x.dex === hit.dex);
@@ -950,7 +960,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
     }
     const zoomStep = ZOOM_KEYS.get(e.key);
     if (zoomStep !== undefined) {
-      // + and - zoom a selected planet in and out; the strip never zooms, and with none selected they are left alone.
+      // + and - zoom a selected planet or crowded constellation in and out; the strip never zooms, and with neither selected they are left alone.
       if (compact || controller.state().zoom === null) return;
       e.preventDefault();
       controller.zoomBy(SCENE.keyZoomStep ** zoomStep);
@@ -1045,7 +1055,7 @@ export function SkyView(p: SkyViewProps): JSX.Element {
           {tip.sub !== null && <span className="sky-tip-sub">{tip.sub}</span>}
         </div>
       )}
-      {!compact && zoom !== null && <ZoomRule extra={zoom} max={SCENE.selectZoomMax} />}
+      {!compact && zoom !== null && <ZoomRule extra={zoom} max={zoomMax} />}
       {/* The strip has no compass, and so no scrubber: the replay clock is never started there. */}
       {!compact && (
         <Compass

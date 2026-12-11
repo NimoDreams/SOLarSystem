@@ -53,13 +53,44 @@ describe('readConstellations', () => {
     ]);
   });
 
-  it('ships three approved entries, in file order, that share no stock', () => {
-    expect(CONSTELLATIONS.map((d) => [d.id, d.approved])).toEqual([['solana', true], ['coingecko', true], ['superteam', true]]);
+  it('reads the shipped file: Theo - NIO, approved, a cloud of 700 vertices with no lines, 700 stocks, 12 reserves', () => {
+    const t = CONSTELLATIONS.find((d) => d.id === 'theo');
+    expect([t!.id, t!.name, t!.tribute, t!.approved, t!.vertices.length, t!.lines.length, t!.stars.length, t!.reserves.length]).toEqual([
+      'theo', 'Theo - NIO', "Theo 'Rat King' Von", true, 700, 0, 700, 12,
+    ]);
+    expect(t!.centre).toEqual({ az: 180, el: 30.5 });
+    expect(new Set(t!.stars).size).toBe(700);
+    // NIO is the one stock seated on purpose; the rest, NIO aside, are in the order of their ids, and the reserves follow on.
+    expect(t!.stars).toContain('nio');
+    const rest = [...t!.stars.filter((s) => s !== 'nio'), ...t!.reserves];
+    expect(rest).toEqual([...rest].sort());
+  });
+
+  it('keeps theo, a crowd, inside an 18 by 17 degree box around the centre, no two vertices nearer than 0.25 degrees', () => {
+    const t = CONSTELLATIONS.find((d) => d.id === 'theo')!;
+    expect(t.vertices.length).toBeGreaterThan(SCENE.tickerCrowd);
+    const az = t.vertices.map((v) => v.az);
+    const el = t.vertices.map((v) => v.el);
+    expect(Math.min(...az)).toBeLessThanOrEqual(0);
+    expect(Math.max(...az)).toBeGreaterThanOrEqual(0);
+    expect(Math.min(...el)).toBeLessThanOrEqual(0);
+    expect(Math.max(...el)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...az) - Math.min(...az)).toBeLessThanOrEqual(18);
+    expect(Math.max(...el) - Math.min(...el)).toBeLessThanOrEqual(17);
+    let nearest = Infinity;
+    for (let i = 0; i < t.vertices.length; i++)
+      for (let j = i + 1; j < t.vertices.length; j++)
+        nearest = Math.min(nearest, Math.hypot(t.vertices[i]!.az - t.vertices[j]!.az, t.vertices[i]!.el - t.vertices[j]!.el));
+    expect(nearest).toBeGreaterThanOrEqual(0.25);
+  });
+
+  it('ships four approved entries, in file order, that share no stock', () => {
+    expect(CONSTELLATIONS.map((d) => [d.id, d.approved])).toEqual([['solana', true], ['coingecko', true], ['superteam', true], ['theo', true]]);
     const all = CONSTELLATIONS.flatMap((d) => [...d.stars, ...d.reserves]);
     expect(new Set(all).size).toBe(all.length);
   });
 
-  it.each(CONSTELLATIONS.map((d) => [d.id, d] as const))('keeps %s inside a 12 by 9 degree box around the centre, no two vertices nearer than 0.8 degrees', (_id, d) => {
+  it.each(CONSTELLATIONS.filter((d) => d.vertices.length <= SCENE.tickerCrowd).map((d) => [d.id, d] as const))('keeps %s inside a 12 by 9 degree box around the centre, no two vertices nearer than 0.8 degrees', (_id, d) => {
     const az = d.vertices.map((v) => v.az);
     const el = d.vertices.map((v) => v.el);
     // The box holds the centre and is at most 12 degrees wide and 9 high.
@@ -74,9 +105,9 @@ describe('readConstellations', () => {
         expect(Math.hypot(d.vertices[i]!.az - d.vertices[j]!.az, d.vertices[i]!.el - d.vertices[j]!.el), `${i}-${j}`).toBeGreaterThanOrEqual(0.8);
   });
 
-  it('puts the lowest vertex of the three at the top of the planet band, and none below it', () => {
+  it('puts the lowest vertex of the four at the top of the planet band, and none below it', () => {
     const lowest = CONSTELLATIONS.flatMap((d) => d.vertices.map((v) => d.centre.el + v.el));
-    expect(CONSTELLATIONS.map((d) => d.centre.el)).toEqual([27, 31, 30]);
+    expect(CONSTELLATIONS.map((d) => d.centre.el)).toEqual([27, 31, 30, 30.5]);
     expect(Math.min(...lowest)).toBeCloseTo(SCENE.rowDriftTopDeg, 9);
     expect(Math.min(...lowest)).toBeGreaterThanOrEqual(SCENE.rowDriftTopDeg);
   });
@@ -99,13 +130,18 @@ describe('readConstellations', () => {
     ['fewer stocks than vertices', { ...raw('x'), stars: ['a'] }],
     ['an offset that is not finite', { ...raw('x'), vertices: [{ az: NaN, el: 0 }, { az: 1, el: 1 }] }],
     ['a centre above 60 degrees', { ...raw('x'), centre: { az: 0, el: 61 } }],
-    ['25 vertices', { ...raw('x'), vertices: many(25), stars: ids(25) }],
+    ['721 vertices', { ...raw('x'), vertices: many(721).map((v) => ({ az: v.az / 10, el: 0 })), stars: ids(721) }],
     ['one vertex', { ...raw('x'), vertices: [{ az: 0, el: 0 }], stars: ['a'], lines: [] }],
     ['13 reserves', { ...raw('x'), reserves: ids(13) }],
     ['49 lines', { ...raw('x'), lines: Array.from({ length: 49 }, () => [0, 1]) }],
     ['a name with nothing left after cleaning', { ...raw('x'), name: '\u200b \u202e' }],
   ])('drops an entry with %s and keeps its neighbour', (_n, bad) => {
     expect(readConstellations({ constellations: [bad, raw('ok')] }).map((d) => d.id)).toEqual(['ok']);
+  });
+
+  it('keeps an entry with 720 vertices and no lines', () => {
+    const big = { ...raw('big'), vertices: many(720).map((v) => ({ az: v.az / 10, el: 0 })), stars: ids(720), lines: [] };
+    expect(readConstellations({ constellations: [big] }).map((d) => [d.id, d.vertices.length])).toEqual([['big', 720]]);
   });
 
   it('drops the second entry of a repeated id and never throws on junk', () => {

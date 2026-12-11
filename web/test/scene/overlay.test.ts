@@ -196,6 +196,47 @@ describe('the overlay draws constellations (visual direction 5.7)', () => {
     expect(member.texts.filter((t) => t.text === 'A')).toHaveLength(1);
   });
 
+  describe('a crowd: a constellation of more than tickerCrowd vertices', () => {
+    // A grid of 60 stars half a degree apart, with no lines.
+    const offsets = Array.from({ length: 60 }, (_, k) => ({ az: ((k % 10) - 4.5) * 0.5, el: (Math.floor(k / 10) - 2.5) * 0.5 }));
+    const crowd = constellation('crowd', { az: 10, el: 23 }, offsets, [], offsets.map((_, k) => `s${k}`));
+    const tickers = (texts: Array<{ text: string }>): string[] => texts.map((t) => t.text).filter((t) => /^S\d+$/.test(t));
+    const at = (zoom: number): Camera => ({ az: crowd.centre.az, tilt: crowd.centre.el, zoom });
+
+    it('selected at the view selecting it gives, draws its name and no ticker', () => {
+      expect(crowd.vertices.length).toBeGreaterThan(SCENE.tickerCrowd);
+      const r = recorder();
+      createOverlay().draw(r.ctx, scene([crowd], { selection: { constellation: 'crowd' }, cam: at(SCENE.constellationZoom) }));
+      expect(tickers(r.texts)).toEqual([]);
+      expect(r.texts.map((t) => t.text)).toContain('Crowd');
+    });
+
+    it('zoomed in crowdTickersFrom times or more, places tickers beside the stars on screen, each once', () => {
+      const under = recorder();
+      createOverlay().draw(under.ctx, scene([crowd], { selection: { constellation: 'crowd' }, cam: at(SCENE.constellationZoom * SCENE.crowdTickersFrom * 0.99) }));
+      expect(tickers(under.texts)).toEqual([]);
+      const far = recorder();
+      createOverlay().draw(far.ctx, scene([crowd], { selection: { constellation: 'crowd' }, cam: at(SCENE.constellationZoom * SCENE.crowdZoomMax) }));
+      const drawn = tickers(far.texts);
+      expect(drawn.length).toBeGreaterThan(20);
+      expect(new Set(drawn).size).toBe(drawn.length);
+      // Not selected, it has none however far in the view is.
+      const rest = recorder();
+      createOverlay().draw(rest.ctx, scene([crowd], { cam: at(SCENE.constellationZoom * SCENE.crowdZoomMax) }));
+      expect(tickers(rest.texts)).toEqual([]);
+    });
+
+    it('leaves out the stars that are off the screen', () => {
+      // Far in and turned to one corner of the grid: the stars of the far corner are off the screen.
+      const cam: Camera = { az: crowd.vertices[0]!.dir.az, tilt: crowd.vertices[0]!.dir.el, zoom: 60 };
+      const r = recorder();
+      createOverlay().draw(r.ctx, scene([crowd], { selection: { constellation: 'crowd' }, cam }));
+      const drawn = tickers(r.texts);
+      expect(drawn).toContain('S0');
+      expect(drawn).not.toContain('S59');
+    });
+  });
+
   it('writes the selected star\u2019s ticker in capitals, as the constellation\u2019s tickers are', () => {
     // The published files carry symbols in lower case ("nee"): the selected star's own label must not show that.
     const sc = scene([solana], { selection: { constellation: 'solana', star: 'a' } });

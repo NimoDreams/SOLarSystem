@@ -104,7 +104,7 @@ function onSelected(p: SkyPlanet, cam: Camera, vp: Viewport, x: number, y: numbe
  * when they overlap), a launchpad (inside its drawn box, sized as the overlay sizes it, and `pickStarPx` round it), a star (the nearest within `pickStarPx`), a name the
  * overlay drew (close-up round, 6: one of `names`, the boxes of the last frame, the first that holds the point: a
  * constellation's name gives the constellation, a ticker its star), a constellation (the nearest line within
- * `pickLinePx`). Belts of other planets are not pickable. `timeSec` is
+ * `pickLinePx`; for a crowd, which has no lines, anywhere in the box round its vertices in view). Belts of other planets are not pickable. `timeSec` is
  * the time the renderer's last frame was drawn at, and `stance` the selected planet's (sky/stance.ts): its moons and
  * pieces are looked for at `timeSec - stance.lag`, turned by `stance.turn`, where the renderer drew them.
  */
@@ -177,7 +177,26 @@ export function pick(
       }
     }
   }
-  return shape === null ? null : { kind: 'constellation', id: shape };
+  if (shape !== null) return { kind: 'constellation', id: shape };
+
+  // A crowd (more than `tickerCrowd` vertices) has no lines to pick it by: the box round its vertices in view is it.
+  for (const c of m.constellations) {
+    if (c.vertices.length <= SCENE.tickerCrowd) continue;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (const v of c.vertices) {
+      const at = project(v.dir, cam, vp);
+      if (at === null) continue;
+      x0 = Math.min(x0, at.x);
+      x1 = Math.max(x1, at.x);
+      y0 = Math.min(y0, at.y);
+      y1 = Math.max(y1, at.y);
+    }
+    if (x >= x0 && x <= x1 && y >= y0 && y <= y1) return { kind: 'constellation', id: c.id };
+  }
+  return null;
 }
 
 /** The distance from (x, y) to the segment from (ax, ay) to (bx, by). */

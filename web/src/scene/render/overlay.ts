@@ -232,6 +232,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   const drawnNames: NameTarget[] = [];
   const namePool: NameTarget[] = [];
   let nameText = new WeakMap<SkyConstellation, { text: string; font: string; w: number }>();
+  /** Each constellation's vertex tickers as drawn and their widths in `font`, by vertex; filled as they are first needed. */
+  let tickerText = new WeakMap<SkyConstellation, { font: string; text: Array<string | undefined>; w: Array<number | undefined> }>();
 
   /** Adds a drawn name's box to this frame's names; one that is not a number, or has no width, is no target. */
   function addName(kind: NameTarget['kind'], id: string, x: number, y: number, w: number, h: number): void {
@@ -806,7 +808,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       if (at === undefined) continue;
       let right = Number.NEGATIVE_INFINITY;
       for (const p of at) if (p != null) right = Math.max(right, p.x);
-      if (s.selection.constellation === c.id && minPx === 0) right = Math.max(right, drawTickers(ctx, s, c, at, tickerFont, tickerPx, tickerGap));
+      const crowd = c.vertices.length > SCENE.tickerCrowd;
+      if (s.selection.constellation === c.id && minPx === 0 && (!crowd || s.cam.zoom >= SCENE.constellationZoom * SCENE.crowdTickersFrom)) right = Math.max(right, drawTickers(ctx, s, c, at, tickerFont, tickerPx, tickerGap));
       const centre = project(c.centre, s.cam, s.vp);
       if (centre === null || right === Number.NEGATIVE_INFINITY) continue;
       const size = tx(NAME_SIZE * k);
@@ -853,13 +856,23 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     const items: Array<{ x: number; y: number; w: number; text: string; star: string }> = [];
     const h = px * SCENE.tickerLine;
     const fixed: Box[] = [];
+    const crowd = c.vertices.length > SCENE.tickerCrowd;
+    const margin = 80 * s.vp.scale;
+    // Each ticker's text and width, worked out again only at a new size (or new faces): a crowd has hundreds.
+    let known = tickerText.get(c);
+    if (known === undefined || known.font !== font) {
+      known = { font, text: [], w: [] };
+      tickerText.set(c, known);
+    }
     c.vertices.forEach((v, i) => {
       const p = at[i];
       if (p == null) return;
+      // A crowd's stars off the screen are left out: they block nothing in view and need no ticker.
+      if (crowd && (p.x < -margin || p.x > s.vp.w + margin || p.y < -margin || p.y > s.vp.h + margin)) return;
       points.push(p);
       if (v.star === null) return;
-      const text = sceneLabel(v.ticker).toUpperCase();
-      const w = ctx.measureText(text).width;
+      const text = (known.text[i] ??= sceneLabel(v.ticker).toUpperCase());
+      const w = (known.w[i] ??= ctx.measureText(text).width);
       // The selected star's own label sits right of it, where its ticker was before placement: no ticker goes over it.
       if (v.star === s.selection.star) {
         right = Math.max(right, p.x + gap + w);
@@ -1007,12 +1020,25 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       const r = STAR_RING * s.vp.scale;
       ring(ctx, at.x, at.y, r, chosen ? PALETTE['--focus'] : PALETTE['--ink'], (chosen ? 1.2 : ORBIT_WIDTH) * s.vp.scale);
       if (!chosen || !s.fonts) return;
-      ctx.font = italic(tx(TYPE['--size-sub-label'] * s.vp.scale * 1.1));
+      // In a crowded constellation the selected star's ticker sits on a paper ground: its neighbours are close.
+      const crowded = star.vertex && s.model.constellations.some((c) => c.vertices.length > SCENE.tickerCrowd && c.vertices.some((v) => v.star === id));
+      const px = tx(TYPE['--size-sub-label'] * s.vp.scale * 1.1);
+      ctx.font = italic(px);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = PALETTE['--ink'];
       // In capitals, as the constellation's tickers are: the files carry symbols in lower case.
-      ctx.fillText(sceneLabel(star.ticker).toUpperCase(), at.x + r + 6 * s.vp.scale, at.y);
+      const text = sceneLabel(star.ticker).toUpperCase();
+      const x = at.x + r + 6 * s.vp.scale;
+      if (crowded) {
+        const pad = 3 * s.vp.scale;
+        const h = px * SCENE.tickerLine;
+        ctx.fillStyle = PALETTE['--paper'];
+        ctx.globalAlpha = 0.88;
+        ctx.fillRect(x - pad, at.y - h / 2 - pad / 2, ctx.measureText(text).width + 2 * pad, h + pad);
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = PALETTE['--ink'];
+      ctx.fillText(text, x, at.y);
     };
     if (s.selection.hover?.kind === 'star' && s.selection.hover.id !== s.selection.star) mark(s.selection.hover.id, false);
     mark(s.selection.star, true);
@@ -1022,6 +1048,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     fontsChanged() {
       texts = new WeakMap();
       nameText = new WeakMap();
+      tickerText = new WeakMap();
       hintFont = '';
     },
     names() {

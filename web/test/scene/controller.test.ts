@@ -472,6 +472,208 @@ describe('a selected constellation (visual direction 5.7, call 6)', () => {
     expect(c.state().selection).toMatchObject({ planet: 'hot', constellation: null });
   });
 
+  describe('a crowd: a constellation of more than tickerCrowd vertices', () => {
+    // Its top row is 3 degrees above its centre, above the sky's tilt limit; its first vertex holds the star m.
+    const offsets = Array.from({ length: SCENE.tickerCrowd + 1 }, (_, k) => ({ az: (k % 7) * 0.5, el: Math.floor(k / 7) * 0.5 }));
+    const crowd = constellation('crowd', { az: 180, el: 29 }, offsets, [], offsets.map((_, k) => (k === 0 ? 'm' : null)));
+    const top = crowd.centre.el + 3;
+    function withCrowd() {
+      const c = createController({ reducedMotion: false });
+      c.setSize(vp);
+      const stars = [atVertex('a', 0), atVertex('b', 1), { ...star('m', crowd.vertices[0]!.dir), vertex: true }, star('starA', { az: 100, el: 25 })];
+      c.offerModel(model([hot, cool], stars, [solana, crowd]), 0);
+      return c;
+    }
+    const rest = (c: ReturnType<typeof withCrowd>): void => {
+      for (let i = 0; i < 400; i++) c.tick(0.05, 5);
+    };
+    /** The rule and the view agree: how far in the rule says is how far in the target is. */
+    const agrees = (c: ReturnType<typeof withCrowd>): void => {
+      const s = c.state();
+      expect(s.zoom!.extra).toBeCloseTo(s.target.zoom / SCENE.constellationZoom, 9);
+    };
+
+    it('zooms while selected, from the view selecting it gives up to crowdZoomMax times it, and reports it', () => {
+      const c = withCrowd();
+      expect(c.state().zoom).toBeNull();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      expect(c.state().zoom).toEqual({ extra: 1, max: SCENE.crowdZoomMax });
+      c.zoomBy(2);
+      expect(c.state().zoom).toEqual({ extra: 2, max: SCENE.crowdZoomMax });
+      expect(c.state().target).toMatchObject({ az: crowd.centre.az, tilt: crowd.centre.el, zoom: SCENE.constellationZoom * 2 });
+      c.zoomBy(100);
+      expect(c.state().target.zoom).toBe(SCENE.constellationZoom * SCENE.crowdZoomMax);
+      c.zoomBy(0.001);
+      expect(c.state().zoom).toEqual({ extra: 1, max: SCENE.crowdZoomMax });
+      expect(c.state().target.zoom).toBe(SCENE.constellationZoom);
+      c.zoomBy(Number.NaN);
+      c.zoomBy(-1);
+      expect(c.state().target.zoom).toBe(SCENE.constellationZoom);
+    });
+
+    it('zooms where the view is once the sky has been turned, keeping its direction', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.turnTo(170, 28);
+      c.zoomBy(2);
+      expect(c.state().target).toMatchObject({ az: 170, tilt: 28, zoom: SCENE.constellationZoom * 2 });
+    });
+
+    it('starts again from the selection view when the constellation is let go and selected again', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.zoomBy(3);
+      c.select({ company: null, coin: null, constellation: null }, { turn: true });
+      expect(c.state().zoom).toBeNull();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      expect(c.state().zoom).toEqual({ extra: 1, max: SCENE.crowdZoomMax });
+      expect(c.state().target.zoom).toBe(SCENE.constellationZoom);
+    });
+
+    it('keeps the view and the zoom when one of its stars is selected and let go again (review, 1)', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.zoomBy(100);
+      rest(c);
+      c.turnTo(181, 30);
+      const before = c.state().target;
+      c.select({ company: 'm', coin: null, constellation: 'crowd' }, { turn: true });
+      expect(c.state().selection).toMatchObject({ star: 'm', constellation: 'crowd' });
+      // The card is closed: the constellation alone again, as the page asks for it.
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      expect(c.state().target).toEqual(before);
+      expect(c.state().zoom).toEqual({ extra: SCENE.crowdZoomMax, max: SCENE.crowdZoomMax });
+      agrees(c);
+      // Out is out and in is in, from where the rule stands.
+      c.zoomBy(0.8);
+      expect(c.state().target.zoom).toBeCloseTo(SCENE.constellationZoom * SCENE.crowdZoomMax * 0.8, 9);
+      agrees(c);
+    });
+
+    it('starts from the selection view when it is selected again after another, with no frame between (review, 1)', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.zoomBy(3);
+      c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      expect(c.state().zoom).toEqual({ extra: 1, max: SCENE.crowdZoomMax });
+      agrees(c);
+    });
+
+    it('a drag begun while a zoom is easing leaves the rule where the view is (review, 3)', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      rest(c);
+      c.zoomBy(100);
+      c.tick(0.016, 5);
+      c.dragStart(800, 450);
+      c.dragMove(820, 450);
+      c.dragEnd();
+      const s = c.state();
+      expect(s.zoom!.extra).toBeLessThan(SCENE.crowdZoomMax);
+      agrees(c);
+      rest(c);
+      agrees(c);
+    });
+
+    it('tilts up to its top while selected, past the sky\'s limit, and comes back down when let go (review, 2)', () => {
+      expect(top).toBeGreaterThan(SCENE.tiltLimitDeg);
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.zoomBy(100);
+      c.turnTo(180, 80);
+      expect(c.state().target.tilt).toBe(top);
+      rest(c);
+      expect(c.state().camera.tilt).toBeCloseTo(top, 6);
+      // A drag upward stops there too.
+      c.dragStart(800, 450);
+      c.dragMove(800, 900);
+      c.dragEnd();
+      expect(c.state().camera.tilt).toBeLessThanOrEqual(top);
+      // Let go, the limit is the sky's again.
+      c.select({ company: null, coin: null, constellation: null }, { turn: true });
+      expect(c.state().target.tilt).toBeLessThanOrEqual(SCENE.tiltLimitDeg);
+      rest(c);
+      expect(c.state().camera.tilt).toBeLessThanOrEqual(SCENE.tiltLimitDeg);
+      // Selecting a planet from it brings a high target down too.
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.turnTo(180, 80);
+      c.select({ company: 'hot', coin: null, constellation: null }, { turn: false });
+      expect(c.state().target.tilt).toBeLessThanOrEqual(SCENE.tiltLimitDeg);
+    });
+
+    it('let go while the view is above the sky\'s limit, the camera eases down to it and is not cut there (second review, 1)', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.zoomBy(100);
+      c.turnTo(180, 80);
+      rest(c);
+      expect(c.state().camera.tilt).toBeCloseTo(top, 6);
+      c.select({ company: null, coin: null, constellation: null }, { turn: true });
+      expect(c.state().target.tilt).toBe(SCENE.tiltLimitDeg);
+      c.tick(0.016, 6);
+      const first = c.state().camera.tilt;
+      expect(first).toBeGreaterThan(SCENE.tiltLimitDeg);
+      expect(first).toBeLessThan(top);
+      c.tick(0.016, 6.016);
+      expect(c.state().camera.tilt).toBeLessThan(first);
+      expect(c.state().camera.tilt).toBeGreaterThan(SCENE.tiltLimitDeg);
+      rest(c);
+      expect(c.state().camera.tilt).toBeCloseTo(SCENE.tiltLimitDeg, 6);
+      // The same from a planet selected out of it.
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.turnTo(180, 80);
+      rest(c);
+      c.select({ company: 'hot', coin: null, constellation: null }, { turn: true });
+      c.tick(0.016, 30);
+      expect(c.state().camera.tilt).toBeGreaterThan(SCENE.tiltLimitDeg);
+      rest(c);
+      expect(c.state().camera.tilt).toBeLessThanOrEqual(SCENE.tiltLimitDeg);
+    });
+
+    it('tilts no further down than the rest of the sky does (second review, 2)', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      c.turnTo(180, -80);
+      expect(c.state().target.tilt).toBe(-SCENE.tiltLimitDeg);
+      rest(c);
+      expect(c.state().camera).toEqual(c.state().target);
+    });
+
+    it('selected again while turned out of view, it is turned to as any constellation is (second review, 3)', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      rest(c);
+      c.zoomBy(2);
+      c.turnTo(0, 0);
+      rest(c);
+      c.select({ company: null, coin: null, constellation: 'crowd' }, { turn: true });
+      expect(c.state().target).toMatchObject({ az: crowd.centre.az, tilt: crowd.centre.el, zoom: SCENE.constellationZoom });
+      agrees(c);
+    });
+
+    it('a small constellation keeps the sky\'s tilt limit', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });
+      c.turnTo(10, 80);
+      expect(c.state().target.tilt).toBe(SCENE.tiltLimitDeg);
+    });
+
+    it('a constellation that is not a crowd does not zoom', () => {
+      const c = withCrowd();
+      c.select({ company: null, coin: null, constellation: 'solana' }, { turn: true });
+      expect(c.state().zoom).toBeNull();
+      c.zoomBy(2);
+      expect(c.state().target.zoom).toBe(SCENE.constellationZoom);
+    });
+
+    it('a selected planet keeps its own zoom', () => {
+      const c = withCrowd();
+      c.select({ company: 'hot', coin: null, constellation: null }, { turn: true });
+      expect(c.state().zoom).toEqual({ extra: 1, max: SCENE.selectZoomMax });
+    });
+  });
+
   it('steps back for a constellation the sky does not have', () => {
     const c = withSolana();
     c.select({ company: null, coin: null, constellation: 'nope' }, { turn: true });

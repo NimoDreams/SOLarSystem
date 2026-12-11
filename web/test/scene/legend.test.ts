@@ -227,6 +227,34 @@ describe('LEGEND', () => {
     expect(t).toContain('Clicking its name selects it, as clicking its lines does, in the sky strip too; on the wide sky, with it selected, clicking a ticker beside one of its points selects that stock, and the constellation stays selected. ');
   });
 
+  it('says how a crowded constellation behaves, from SCENE: no tickers at first, the zoom up to crowdZoomMax, tickers from crowdTickersFrom', () => {
+    const entry = LEGEND.find((e) => e.id === 'constellations')!;
+    const t = entry.text();
+    expect(t).toContain('A constellation may have no lines at all and be a cloud of stars that make a picture together. ');
+    expect(t).toContain(
+      `One with more than ${String(SCENE.tickerCrowd)} stars is a crowd: selected, it shows no tickers beside its stars at first, because no side of a star is free inside it. `,
+    );
+    expect(t).toContain(
+      `On the wide sky, while a crowd is selected and no planet is, the wheel, a trackpad pinch and the plus and minus keys zoom in on it, from the view selecting it gives up to ${String(SCENE.crowdZoomMax)} times that and never further out; the small ruled line at the bottom left of the sky marks the two ends and where the view is between them. `,
+    );
+    expect(t).toContain(
+      `Once it is zoomed in ${String(SCENE.crowdTickersFrom)} times or more, tickers are placed beside the stars on screen wherever a side is free, and at ${String(SCENE.crowdZoomMax)} times nearly every star has one. `,
+    );
+    expect(t).toContain(
+      'Pointing at any star of a crowd shows its ticker, issuer and price, and a selected star inside a crowd has its ticker drawn on a small paper-coloured ground. ',
+    );
+    expect(t).toContain(
+      "While a crowd is selected the view tilts up as far as its topmost star, past the limit the rest of the sky keeps, so every star of it can be brought on screen; a click anywhere among its stars selects it, a click on a star selects that stock, and closing a stock's card leaves the view where it was and as far in as it was zoomed. ",
+    );
+    const other = entry.text({ ...SCENE, tickerCrowd: 60, crowdZoomMax: 5, crowdTickersFrom: 2.5 });
+    for (const s of ['more than 60 stars', 'up to 5 times that', 'zoomed in 2.5 times or more', 'at 5 times nearly every star']) expect(other, s).toContain(s);
+    const keys = LEGEND.find((e) => e.id === 'keys')!;
+    expect(keys.text()).toContain(
+      `With a constellation of more than ${String(SCENE.tickerCrowd)} stars selected and no planet, the plus and minus keys zoom in on it and out again the same way, ${String(SCENE.keyZoomStep)} times a press, up to ${String(SCENE.crowdZoomMax)} times. `,
+    );
+    expect(keys.text({ ...SCENE, crowdZoomMax: 6 })).toContain('up to 6 times. ');
+  });
+
   it('the check finds a typed number', () => {
     const typed = (s: SceneValues): string => `Up to ${s.maxFlights} flights, glide over 3 seconds.`;
     const real = numbers(typed(SCENE));
