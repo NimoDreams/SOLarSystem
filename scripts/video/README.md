@@ -74,10 +74,11 @@ the join stops when `cues.json` names a file that is not there, or when a `voice
 3. `npm run video:intro` writes `out/intro.mp4`: 27 s, 1920 x 1080, 30 fps, H.264 and AAC stereo. Each narrator line
    starts at its shot's start; a launch sounds for each column's rocket at the times `web/intro/commercial.ts` fires
    them; the rumble runs through the climb; a soft tone sits under the belt and the reveal. Sounds and music duck
-   under the voice. Without `audio/music.*` the intro is made without music, and the script says so.
+   under the voice, and the music fades out over the intro's last two seconds: it belongs to the intro alone. Without
+   `audio/music.*` the intro is made without music, and the script says so.
 4. `npm run video:final` writes `out/solarsystem-demo.mp4`: the intro, then every `takes/demo-*.mov` scaled to
-   1920 x 1080 at 30 fps, the voice takes at their cues, and the music continued from the intro's end at a lower
-   level, ducked under the voice. The recordings' own sound is not used. It refuses a cut longer than 180 s.
+   1920 x 1080 at 30 fps, and the voice takes at their cues. No music is added after the intro. The recordings' own
+   sound is not used. It refuses a cut longer than 180 s.
 
 `video:intro` and `video:final` take `-- --dry-run`, which prints the ffmpeg arguments and starts nothing.
 `video:final` also takes `-- --takes <dir>` and `-- --out <file>`, both inside `.superpowers/video/`.
@@ -95,7 +96,8 @@ the join stops when `cues.json` names a file that is not there, or when a `voice
 - Narrator: put `audio/narrator-<shot>.wav` for one shot (`narrator-pads.wav`, `narrator-columns.wav`,
   `narrator-climb.wav`, `narrator-belt.wav` or `narrator-reveal.wav`), or `audio/narrator.wav` for the whole intro, then run
   `npm run video:intro`. A take named for any other shot is not read.
-- Music: put `audio/music.mp3` (or another listed type), then run `npm run video:intro` and `npm run video:final`.
+- Music: put `audio/music.mp3` (or another listed type), then run `npm run video:intro`, and `npm run video:final` once
+  the takes are in. The music plays under the intro only.
 - Logos: put them in `logos/` under the names above, then empty `frames/` and record the frames again (step 0).
   Without `super-inu.png` the climb is drawn without the coin's image.
 

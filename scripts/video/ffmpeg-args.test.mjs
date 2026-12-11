@@ -28,7 +28,6 @@ const finalOf = (over = {}) =>
     intro: { file: v('out', 'intro.mp4'), durationSec: 27 },
     takes: [{ file: v('takes', 'demo-01.mov'), durationSec: 20 }],
     voices: [{ file: v('takes', 'voice-01.wav'), start: 28, durationSec: 15 }],
-    music: v('audio', 'music.mp3'),
     out: v('out', 'solarsystem-demo.mp4'),
     maxSec: 180,
     ...over,
@@ -90,6 +89,11 @@ describe('introArgs', () => {
   it('ducks the sounds and music under the narrator', () => {
     expect(filterOf(intro())).toMatch(/\[bed\]\[narkey\]sidechaincompress/);
   });
+  it('fades the music out over the last two seconds, so it ends with the intro', () => {
+    expect(MIX.musicOutSec).toBe(2);
+    expect(filterOf(intro())).toMatch(/volume=-14dB,afade=t=in:d=1\.5,afade=t=out:st=25:d=2\[m\]/);
+    expect(filterOf(intro({ music: null }))).not.toMatch(/afade=t=out/);
+  });
   it('refuses a narrator line that would run past the end of the intro', () => {
     expect(() => intro({ lines: [{ ...line('reveal'), durationSec: 4.5 }] })).toThrow(/0\.5 s/);
   });
@@ -111,30 +115,25 @@ describe('finalArgs and totalSec', () => {
     expect(args[args.indexOf('-t') + 1]).toBe('47');
     expect(args[args.indexOf('-c:v') + 1]).toBe('libx264');
   });
-  it("lays each voice at its cue and continues the music from the intro's end, lower", () => {
-    const f = filterOf(finalOf());
-    expect(f).toMatch(/adelay=28000:all=1/);
-    expect(f).toMatch(/adelay=27000:all=1/);
+  it('lays each voice at its cue, and has no music after the intro', () => {
     const args = finalOf();
-    const mi = args.indexOf(v('audio', 'music.mp3'));
-    expect(args.slice(mi - 3, mi)).toEqual(['-ss', '27', '-i']);
+    const f = filterOf(args);
+    expect(f).toMatch(/adelay=28000:all=1/);
+    expect(inputs(args)).toEqual([v('out', 'intro.mp4'), v('takes', 'demo-01.mov'), v('takes', 'voice-01.wav')]);
+    expect(args).not.toContain('-ss');
+    expect(f).not.toMatch(/sidechaincompress|\[mus\]/);
+    expect(inputs(finalArgs({ intro: { file: v('out', 'intro.mp4'), durationSec: 27 }, takes: [{ file: v('takes', 'demo-01.mov'), durationSec: 20 }], music: v('audio', 'music.mp3'), out: v('out', 'solarsystem-demo.mp4') })).some((x) => x.includes('music'))).toBe(false);
   });
   it('refuses a voice that starts inside the intro or runs past the end', () => {
     expect(() => finalOf({ voices: [{ file: v('takes', 'voice-01.wav'), start: 20, durationSec: 5 }] })).toThrow(/intro/);
     expect(() => finalOf({ voices: [{ file: v('takes', 'voice-01.wav'), start: 40, durationSec: 10 }] })).toThrow(/past the end/);
   });
-  it('runs with no voices and no music', () => {
-    expect(() => finalOf({ voices: [], music: null })).not.toThrow();
+  it('runs with no voices', () => {
+    const f = filterOf(finalOf({ voices: [] }));
+    expect(f).toMatch(/\[introa\]volume=0dB,alimiter/);
   });
-  it("starts the final's music at the level it had at the end of the intro, master gain included", () => {
-    const f = filterOf(finalOf());
-    const m = /volume='pow\(10,\(if\(lt\(t,2\),(-?[\d.]+)\+\((-?[\d.]+)\)\*t\/2,(-?[\d.]+)\)\)\/20\)'/.exec(f);
-    expect(m).not.toBeNull();
-    expect(Number(m[1])).toBe(MIX.musicDb + MIX.masterDb);
-    expect(Number(m[1]) + Number(m[2])).toBe(MIX.finalMusicDb);
-    expect(Number(m[3])).toBe(MIX.finalMusicDb);
-    expect(f).toMatch(/limiter|alimiter/);
-    expect(f).toMatch(/volume=0dB,alimiter/);
+  it("mixes the voices over the intro's own sound, limited", () => {
+    expect(filterOf(finalOf())).toMatch(/\[introa\]\[vox\]amix=inputs=2:normalize=0:duration=longest,volume=0dB,alimiter/);
   });
 });
 
