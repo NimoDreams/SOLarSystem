@@ -232,6 +232,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
   const drawnNames: NameTarget[] = [];
   const namePool: NameTarget[] = [];
   let nameText = new WeakMap<SkyConstellation, { text: string; font: string; w: number }>();
+  /** Each constellation's vertex tickers as drawn and their widths in `font`, by vertex; filled as they are first needed. */
+  let tickerText = new WeakMap<SkyConstellation, { font: string; text: Array<string | undefined>; w: Array<number | undefined> }>();
 
   /** Adds a drawn name's box to this frame's names; one that is not a number, or has no width, is no target. */
   function addName(kind: NameTarget['kind'], id: string, x: number, y: number, w: number, h: number): void {
@@ -856,6 +858,12 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     const fixed: Box[] = [];
     const crowd = c.vertices.length > SCENE.tickerCrowd;
     const margin = 80 * s.vp.scale;
+    // Each ticker's text and width, worked out again only at a new size (or new faces): a crowd has hundreds.
+    let known = tickerText.get(c);
+    if (known === undefined || known.font !== font) {
+      known = { font, text: [], w: [] };
+      tickerText.set(c, known);
+    }
     c.vertices.forEach((v, i) => {
       const p = at[i];
       if (p == null) return;
@@ -863,8 +871,8 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
       if (crowd && (p.x < -margin || p.x > s.vp.w + margin || p.y < -margin || p.y > s.vp.h + margin)) return;
       points.push(p);
       if (v.star === null) return;
-      const text = sceneLabel(v.ticker).toUpperCase();
-      const w = ctx.measureText(text).width;
+      const text = (known.text[i] ??= sceneLabel(v.ticker).toUpperCase());
+      const w = (known.w[i] ??= ctx.measureText(text).width);
       // The selected star's own label sits right of it, where its ticker was before placement: no ticker goes over it.
       if (v.star === s.selection.star) {
         right = Math.max(right, p.x + gap + w);
@@ -1040,6 +1048,7 @@ export function createOverlay(o: { reducedMotion: boolean; compact?: boolean } =
     fontsChanged() {
       texts = new WeakMap();
       nameText = new WeakMap();
+      tickerText = new WeakMap();
       hintFont = '';
     },
     names() {

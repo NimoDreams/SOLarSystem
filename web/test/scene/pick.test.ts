@@ -136,6 +136,21 @@ describe('pick', () => {
       expect(pick(m, cam, vp, ends[1]!.x + 9, ends[1]!.y, null, 0)).toBeNull();
     });
 
+    it('picks a crowd, which has no lines, anywhere in the box round its vertices, and a small shape only by its lines', () => {
+      const offsets = Array.from({ length: SCENE.tickerCrowd + 1 }, (_, k) => ({ az: (k % 7) - 3, el: Math.floor(k / 7) - 3 }));
+      const crowd = constellation('crowd', { az: 30, el: 10 }, offsets, [], offsets.map(() => null));
+      const m = model([], [], [crowd]);
+      const at = (az: number, el: number) => project({ az, el }, cam, vp)!;
+      // Between its vertices, well away from any of them.
+      const inside = at(30.5, 9.5);
+      expect(pick(m, cam, vp, inside.x, inside.y, null, 0)).toEqual({ kind: 'constellation', id: 'crowd' });
+      const outside = at(36, 10);
+      expect(pick(m, cam, vp, outside.x, outside.y, null, 0)).toBeNull();
+      // The same vertices one short of a crowd are not picked by their box.
+      const few = constellation('few', { az: 30, el: 10 }, offsets.slice(1), [], offsets.slice(1).map(() => null));
+      expect(pick(model([], [], [few]), cam, vp, inside.x, inside.y, null, 0)).toBeNull();
+    });
+
     it('scales the reach with the viewport', () => {
       const half = viewportOf(800, 450)!;
       const m = model([], [], [shape]);

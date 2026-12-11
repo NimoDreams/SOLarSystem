@@ -52,6 +52,15 @@ three behave as before. The numbers are in `SCENE` in `web/src/scene/legend.ts`.
 - **One star.** Pointing at any star still shows the tip with ticker, issuer and price. A selected star's ticker
   inside a crowd is drawn on a small paper-coloured ground.
 
+Three more rules came out of the independent review before merge:
+
+- How far in a crowd is zoomed is read from the camera's target, not kept beside it, so a turn, a drag or a new aim
+  never leaves the zoom rule saying one thing and the view another.
+- While a crowd is selected the view tilts up as far as its topmost star, past `tiltLimitDeg`: without that, a third of
+  the stars could not be brought on screen at the zoom limit. Let go, the limit is the sky's again.
+- A crowd has no lines to pick it by, so a click anywhere in the box round its vertices selects it. A crowd already
+  selected is not turned to again: closing one of its stars' cards leaves the view and the zoom where they were.
+
 ## Position and extents
 
 Centre at azimuth 180 degrees, directly opposite Solana, so behind the visitor at landing, and elevation 30.5 degrees.
@@ -61,7 +70,7 @@ each fit in 12 by 9 degrees. The compass strip, which is drawn from the data, ga
 ## What it costs
 
 - The sample has 1,010 star stocks. The first three constellations claim 62 as stars or reserves, which leaves 948
-  free. Theo - NIO seats 700 of them (and names 12 more as reserves), so 248 stay loose in the rest of the sky.
+  free. Theo - NIO seats 700 of them (and names 12 more as reserves), so 266 stay loose in the rest of the sky (the 248 not named by any constellation, and the 18 named only as reserves).
 - Its panel is a table of 700 rows.
 
 ## Non-goals

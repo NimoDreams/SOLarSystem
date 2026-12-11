@@ -395,6 +395,7 @@ export const LEGEND: ReadonlyArray<{
       `On the wide sky, while a crowd is selected and no planet is, the wheel, a trackpad pinch and the plus and minus keys zoom in on it, from the view selecting it gives up to ${s.crowdZoomMax} times that and never further out; the small ruled line at the bottom left of the sky marks the two ends and where the view is between them. ` +
       `Once it is zoomed in ${s.crowdTickersFrom} times or more, tickers are placed beside the stars on screen wherever a side is free, and at ${s.crowdZoomMax} times nearly every star has one. ` +
       'Pointing at any star of a crowd shows its ticker, issuer and price, and a selected star inside a crowd has its ticker drawn on a small paper-coloured ground. ' +
+      'While a crowd is selected the view tilts up as far as its topmost star, past the limit the rest of the sky keeps, so every star of it can be brought on screen; a click anywhere among its stars selects it, a click on a star selects that stock, and closing a stock\'s card leaves the view where it was and as far in as it was zoomed. ' +
       'With reduced motion turned on its lines stay still.',
   },
   {

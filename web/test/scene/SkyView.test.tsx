@@ -2506,6 +2506,20 @@ describe('SkyView: a selected planet held and turned in the hand (round-two desi
     settle();
     expect(camera(calls).zoom / SCENE.constellationZoom).toBeCloseTo(SCENE.crowdZoomMax, 6);
     expect(marker()).toBeCloseTo(1, 6);
+    // The minus and plus keys step it, keyZoomStep a press.
+    fireEvent.keyDown(sky, { key: '-' });
+    settle();
+    expect(camera(calls).zoom / SCENE.constellationZoom).toBeCloseTo(SCENE.crowdZoomMax / SCENE.keyZoomStep, 6);
+    fireEvent.keyDown(sky, { key: '+' });
+    settle();
+    expect(camera(calls).zoom / SCENE.constellationZoom).toBeCloseTo(SCENE.crowdZoomMax, 6);
+    // One of its stars opened from the panel and closed again: the view stays as far in as it was.
+    goTo('?constellation=theo&company=nio');
+    settle();
+    goTo('?constellation=theo');
+    settle();
+    expect(camera(calls).zoom / SCENE.constellationZoom).toBeCloseTo(SCENE.crowdZoomMax, 6);
+    expect(marker()).toBeCloseTo(1, 6);
     // One of the three small constellations has no rule, and the wheel is left alone.
     goTo('?constellation=solana');
     settle();

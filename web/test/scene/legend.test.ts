@@ -243,6 +243,9 @@ describe('LEGEND', () => {
     expect(t).toContain(
       'Pointing at any star of a crowd shows its ticker, issuer and price, and a selected star inside a crowd has its ticker drawn on a small paper-coloured ground. ',
     );
+    expect(t).toContain(
+      "While a crowd is selected the view tilts up as far as its topmost star, past the limit the rest of the sky keeps, so every star of it can be brought on screen; a click anywhere among its stars selects it, a click on a star selects that stock, and closing a stock's card leaves the view where it was and as far in as it was zoomed. ",
+    );
     const other = entry.text({ ...SCENE, tickerCrowd: 60, crowdZoomMax: 5, crowdTickersFrom: 2.5 });
     for (const s of ['more than 60 stars', 'up to 5 times that', 'zoomed in 2.5 times or more', 'at 5 times nearly every star']) expect(other, s).toContain(s);
     const keys = LEGEND.find((e) => e.id === 'keys')!;

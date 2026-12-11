@@ -14,28 +14,31 @@ export const LANDING: Readonly<Camera> = { az: 0, tilt: 0, zoom: 1 };
 
 const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
 
-/** A tilt within the limit. */
-export const clampTilt = (t: number): number => Math.max(-SCENE.tiltLimitDeg, Math.min(SCENE.tiltLimitDeg, t));
+/** A tilt within the limit: `tiltLimitDeg`, or the higher one a selected crowded constellation gives (the controller's). */
+export const clampTilt = (t: number, limit: number = SCENE.tiltLimitDeg): number => Math.max(-limit, Math.min(limit, t));
 
 /** Tilt within the limit, azimuth wrapped, zoom at least 1. A field that is not a finite number takes its landing value. */
-export function clampCamera(c: Camera): Camera {
+export function clampCamera(c: Camera, tiltLimit: number = SCENE.tiltLimitDeg): Camera {
   return {
     az: wrapAz(finiteOr(c.az, LANDING.az)),
-    tilt: clampTilt(finiteOr(c.tilt, LANDING.tilt)),
+    tilt: clampTilt(finiteOr(c.tilt, LANDING.tilt), tiltLimit),
     zoom: Math.max(1, finiteOr(c.zoom, LANDING.zoom)),
   };
 }
 
 /** One frame of easing toward the target; cuts straight there under reduced motion. */
-export function stepCamera(cur: Camera, target: Camera, dtSec: number, reducedMotion: boolean): Camera {
-  if (reducedMotion) return clampCamera(target);
+export function stepCamera(cur: Camera, target: Camera, dtSec: number, reducedMotion: boolean, tiltLimit: number = SCENE.tiltLimitDeg): Camera {
+  if (reducedMotion) return clampCamera(target, tiltLimit);
   const dt = Number.isFinite(dtSec) ? Math.max(0, dtSec) : 0;
   const k = 1 - Math.exp(-SCENE.easeRate * dt);
-  return clampCamera({
-    az: cur.az + turnDelta(cur.az, target.az) * k,
-    tilt: cur.tilt + (target.tilt - cur.tilt) * k,
-    zoom: cur.zoom + (target.zoom - cur.zoom) * k,
-  });
+  return clampCamera(
+    {
+      az: cur.az + turnDelta(cur.az, target.az) * k,
+      tilt: cur.tilt + (target.tilt - cur.tilt) * k,
+      zoom: cur.zoom + (target.zoom - cur.zoom) * k,
+    },
+    tiltLimit,
+  );
 }
 
 /** The zoom of a planet's focus: its selection view (bigger planets less), times `extra` (1 when not finite and positive). */
