@@ -1,5 +1,5 @@
 // npm run video:intro   frames + narrator + sounds (+ music)    -> .superpowers/video/out/intro.mp4
-// npm run video:final   intro + takes/demo-*.mov + takes/voice-*.wav at takes/cues.json (+ music)
+// npm run video:final   intro + takes/demo-*.mov + takes/voice-*.wav at takes/cues.json (no music after the intro)
 //                                                              -> .superpowers/video/out/solarsystem-demo.mp4
 // Options: --dry-run prints the ffmpeg arguments and starts nothing; --takes <dir> and --out <file> (final only)
 // point at another folder or file inside .superpowers/video/. No narrator line is ever cut or sped up: a take longer
@@ -131,14 +131,13 @@ async function final() {
   for (const n of takeNames) takes.push({ file: realInside(path.join(takesDir, n)), durationSec: await videoDurationOf(path.join(takesDir, n)) });
   const voices = [];
   for (const n of voiceNames) voices.push({ file: realInside(path.join(takesDir, n)), start: cues[n], durationSec: await durationOf(path.join(takesDir, n)) });
-  const music = findMusic();
   console.log(`Intro ${intro.durationSec} s; takes: ${takes.map((t) => `${path.basename(t.file)} ${t.durationSec} s`).join(', ')}; total ${totalSec(intro.durationSec, takes.map((t) => t.durationSec))} s of at most ${MAX_FINAL_SEC} s.`);
   console.log(voices.length > 0 ? `Voices: ${voices.map((v) => `${path.basename(v.file)} at ${v.start} s`).join(', ')}.` : 'Voices: none.');
-  console.log(music ? `Music: ${rel(music)}.` : 'Music: no audio/music.* found, so the final cut has no music.');
+  console.log("Music: only the intro's own; none is added after it.");
 
   let args;
   try {
-    args = finalArgs({ intro, takes, voices, music, out, maxSec: MAX_FINAL_SEC });
+    args = finalArgs({ intro, takes, voices, out, maxSec: MAX_FINAL_SEC });
   } catch (e) {
     fail(e.message);
   }

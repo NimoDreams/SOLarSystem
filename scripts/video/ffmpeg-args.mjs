@@ -64,8 +64,8 @@ export const MIX = {
   rumbleDb: -3,
   toneDb: -6,
   musicDb: -14,
-  /** In the final cut, music under the owner's voice and the demo: lower again. */
-  finalMusicDb: -22,
+  /** The music belongs to the intro alone: it fades out over this many seconds, ending with the intro. */
+  musicOutSec: 2,
   /** The owner's voice takes are each levelled to this (one-pass loudnorm), near the intro's narrator after masterDb. */
   voiceLufs: -15,
   duck: 'threshold=0.03:ratio=6:attack=20:release=450:makeup=1',
@@ -199,7 +199,8 @@ const encode = (crf) => ['-c:v', 'libx264', '-preset', 'slow', '-crf', String(cr
 
 /**
  * The intro: frames NNNNN.png at `fps`, each narrator line delayed to its start (never trimmed, never re-timed), the
- * sounds and the music as a bed that ducks under the voice, limited to -1 dBFS, `durationSec` long.
+ * sounds and the music as a bed that ducks under the voice, limited to -1 dBFS, `durationSec` long. The music fades
+ * out with the intro; the final cut has none after it.
  * lines: [{ shot, file, start, durationSec }]; a shot with no line is silent. sounds: [{ file, start, gainDb, pan }].
  */
 export function introArgs({ framesDir, fps = FPS, durationSec, lines, sounds = [], music = null, out }) {
@@ -228,7 +229,8 @@ export function introArgs({ framesDir, fps = FPS, durationSec, lines, sounds = [
   });
   if (music) {
     args.push('-i', insideVideo(music));
-    f.push(`[${n++}:a]${stereo},volume=${MIX.musicDb}dB,afade=t=in:d=1.5[m]`);
+    const outSec = Math.min(MIX.musicOutSec, durationSec);
+    f.push(`[${n++}:a]${stereo},volume=${MIX.musicDb}dB,afade=t=in:d=1.5,afade=t=out:st=${num(r3(durationSec - outSec))}:d=${num(outSec)}[m]`);
     bed.push('[m]');
   }
   const end = `${limiter(MIX.masterDb)},atrim=0:${num(durationSec)},asetpts=PTS-STARTPTS[aout]`;
@@ -246,10 +248,10 @@ export function introArgs({ framesDir, fps = FPS, durationSec, lines, sounds = [
 
 /**
  * The final cut: the intro, then each take scaled to 1920x1080 at 30 fps, joined end to end; the intro's own sound;
- * the owner's voice takes at their cues; the music continued from the intro's end, lower, ducked under the voice.
+ * the owner's voice takes at their cues. No music: the intro's music ended with the intro.
  * intro: { file, durationSec }; takes: [{ file, durationSec }]; voices: [{ file, start, durationSec }].
  */
-export function finalArgs({ intro, takes, voices = [], music = null, out, maxSec = MAX_FINAL_SEC }) {
+export function finalArgs({ intro, takes, voices = [], out, maxSec = MAX_FINAL_SEC }) {
   const o = insideVideo(out);
   const total = totalSec(intro.durationSec, takes.map((t) => t.durationSec));
   if (total > maxSec) throw new Error(`the final cut would be ${total} s, longer than the ${maxSec} s limit, by ${r3(total - maxSec)} s`);
@@ -277,21 +279,7 @@ export function finalArgs({ intro, takes, voices = [], music = null, out, maxSec
   const parts = ['[introa]'];
   if (vox.length > 0) {
     f.push(mixOf(vox, 'vox', ',apad'));
-    f.push('[vox]asplit=2[voxmix][voxkey]');
-    parts.push('[voxmix]');
-  }
-  if (music) {
-    args.push('-ss', num(intro.durationSec), '-i', insideVideo(music));
-    // From the level the music had at the end of the intro (its own level plus the intro's master gain) down to the
-    // final level over two seconds, so the music carries on across the cut without a step.
-    const from = MIX.musicDb + MIX.masterDb;
-    const to = MIX.finalMusicDb;
-    const ramp = `volume='pow(10,(if(lt(t,2),${from}+(${to - from})*t/2,${to}))/20)':eval=frame`;
-    f.push(`[${n++}:a]${stereo},${ramp},afade=t=out:st=${num(Math.max(0, total - intro.durationSec - 3))}:d=3,${delay(intro.durationSec)}[mus]`);
-    if (vox.length > 0) {
-      f.push(`[mus][voxkey]sidechaincompress=${MIX.duck}[musd]`);
-      parts.push('[musd]');
-    } else parts.push('[mus]');
+    parts.push('[vox]');
   }
   const end = `${limiter(0)},atrim=0:${num(total)},asetpts=PTS-STARTPTS[aout]`;
   f.push(parts.length === 1 ? `[introa]${end}` : `${parts.join('')}amix=inputs=${parts.length}:normalize=0:duration=longest,${end}`);
