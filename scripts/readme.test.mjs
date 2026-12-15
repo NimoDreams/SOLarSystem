@@ -7,7 +7,7 @@ describe('README', () => {
     for (const h of ['## How Coingecko API is used', '## How Solana is used', '## Built during the hackathon']) expect(readme).toContain(`\n${h}\n`);
   });
   it('names the releases that are live and says launchpads, not factories', () => {
-    expect(readme).toContain('site-v13');
+    expect(readme).toContain('The live site runs `site-v14`');
     expect(readme).toContain('recorder-v8');
     expect(readme.replace(/`[^`]*`/g, '')).not.toMatch(/factor(y|ies)/i); // file names in code spans may keep the old word
   });

@@ -20,7 +20,6 @@ Above the planets, four constellations are made of real tokenized stocks: Solana
 
 ![The Theo - NIO constellation selected: 700 stars that together make a face, with the panel listing its stocks](docs/images/theo-nio.png)
 
-
 Data by CoinGecko API.
 
 ## How Coingecko API is used
