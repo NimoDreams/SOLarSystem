@@ -6,8 +6,8 @@ describe('README', () => {
   it('has the sections the hackathon asks for, by their exact names', () => {
     for (const h of ['## How Coingecko API is used', '## How Solana is used', '## Built during the hackathon']) expect(readme).toContain(`\n${h}\n`);
   });
-  it('names the releases that are live and says launchpads, not factories', () => {
-    expect(readme).toContain('The live site runs `site-v14`');
+  it('names the last releases and says launchpads, not factories', () => {
+    expect(readme).toContain('its last releases were `site-v14`');
     expect(readme).toContain('recorder-v8');
     expect(readme.replace(/`[^`]*`/g, '')).not.toMatch(/factor(y|ies)/i); // file names in code spans may keep the old word
   });
@@ -15,9 +15,10 @@ describe('README', () => {
     expect(readme).toContain('Data by CoinGecko');
     expect(readme).toMatch(/not affiliated with or endorsed by/i);
   });
-  it('links the live site and the video once each, above the first section', () => {
+  it('says the live site is retired, does not link it, and links the video once above the first section', () => {
     const top = readme.slice(0, readme.indexOf('\n## '));
-    expect(top.match(/\]\(https:\/\/solarsystem\.nimodreams\.com\/\)/g) ?? []).toHaveLength(1);
+    expect(top).toContain('was retired on 23 December 2026');
+    expect(readme).not.toContain('solarsystem.nimodreams.com');
     expect(top.match(/\]\(https:\/\/x\.com\/[A-Za-z0-9_]+\/status\/\d+\)/g) ?? []).toHaveLength(1);
   });
   it('shows exactly three pictures, each a file under docs/images of at most 2.5 MB, with alt text', () => {
