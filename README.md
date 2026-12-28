@@ -2,7 +2,9 @@
 
 SOLarSystem draws Solana's tokenized stocks as planets, and the memecoins traded against them as moons, belt pieces and dust, live, from CoinGecko's onchain data. It was built for the CoinGecko "Long Tail" hackathon, Analytics, Data & Media track.
 
-**Live site:** [solarsystem.nimodreams.com](https://solarsystem.nimodreams.com/) · **Demo video:** [2 min 33 s, on X](https://x.com/NimoDreams/status/2132635401416270118)
+**Demo video:** [2 min 33 s, on X](https://x.com/NimoDreams/status/2132635401416270118)
+
+The live site ran during the hackathon and was retired on 23 December 2026. To see the sky, [run the web app locally](#run-the-web-app-locally): it needs no API key and shows a real, dated sample of the data.
 
 On Solana, people launch memecoins whose pools are quoted in a tokenized stock (a coin called WARREN paired against BRK.Bx, for example). There are thousands of these pools and most are quiet, so the activity is hard to see in a list. SOLarSystem shows the whole corner in one sky you stand inside:
 
@@ -153,6 +155,6 @@ The recorder runs on a small AWS server described in `infra/`. Every step, from 
 
 The site can also be served on a domain of your own. Two optional deploy-time values, `siteDomain` and `siteCertId`, turn this on (runbook section 25). Once they are set, every later `cdk deploy` must carry them, or the domain is taken off the site.
 
-A public CloudFront address serves the live data files the publisher writes (under `/data/v1/`, starting with `meta.json`) and the web app, built from `web/` and uploaded by hand. The live site runs `site-v14` (the web app) and `recorder-v8` (the server). Runbook sections 15 to 24 add each release: the sky arrived with `site-v3` (section 17), replay with `recorder-v7` and `site-v4` (section 18), the constellations, search and the strip on a phone with `site-v7` (section 19), the launchpads drawn as rocket pads with `site-v8` (section 20), the four rows with `site-v10` (section 22), and a memecoin's market cap and the close-up of a selected planet with `recorder-v8` and `site-v12` (section 24). `site-v13` is `site-v12` with one fix: a selected star's ticker stays in capitals. `site-v14` adds the fourth constellation, Theo - NIO (section 26). `site-v5` and `site-v6` were tagged but never uploaded.
+A deployment has a public CloudFront address that serves the data files the publisher writes (under `/data/v1/`, starting with `meta.json`) and the web app, built from `web/` and uploaded by hand. The hackathon's own deployment was taken down on 23 December 2026; its last releases were `site-v14` (the web app) and `recorder-v8` (the server). Runbook sections 15 to 24 add each release: the sky arrived with `site-v3` (section 17), replay with `recorder-v7` and `site-v4` (section 18), the constellations, search and the strip on a phone with `site-v7` (section 19), the launchpads drawn as rocket pads with `site-v8` (section 20), the four rows with `site-v10` (section 22), and a memecoin's market cap and the close-up of a selected planet with `recorder-v8` and `site-v12` (section 24). `site-v13` is `site-v12` with one fix: a selected star's ticker stays in capitals. `site-v14` adds the fourth constellation, Theo - NIO (section 26). `site-v5` and `site-v6` were tagged but never uploaded.
 
 SOLarSystem is a hackathon entry. It is not affiliated with or endorsed by CoinGecko, Superteam, Solana, or any issuer or launchpad. Nothing in it is financial advice.
